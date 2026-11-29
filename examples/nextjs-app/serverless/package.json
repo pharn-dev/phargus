@@ -1,0 +1,20 @@
+{
+  "name": "phargus-example-nextjs-serverless",
+  "private": true,
+  "description": "A Next.js 16 app that reports its server errors to a pharn.dev intake from onRequestError, as on a serverless function. Not part of the root install.",
+  "scripts": {
+    "build": "next build",
+    "start": "next start",
+    "receiver": "node receiver.mjs"
+  },
+  "dependencies": {
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "typescript": "6.0.3"
+  }
+}

@@ -94,6 +94,15 @@ const AGENT_RUNTIME = [
   'sampleHeapSpaces',
   'takeHeapSnapshot',
 ];
+// The pharn.dev link's runtime exports, exactly (sorted, code-unit order). `reportNextError`
+// (CORE-548) is the in-process reporter: reachable without importing the agent entry.
+const PHARN_RUNTIME = [
+  'DEFAULT_PHARN_URL',
+  'buildPharnPayload',
+  'createPharnExporter',
+  'createPharnSender',
+  'reportNextError',
+];
 const KEPT_COLLECTOR_RUNTIME = ['createCollector', 'createWindowStore', 'createNdjsonDecoder'];
 const KEPT_AGENT_TYPES = [
   'SpanRecord',
@@ -240,10 +249,14 @@ describe('the public API surface of the built package', () => {
         }
         const agent = probe.agent;
         const collector = probe.collector;
-        if (!agent.ok || !collector.ok)
-          throw new Error(`${format} agent or collector did not load`);
+        const pharn = probe.pharn;
+        if (!agent.ok || !collector.ok || !pharn.ok)
+          throw new Error(`${format} agent, collector or pharn did not load`);
         expect(agent.keys, `${format} @pharn-dev/phargus/agent runtime exports`).toEqual(
           AGENT_RUNTIME,
+        );
+        expect(pharn.keys, `${format} @pharn-dev/phargus/pharn runtime exports`).toEqual(
+          PHARN_RUNTIME,
         );
         expect(
           KEPT_COLLECTOR_RUNTIME.filter((name) => !collector.keys.includes(name)),

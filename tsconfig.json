@@ -16,6 +16,7 @@
     "**/dist/**",
     "coverage/**",
     ".pharn/**",
-    "runs/**"
+    "runs/**",
+    "examples/nextjs-app/serverless/**"
   ]
 }

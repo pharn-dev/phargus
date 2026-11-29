@@ -1,0 +1,5 @@
+# Installed and built by the commands in ../README.md; nothing here is part of the root install.
+node_modules/
+.next/
+next-env.d.ts
+package-lock.json

@@ -14,6 +14,9 @@ export default tseslint.config(
       'pharn.config.json',
       'pharn.records.json',
       'node_modules/**',
+      '**/node_modules/**',
+      '**/.next/**',
+      '**/next-env.d.ts',
       '**/dist/**',
       'coverage/**',
       'runs/**',
@@ -139,6 +142,12 @@ export default tseslint.config(
   },
   {
     files: ['**/*.{test,spec}.ts'],
+    ...tseslint.configs.disableTypeChecked,
+  },
+  {
+    // A real Next.js app with its own package.json, installed only by hand (its README): CI has no
+    // `next` or `react` types for it, so it is linted without type information.
+    files: ['examples/nextjs-app/serverless/**'],
     ...tseslint.configs.disableTypeChecked,
   },
   eslintConfigPrettier,
