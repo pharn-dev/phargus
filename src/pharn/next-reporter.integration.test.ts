@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cliEnv, repoRoot, sleep, waitFor } from '../../test/support.js';
 import { startIntake, schemaErrors, type Intake } from './fixtures/intake.js';
@@ -408,14 +409,16 @@ describe('reportNextError', () => {
   });
 
   it('a frame named by a file: URL inside the root is in-app; one outside the root is not', async () => {
+    // A path of this platform (with a drive letter on Windows), as a file: URL names it.
+    const localRoot = resolve('/var/task');
     const error = new Error('x');
     error.stack = [
       'Error: x',
-      `    at load (file://${ROOT}/.next/server/chunks/a.js:1:10)`,
+      `    at load (${pathToFileURL(join(localRoot, '.next', 'server', 'chunks', 'a.js')).href}:1:10)`,
       '    at other (/srv/elsewhere/b.js:2:20)',
       '    at remote (file://host/share/c.js:3:30)',
     ].join('\n');
-    reportNextError(error, undefined, undefined, options());
+    reportNextError(error, undefined, undefined, options({ root: localRoot }));
     await waitFor(
       () => intake.requests.length === 1,
       10_000,
@@ -480,7 +483,7 @@ describe('@pharn-dev/phargus/pharn without the agent', () => {
       const entry = join(repoRoot, 'dist', format, 'pharn', 'index.js');
       const script =
         format === 'esm'
-          ? `const m = await import(${JSON.stringify(entry)});`
+          ? `const m = await import(${JSON.stringify(pathToFileURL(entry).href)});`
           : `const m = require(${JSON.stringify(entry)});`;
       const body = `${script}
         const http = await import('node:http');

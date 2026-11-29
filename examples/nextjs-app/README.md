@@ -76,13 +76,15 @@ Options and what is sent: `docs/API.md`, section `@pharn-dev/phargus/pharn`. Lim
 and a route handler (`app/api/boom/route.ts`) that both throw from `lib/thrower.ts`, the
 instrumentation file above, and [`receiver.mjs`](./serverless/receiver.mjs), a local stand-in for
 pharn.dev's intake that prints one line per error it receives. It has its own `package.json`: it is
-not part of the repository's install, and CI does not run it. It links this package from the
-repository root (`file:../../..`), so build that first:
+not part of the repository's install, and CI does not run it. Its `package.json` lists Next and
+React only; this package is linked from the repository root with `npm install --no-save ../../..`
+(a released version would be a normal dependency), so build it first:
 
 ```bash
 npm run build                                  # at the repository root
 cd examples/nextjs-app/serverless
 npm install
+npm install --no-save ../../..                 # links @pharn-dev/phargus from the repository
 npx next build
 RECEIVER_DELAY_MS=2000 node receiver.mjs &     # answers each report after 2 s
 PHARGUS_PHARN_KEY=test-key-local \
