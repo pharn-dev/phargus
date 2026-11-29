@@ -1,5 +1,5 @@
 // The captureError recipe for Next.js (15 and later): this file is `instrumentation.ts` (or `.js`)
-// at the root of a Next.js app, next to `app/`. It is plain JavaScript here only so the repository's
+// at the root of a Next.js app, or in `src/` when the app uses a `src/app` or `src/pages` layout. It is plain JavaScript here only so the repository's
 // type check does not need the package build; the TypeScript version in docs/API.md differs only in
 // its type import.
 //

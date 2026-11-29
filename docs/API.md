@@ -118,7 +118,8 @@ fastify.addHook('onError', async (request, reply, error) => {
 });
 ```
 
-**Next.js** (15 and later) — `onRequestError` in `instrumentation.ts` at the app's root. Next passes
+**Next.js** (15 and later) — `onRequestError` in `instrumentation.ts` at the project root, or in
+`src/` when the app uses a `src/app` or `src/pages` layout. Next passes
 the error it caught while rendering a Server Component, running a route handler or a Server
 Action. The `NEXT_RUNTIME` check keeps the agent out of the Edge runtime, which has no Node core.
 Covered by [`examples/nextjs-app`](../examples/nextjs-app/):

@@ -102,7 +102,9 @@ const HOT_LOOP_APP = writeApp(
 const { captureError } = await import(process.env.ESM_ENTRY);
 await agentStarted();
 const error = new Error('hot loop');
+const started = performance.now();
 for (let i = 0; i < 100_000; i += 1) captureError(error);
+console.log(JSON.stringify({ loopMs: performance.now() - started }));
 // Stay alive for a few sample lines, so the drop count is written.
 await new Promise((r) => setTimeout(r, 400));
 `,
@@ -173,7 +175,11 @@ describe('agent — captureError', () => {
       expect(result.status, result.stderr).toBe(0);
       const lines = linesOf(output);
       const errors = errorsOf(lines);
-      expect(errors.length).toBeLessThanOrEqual(HANDLED_ERRORS_PER_SECOND);
+      // The loop takes milliseconds, so it stays in one one-second window; a stall longer than a
+      // second (a starved runner) opens one more window per second the loop spanned.
+      const { loopMs } = JSON.parse(result.stdout) as { loopMs: number };
+      const windows = Math.floor(loopMs / 1000) + 1;
+      expect(errors.length).toBeLessThanOrEqual(HANDLED_ERRORS_PER_SECOND * windows);
       expect(errors.length).toBeGreaterThan(0);
       expect(errors.every((e) => e.origin === 'handled')).toBe(true);
       const last = samplesOf(lines).at(-1);

@@ -1,7 +1,8 @@
 # nextjs-app example
 
 The `captureError` recipe for Next.js 15 and later: [`instrumentation.js`](./instrumentation.js) is
-the file you put at the root of a Next.js app (as `instrumentation.ts` or `.js`). `register()` starts
+the file you put at the root of a Next.js app, or in `src/` for a `src/app` or `src/pages` layout
+(as `instrumentation.ts` or `.js`). `register()` starts
 the agent in the Node.js runtime, and `onRequestError` hands every error Next caught while serving a
 request to `captureError`, which records it as an `error` line with origin `handled` and the trace id
 of the request.
