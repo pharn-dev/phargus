@@ -1,6 +1,7 @@
 // The public API of `@pharn-dev/phargus/agent`: the names docs/API.md documents, nothing else.
 // Everything else in src/agent is internal and may change in any release.
 export { currentTraceId, runWithTrace } from './context.js';
+export { captureError } from './capture-error.js';
 export { takeHeapSnapshot } from './heap-snapshot.js';
 export type { HeapSnapshotOptions, HeapSnapshotResult } from './heap-snapshot.js';
 export { sampleAllocations } from './allocation-sampler.js';

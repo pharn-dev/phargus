@@ -68,7 +68,7 @@ describe('collector — error lines', () => {
       { timestamp: 1.5 },
       { timestamp: -1 },
       { timestamp: NOW + 25 * 60 * 60 * 1000 },
-      { origin: 'handled' },
+      { origin: 'caught' },
       { class: '' },
       { class: 1 },
       { code: 'ERR-X' },
@@ -85,6 +85,14 @@ describe('collector — error lines', () => {
     }
     expect(classifyRecord(makeError(NOW), NOW)).toBe('error');
     expect(parseErrorRecord([], NOW)).toBeUndefined();
+  });
+
+  it('accepts origin handled (captureError) next to uncaught and rejection', async () => {
+    for (const origin of ['uncaught', 'rejection', 'handled']) {
+      expect(parseErrorRecord(makeError(NOW, { origin }), NOW)?.origin).toBe(origin);
+    }
+    const [window] = await windowsOf([makeError(NOW, { origin: 'handled' })]);
+    expect(window?.errors?.items[0]?.origin).toBe('handled');
   });
 
   it('an error line counts in the window open when it arrives, and the window lists it without type and pid', async () => {

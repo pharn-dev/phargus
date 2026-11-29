@@ -58,7 +58,20 @@ mode; `index.mjs` is the version that configures one.
 - `GET /fast` answers 200 at once.
 - `GET /slow` blocks the event loop for about 200 ms, then answers 200. This shows up as event loop
   lag in the dashboard and trips the alert.
-- `GET /error` answers 500.
+- `GET /error` throws. An error middleware shaped like Express's hands the error to `captureError`
+  and passes it on, and the app answers 500. The dashboard lists it under errors with origin
+  `handled` and the trace id of the request's span. In an Express app the middleware is these
+  lines, registered after your routes:
+
+  ```js
+  import { captureError } from '@pharn-dev/phargus/agent';
+
+  app.use((err, req, res, next) => {
+    captureError(err);
+    next(err);
+  });
+  ```
+
 - Anything else answers 404.
 
 ## What you'll see

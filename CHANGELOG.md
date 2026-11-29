@@ -23,6 +23,19 @@ All notable changes to Phargus are recorded here. The format follows
   `collector.symbolizeFailed` on the `counts:` line). New exports: `createErrorFrameSymbolizer`,
   `DEFAULT_MAX_ERROR_MAP_BYTES`, `ErrorFrameSymbolizer`, `ErrorFrameSymbolizerOptions` (analyzer),
   and types `ErrorFrame`, `SymbolizeErrorFrames`, `ErrorSymbolization` (collector).
+- `captureError(error)` (agent) reports an error your application handled: it writes the same
+  `error` line as an uncaught exception, with origin `handled` and the `traceId` of the request in
+  progress, so a framework's 500 is tied to the error behind it. It accepts any value (a non-`Error`
+  is recorded by its type), never throws, does nothing while the agent is not running, and queues
+  the line in the agent's non-blocking output instead of writing it synchronously. At most 10
+  handled error lines are written per second; the rest are counted in the sample line's
+  `dropped.errors` (present once above 0), which collector windows keep and the dashboard shows.
+  The collector accepts origin `handled`. `docs/API.md` and the README give recipes for an Express
+  error middleware, a Fastify `onError` hook and a Next.js `onRequestError` in `instrumentation.ts`;
+  `examples/express-app` now reports its `GET /error` through an Express-shaped error middleware,
+  and new `examples/fastify-app` and `examples/nextjs-app` cover the other two, without installing
+  any framework.
+
 - Every window and span names the commit its process runs. The agent reads `PHARGUS_COMMIT` once at
   start, or else the first of `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`,
   `RAILWAY_GIT_COMMIT_SHA`, `HEROKU_BUILD_COMMIT` and `HEROKU_SLUG_COMMIT` that is set, and writes it

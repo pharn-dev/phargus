@@ -178,6 +178,31 @@ describe('dashboard errors', () => {
     }
   });
 
+  it('a handled error (captureError) is listed with origin handled, and capped ones show in the dropped line', async () => {
+    const page = await openPage();
+    try {
+      const handled = { ...ERROR, origin: 'handled', code: undefined };
+      const frame = windowFrame(WINDOW_END, 10, { count: 1, items: [handled] }).replace(
+        '"backpressure"',
+        '"dropped":{"samples":0,"spans":0,"errors":99990},"backpressure"',
+      );
+      page.send(frame);
+      await until(() => texts(page, 'errors').length === 1, 'the handled error');
+      expect(texts(page, 'errors')[0]).toBe(
+        new Date(ERROR.timestamp).toISOString() +
+          ' TypeError (handled) at handler /app/a.js:3:9 · trace ' +
+          'd'.repeat(32),
+      );
+      const dropped = page.window.document.getElementById('dropped');
+      expect(dropped?.hidden).toBe(false);
+      expect(dropped?.textContent).toBe(
+        'agent dropped 0 samples, 0 spans, 99990 handled errors over the rate cap',
+      );
+    } finally {
+      await page.window.happyDOM.close();
+    }
+  });
+
   it('a window that holds only errors lists them and leaves the figures alone', async () => {
     const page = await openPage();
     try {

@@ -78,6 +78,7 @@ const AGENT_RUNTIME = [
   'DEPENDENT_CODE_KIND',
   'PhargusPermissionError',
   'SPAN_RECORD_TYPE',
+  'captureError',
   'createDeoptParser',
   'currentTraceId',
   'runWithTrace',

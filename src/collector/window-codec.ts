@@ -63,7 +63,8 @@ function hotspotsOf(value: unknown): BackpressureHotspot[] | undefined {
 
 /**
  * A persisted window's drop counters: zeros when the field is absent (a line written before windows
- * kept them), undefined when it is present but not two non-negative safe integers.
+ * kept them), undefined when it is present but not two non-negative safe integers (plus an optional
+ * third, `errors`, kept only when above 0).
  */
 function droppedOf(value: unknown): AgentLossCounters | undefined {
   if (value === undefined) {
@@ -77,7 +78,14 @@ function droppedOf(value: unknown): AgentLossCounters | undefined {
   if (samples === undefined || samples < 0 || spans === undefined || spans < 0) {
     return undefined;
   }
-  return { samples, spans };
+  if (value.errors === undefined) {
+    return { samples, spans };
+  }
+  const errors = int(value.errors);
+  if (errors === undefined || errors < 0) {
+    return undefined;
+  }
+  return errors === 0 ? { samples, spans } : { samples, spans, errors };
 }
 
 /**

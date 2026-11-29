@@ -29,9 +29,10 @@ export type HeaderRecord = {
 /**
  * Cumulative integer counts of records the agent discarded since it started, as carried on every
  * sample line. `samples`: sample lines dropped by the output queue. `spans`: spans dropped by the
- * tracer's buffer or by the output queue's span lane.
+ * tracer's buffer or by the output queue's span lane. `errors`: handled errors `captureError` did
+ * not write because of its per-second cap; present only once it is above 0.
  */
-export type AgentLossCounters = { samples: number; spans: number };
+export type AgentLossCounters = { samples: number; spans: number; errors?: number };
 
 /**
  * A sample line as the auto-started agent writes it: the sample, the writer's integer

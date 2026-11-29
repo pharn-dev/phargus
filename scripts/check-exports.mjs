@@ -19,6 +19,7 @@ const EXPECTED_EXPORTS = {
     'DEPENDENT_CODE_KIND',
     'PhargusPermissionError',
     'SPAN_RECORD_TYPE',
+    'captureError',
     'createDeoptParser',
     'currentTraceId',
     'runWithTrace',

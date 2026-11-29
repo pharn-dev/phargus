@@ -30,6 +30,8 @@ with an alert rule.
 │  │  sampling, --trace-deopt line parser                    │
 │  ├─ uncaughtExceptionMonitor listener → one error line,    │
 │  │  written synchronously before the process exits         │
+│  ├─ captureError(): a handled error line (rate-capped),    │
+│  │  queued in the sample lane                              │
 │  └─ NDJSON exporter: sample lane + span lane, each bounded │
 │     drop-oldest, one pipeline() to stdout or a file        │
 └─────────────────────────────┬──────────────────────────────┘
@@ -79,6 +81,11 @@ with an alert rule.
    would change whether the process dies) turns an uncaught exception or unhandled rejection into
    one `error` line: class, `code`, origin, frames parsed from the stack string with fixed bounds,
    the trace id from `AsyncLocalStorage` and a timestamp, written synchronously outside the lanes.
+   An error the application handled reaches the agent only when the application passes it to
+   `captureError` (from a framework's error handler): the same line with origin `handled`, queued
+   in the sample lane (the process is not exiting), at most 10 a second, the rest counted in the
+   sample line's `dropped.errors`. It is found through a `globalThis` symbol, so a copy loaded
+   through the other module format reaches the agent the first copy started.
 2. **Transport out of the agent.** Each tick drains the span buffer (`spanBuffer`, default 1024 spans) into the span
    lane, then queues one sample line in the sample lane. Both lanes are bounded by `queueBound`
    and drop their oldest line when full; sample lines are always written before span lines, so

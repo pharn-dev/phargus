@@ -1,0 +1,151 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  HANDLED_ERRORS_PER_SECOND,
+  captureError,
+  createHandledErrorRecorder,
+  setCaptureErrorSink,
+} from './capture-error.js';
+import { currentTraceId, runWithTrace } from './context.js';
+import type { ErrorRecord } from './error-record.js';
+
+function circular(): Record<string, unknown> {
+  const value: Record<string, unknown> = { name: 'loop' };
+  value['self'] = value;
+  return value;
+}
+
+/** A proxy whose every trap throws, so any read of it would throw into the caller. */
+function hostile(): object {
+  const fail = (): never => {
+    throw new Error('trap');
+  };
+  return new Proxy(
+    {},
+    { get: fail, getPrototypeOf: fail, has: fail, ownKeys: fail, getOwnPropertyDescriptor: fail },
+  );
+}
+
+function recorderWithClock(start = 0): {
+  written: ErrorRecord[];
+  clock: { now: number };
+  recorder: ReturnType<typeof createHandledErrorRecorder>;
+} {
+  const written: ErrorRecord[] = [];
+  const clock = { now: start };
+  const recorder = createHandledErrorRecorder({
+    write: (record) => {
+      written.push(record);
+    },
+    includeMessage: false,
+    now: () => clock.now,
+  });
+  return { written, clock, recorder };
+}
+
+afterEach(() => {
+  setCaptureErrorSink(undefined);
+});
+
+describe('captureError', () => {
+  it('AC-2: captureError(undefined), captureError("text") and captureError(circularObject) do not throw, with or without a running agent', () => {
+    const values: unknown[] = [undefined, 'text', circular(), null, 42, hostile()];
+    for (const value of values) {
+      expect(captureError(value)).toBeUndefined();
+    }
+    const { written, recorder } = recorderWithClock();
+    setCaptureErrorSink((error) => {
+      recorder.record(error);
+    });
+    for (const value of values) {
+      expect(captureError(value)).toBeUndefined();
+    }
+    expect(written.map((record) => record.class)).toEqual([
+      'undefined',
+      'string',
+      'Object',
+      'null',
+      'number',
+      'Object',
+    ]);
+    expect(written.every((record) => record.origin === 'handled')).toBe(true);
+    expect(written.every((record) => record.frames.length === 0)).toBe(true);
+  });
+
+  it('a sink that throws never reaches the caller', () => {
+    setCaptureErrorSink(() => {
+      throw new Error('sink failed');
+    });
+    expect(captureError(new Error('x'))).toBeUndefined();
+  });
+
+  it('without an agent there is no sink, so nothing is recorded', () => {
+    const { written, recorder } = recorderWithClock();
+    captureError(new Error('before'));
+    setCaptureErrorSink((error) => {
+      recorder.record(error);
+    });
+    setCaptureErrorSink(undefined);
+    captureError(new Error('after'));
+    expect(written).toEqual([]);
+  });
+
+  it('an error captured inside a trace carries that trace id; one outside carries none', () => {
+    const { written, recorder } = recorderWithClock();
+    let traceId: string | undefined;
+    runWithTrace(() => {
+      traceId = currentTraceId();
+      recorder.record(new TypeError('in a request'));
+    });
+    recorder.record(new RangeError('outside'));
+    expect(traceId).toMatch(/^[0-9a-f]{32}$/);
+    expect(written[0]).toMatchObject({ origin: 'handled', class: 'TypeError', traceId });
+    expect(written[1]?.class).toBe('RangeError');
+    expect(written[1]).not.toHaveProperty('traceId');
+    expect(written[0]?.frames[0]?.file).toContain('capture-error.test.ts');
+  });
+
+  it('AC-3: 100,000 calls in one window write at most the cap and count the rest as dropped', () => {
+    const { written, clock, recorder } = recorderWithClock(5_000);
+    const error = new Error('hot loop');
+    for (let i = 0; i < 100_000; i += 1) {
+      recorder.record(error);
+    }
+    expect(written).toHaveLength(HANDLED_ERRORS_PER_SECOND);
+    expect(recorder.dropped).toBe(100_000 - HANDLED_ERRORS_PER_SECOND);
+
+    // The next window writes again; the drop count is cumulative.
+    clock.now += 1_000;
+    recorder.record(error);
+    expect(written).toHaveLength(HANDLED_ERRORS_PER_SECOND + 1);
+    expect(recorder.dropped).toBe(100_000 - HANDLED_ERRORS_PER_SECOND);
+  });
+
+  it('the cap applies per one-second window from the first call in it', () => {
+    const { written, clock, recorder } = recorderWithClock();
+    for (let i = 0; i < HANDLED_ERRORS_PER_SECOND; i += 1) {
+      recorder.record('x');
+    }
+    clock.now += 999;
+    recorder.record('x');
+    expect(written).toHaveLength(HANDLED_ERRORS_PER_SECOND);
+    expect(recorder.dropped).toBe(1);
+    clock.now += 1;
+    recorder.record('x');
+    expect(written).toHaveLength(HANDLED_ERRORS_PER_SECOND + 1);
+  });
+
+  it('carries the message only when error messages are on', () => {
+    const written: ErrorRecord[] = [];
+    const recorder = createHandledErrorRecorder({
+      write: (record) => {
+        written.push(record);
+      },
+      includeMessage: true,
+    });
+    recorder.record(new Error('shown'));
+    expect(written[0]?.message).toBe('shown');
+    const { written: quiet, recorder: quietRecorder } = recorderWithClock();
+    quietRecorder.record(new Error('hidden'));
+    expect(quiet[0]).not.toHaveProperty('message');
+  });
+});

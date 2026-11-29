@@ -370,6 +370,35 @@ Any other value caps the span lines written per interval; the rest are counted i
 line's `dropped.spans`. A smaller buffer also shortens the burst each tick spends serializing
 spans under load (see [`docs/LIMITS.md`](./docs/LIMITS.md) §1).
 
+### Report errors your app handled
+
+Most errors never crash the process: a framework catches them and answers 500. The agent sees the
+500 span, not the error behind it. Hand the error to `captureError` where your framework catches it,
+and it becomes an `error` line with origin `handled` and the request's `traceId`, so the dashboard
+ties it to that request:
+
+```js
+import { captureError } from '@pharn-dev/phargus/agent';
+
+// Express: an error middleware, after your routes
+app.use((err, req, res, next) => {
+  captureError(err);
+  next(err);
+});
+
+// Fastify: an onError hook
+fastify.addHook('onError', async (request, reply, error) => {
+  captureError(error);
+});
+```
+
+For Next.js (15 and later), call it from `onRequestError` in `instrumentation.ts`. `captureError`
+accepts any value, never throws, and does nothing while the agent is not running. It never waits on
+the output, and it writes at most 10 lines a second: the rest are counted in the sample line's
+`dropped.errors`. The recipes, the Next.js one included, are in
+[`docs/API.md`](./docs/API.md#reporting-handled-errors-captureerror); each has a runnable example
+under [`examples/`](./examples/) that needs no framework installed.
+
 ---
 
 ## What you get
@@ -380,10 +409,11 @@ spans under load (see [`docs/LIMITS.md`](./docs/LIMITS.md) §1).
 | **Backpressure**    | How often and how long writes stalled, grouped by the call site that wrote. Covers `Writable` subclasses, `fs.WriteStream`, `Duplex`, `Transform`, `PassThrough`, `net.Socket`, `tls.TLSSocket`, `http.ServerResponse` and `http.ClientRequest`                                                                                                                                                                                                                                                                                                  | `@pharn-dev/phargus/agent`         |
 | **Request tracing** | Each request to a `node:http` or `node:https` server gets a trace id, carried by `AsyncLocalStorage` with no code change; an inbound `traceparent` sets its trace id and parent span id. Spans record method, the first 256 characters of the requested path (no query), status and duration. `currentTraceId()` reads the id                                                                                                                                                                                                                    | `@pharn-dev/phargus/agent`         |
 | **Uncaught errors** | An uncaught exception or unhandled rejection becomes one `error` line, written synchronously before the process exits: `class`, `code` (letters, digits and `_` only), `origin` (`uncaught` or `rejection`), up to 32 `frames` (`file`, `line`, `column`, `function`) parsed from the stack, the `traceId` of the request in progress and a `timestamp`; the `message` only with `PHARGUS_ERROR_MESSAGES=1`. The agent listens on `uncaughtExceptionMonitor` only, so the process exits, or keeps running, exactly as it would without the agent | `@pharn-dev/phargus/agent`         |
-| **Loss accounting** | Output queues are bounded and drop the oldest lines; every sample line carries cumulative `dropped: { samples, spans }` counters                                                                                                                                                                                                                                                                                                                                                                                                                 | `@pharn-dev/phargus/agent`         |
+| **Handled errors**  | `captureError(error)` from your framework's error handler (Express error middleware, Fastify `onError`, Next.js `onRequestError`) writes the same `error` line with origin `handled` and the request's `traceId`; at most 10 a second, the rest counted in `dropped.errors`                                                                                                                                                                                                                                                                      | `@pharn-dev/phargus/agent`         |
+| **Loss accounting** | Output queues are bounded and drop the oldest lines; every sample line carries cumulative `dropped: { samples, spans }` counters (plus `errors` once handled errors went over the cap)                                                                                                                                                                                                                                                                                                                                                           | `@pharn-dev/phargus/agent`         |
 | **V8 and memory**   | On-demand heap snapshots (`takeHeapSnapshot`), allocation sampling (`sampleAllocations`) and a `node --trace-deopt` output parser (`createDeoptParser`, you feed it the lines); snapshot summaries, diffs and stack-trace symbolization in a Worker Thread pool come from `@pharn-dev/phargus/analyzer`                                                                                                                                                                                                                                          | `@pharn-dev/phargus/agent`         |
 | **Collector**       | Fixed time windows with integer math, threshold alerts, alert sinks (stdout, file, webhook), opt-in persistence of recent windows to an append-only file                                                                                                                                                                                                                                                                                                                                                                                         | `@pharn-dev/phargus/collector`     |
-| **Dashboard**       | Vanilla JS, no framework, no bundler, live over Server-Sent Events: latest event loop, memory, GC and backpressure figures with the top stalling call sites, uncaught errors, alerts, and a waterfall of recent requests                                                                                                                                                                                                                                                                                                                         | `@pharn-dev/phargus/dashboard`     |
+| **Dashboard**       | Vanilla JS, no framework, no bundler, live over Server-Sent Events: latest event loop, memory, GC and backpressure figures with the top stalling call sites, uncaught and handled errors, alerts, and a waterfall of recent requests                                                                                                                                                                                                                                                                                                             | `@pharn-dev/phargus/dashboard`     |
 | **Custom rules**    | User rules run in an `isolated-vm` sandbox in a child process, with a memory limit, a timeout and capped results. `isolated-vm` is an optional peer dependency                                                                                                                                                                                                                                                                                                                                                                                   | `@pharn-dev/phargus/plugin-runner` |
 | **OpenTelemetry**   | Opt-in OTLP/HTTP JSON export of windows as metrics and spans as traces, batched into bounded requests with dropped items counted, using Node core `fetch` only                                                                                                                                                                                                                                                                                                                                                                                   | `@pharn-dev/phargus/otel`          |
 

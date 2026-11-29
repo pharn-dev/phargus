@@ -1,8 +1,8 @@
-import '@pharn-dev/phargus/agent';
+import { captureError } from '@pharn-dev/phargus/agent';
 import { createServer } from 'node:http';
 import { performance } from 'node:perf_hooks';
 
-// The monitored app. The agent (loaded by the line above) writes NDJSON to this process's stdout.
+// The monitored app. The agent (loaded by the import above) writes NDJSON to this process's stdout.
 // The app may log to stdout as well: the parent (index.mjs) reads that stream with a decoder and a
 // collector that skip, and count, every line that is not agent data.
 
@@ -46,10 +46,29 @@ function handle(req, res) {
     blockEventLoop(SLOW_BLOCK_MS);
     text(res, 200, 'slow\n');
   } else if (req.method === 'GET' && pathname === '/error') {
-    text(res, 500, 'error\n');
+    throw new Error('order 42 could not be saved');
   } else {
     text(res, 404, 'not found\n');
   }
+}
+
+// The captureError recipe for Express, verbatim: an error middleware (four arguments, registered
+// last with `app.use(reportErrors)`) that hands the error to the agent and passes it on.
+function reportErrors(err, req, res, next) {
+  captureError(err);
+  next(err);
+}
+
+// What Express does after the last error middleware calls next(err): answer 500, or end a response
+// that has already started.
+function finalHandler(res) {
+  return () => {
+    if (!res.headersSent) {
+      text(res, 500, 'internal error\n');
+    } else {
+      res.destroy();
+    }
+  };
 }
 
 function parsePort(value) {
@@ -64,15 +83,11 @@ if (port === undefined) {
   process.exitCode = 1;
 } else {
   const server = createServer((req, res) => {
+    // Express runs the error middleware when a route handler throws; this app does the same.
     try {
       handle(req, res);
     } catch (err) {
-      logError(`request failed: ${describe(err)}`);
-      if (!res.headersSent) {
-        text(res, 500, 'internal error\n');
-      } else {
-        res.destroy();
-      }
+      reportErrors(err, req, res, finalHandler(res));
     }
   });
 

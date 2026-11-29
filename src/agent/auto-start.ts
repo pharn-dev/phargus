@@ -5,6 +5,7 @@ import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { Writable } from 'node:stream';
 import { isMainThread } from 'node:worker_threads';
+import { createHandledErrorRecorder, setCaptureErrorSink } from './capture-error.js';
 import { readCommit, type CommitReading } from './commit.js';
 import { loadAgentConfig, readConfigEnv } from './config.js';
 import type { AgentConfig } from './config.js';
@@ -259,6 +260,8 @@ function warnOnStderr(message: string): void {
 export type AgentExportOptions = {
   /** Bound of each output lane: sample lines and span lines are queued separately. */
   queueBound: number;
+  /** Whether a handled error line carries the error's message. */
+  includeMessage?: boolean;
 };
 
 export type AgentExport = {
@@ -271,6 +274,11 @@ export type AgentExport = {
   flushSpans(): void;
   /** Queue one sample line carrying the cumulative loss counters. */
   exportSample(sample: AgentSample): void;
+  /**
+   * Queue one handled error line (origin `handled`) in the sample lane, at most
+   * HANDLED_ERRORS_PER_SECOND per second; the rest are counted in `dropped.errors`.
+   */
+  captureError(error: unknown): void;
   /** Cumulative integer loss counters, as the next sample line will carry them. */
   readonly dropped: AgentLossCounters;
   /** Flush both lanes and end the destination. */
@@ -290,11 +298,24 @@ export function createAgentExport(
   drain: () => SpanDrain,
 ): AgentExport {
   const exporter = createNdjsonExporter(destination, { queueBound: options.queueBound });
-  let tracerDrops = 0;
-  const lossCounters = (): AgentLossCounters => ({
-    samples: exporter.droppedRecords,
-    spans: tracerDrops + exporter.droppedSpans,
+  // Handled errors share the sample lane: never evicted by spans, and capped before they get there.
+  const handled = createHandledErrorRecorder({
+    write: (record) => {
+      exporter.export(record);
+    },
+    includeMessage: options.includeMessage ?? false,
   });
+  let tracerDrops = 0;
+  const lossCounters = (): AgentLossCounters => {
+    const counters: AgentLossCounters = {
+      samples: exporter.droppedRecords,
+      spans: tracerDrops + exporter.droppedSpans,
+    };
+    if (handled.dropped > 0) {
+      counters.errors = handled.dropped;
+    }
+    return counters;
+  };
   return {
     exportHeader(reading: CommitReading): void {
       if (reading.commit === undefined && reading.ignored === 0) {
@@ -320,6 +341,9 @@ export function createAgentExport(
     exportSample(sample: AgentSample): void {
       const line: AgentSampleLine = { ...sample, pid: process.pid, dropped: lossCounters() };
       exporter.export(line);
+    },
+    captureError(error: unknown): void {
+      handled.record(error);
     },
     get dropped(): AgentLossCounters {
       return lossCounters();
@@ -381,7 +405,11 @@ async function start(errors: ErrorMonitor): Promise<void> {
     setSpanBufferSize(config.spanBuffer);
   }
   const destination = openAgentOutput(config.output, config.outputMaxBytes);
-  const output = createAgentExport(destination, { queueBound: config.queueBound }, drainSpans);
+  const output = createAgentExport(
+    destination,
+    { queueBound: config.queueBound, includeMessage: config.errorMessages },
+    drainSpans,
+  );
   const commit = readCommit(process.env);
   if (commit.variable !== undefined && commit.ignored > 0) {
     warnOnStderr(
@@ -418,7 +446,17 @@ async function start(errors: ErrorMonitor): Promise<void> {
       disable(err);
     }
   });
+  // Handled errors go through the same non-blocking queue as samples: the process is not exiting,
+  // so nothing is written synchronously. A failure is reported once and never reaches the caller.
+  setCaptureErrorSink((error) => {
+    try {
+      output.captureError(error);
+    } catch (err) {
+      reportErrorNotRecorded(err);
+    }
+  });
   disable = (err: unknown): void => {
+    setCaptureErrorSink(undefined);
     errors.remove();
     controller.stop();
     disableTracing();

@@ -183,9 +183,15 @@ export const APP_SCRIPT: string =
     }
 
     function renderDropped(dropped) {
+      var errors = dropped.errors || 0;
       droppedEl.textContent =
-        'agent dropped ' + dropped.samples + ' samples, ' + dropped.spans + ' spans';
-      droppedEl.hidden = dropped.samples === 0 && dropped.spans === 0;
+        'agent dropped ' +
+        dropped.samples +
+        ' samples, ' +
+        dropped.spans +
+        ' spans' +
+        (errors > 0 ? ', ' + errors + ' handled errors over the rate cap' : '');
+      droppedEl.hidden = dropped.samples === 0 && dropped.spans === 0 && errors === 0;
       waterfallDroppedEl.hidden = dropped.spans === 0;
     }
 

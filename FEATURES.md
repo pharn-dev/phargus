@@ -73,7 +73,8 @@ Status legend:
   an incoming W3C `traceparent`. A request aborted by the client or destroyed (a timeout) leaves a
   span marked `aborted: true`, shown as an error in the waterfall and in OTLP. Outgoing requests
   and other entry points get no span.
-- ✅ Loss accounting: bounded output lanes with `dropped: { samples, spans }` on every sample line.
+- ✅ Loss accounting: bounded output lanes with `dropped: { samples, spans }` on every sample line,
+  plus `errors` (handled errors over `captureError`'s cap) once it is above 0.
 - ✅ Uncaught errors: an uncaught exception or unhandled rejection is written as one `error` line
   (class, `code` when it is letters, digits and `_`, origin `uncaught` or `rejection`, up to 32
   frames parsed from the stack with file, line, column and function, the trace id of the request in
@@ -81,12 +82,19 @@ Status legend:
   `uncaughtExceptionMonitor` only, so whether the process dies, its exit code and its stderr are
   what they are without the agent. No message unless `PHARGUS_ERROR_MESSAGES=1`. Collector windows
   count the error lines they receive and list the first 10; the dashboard lists them. Errors are not
-  grouped by signature yet; handled errors are not recorded.
+  grouped by signature yet.
 - ✅ Error frames name the source file and line: a collector with a repository root
   (`phargus serve --repo-root`, or `symbolizeErrorFrames` with the analyzer's
   `createErrorFrameSymbolizer`) maps every frame through source maps on a Worker Thread, off its
   stream pipeline, and marks it `inApp` with a repository-relative `path`, or `unmapped` at its
   built position. Not done in the agent, so it stays cheap.
+- ✅ Handled errors: `captureError(error)`, exported from `@pharn-dev/phargus/agent`, writes the same
+  `error` line with origin `handled` and the trace id of the request in progress. It accepts any
+  value, never throws, is a no-op while the agent is not running, queues the line without waiting on
+  the output, and writes at most 10 lines a second (the rest counted in `dropped.errors`). Recipes
+  for an Express error middleware, a Fastify `onError` hook and a Next.js `onRequestError` in
+  `docs/API.md`, each with a dependency-free example under `examples/`. The dashboard lists handled
+  errors with their origin.
 
 ## 3. V8 / memory deep-dive
 

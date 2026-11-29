@@ -6,10 +6,11 @@
 export const ERROR_RECORD_TYPE = 'error';
 
 /**
- * How the error reached the agent: `uncaught` (an exception no handler caught) or `rejection` (a
- * promise rejection nobody handled).
+ * How the error reached the agent: `uncaught` (an exception no handler caught), `rejection` (a
+ * promise rejection nobody handled) or `handled` (an error the application caught and passed to
+ * `captureError`).
  */
-export type ErrorOrigin = 'uncaught' | 'rejection';
+export type ErrorOrigin = 'uncaught' | 'rejection' | 'handled';
 
 /**
  * One parsed stack frame. `line` and `column` are 1-based; `function` is absent when unnamed.
