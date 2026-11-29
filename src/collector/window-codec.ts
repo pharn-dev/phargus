@@ -143,9 +143,27 @@ function errorsOf(value: unknown): WindowErrors | 'absent' | undefined {
 }
 
 /**
+ * A persisted window's suspensions: 'absent' when the field is absent, undefined when it is present
+ * but not a positive count and a non-negative total of milliseconds, both safe integers.
+ */
+function suspendedOf(value: unknown): { count: number; totalMs: number } | 'absent' | undefined {
+  if (value === undefined) {
+    return 'absent';
+  }
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const count = int(value.count);
+  const totalMs = int(value.totalMs);
+  return count === undefined || count < 1 || totalMs === undefined || totalMs < 0
+    ? undefined
+    : { count, totalMs };
+}
+
+/**
  * Parse one line back into a window. Returns undefined for anything that is not valid JSON, that
  * lacks a safe integer in any field, whose optional `commit` is not 7 to 40 hexadecimal characters,
- * or whose optional `errors` is malformed; the result holds exactly the known fields.
+ * or whose optional `errors` or `suspended` is malformed; the result holds exactly the known fields.
  */
 export function parseWindowLine(line: string): AggregatedWindow | undefined {
   let raw: unknown;
@@ -182,6 +200,7 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
   const dropped = droppedOf(raw.dropped);
   const { commit } = raw;
   const errors = errorsOf(raw.errors);
+  const suspended = suspendedOf(raw.suspended);
   if (
     (commit !== undefined && !isCommit(commit)) ||
     start === undefined ||
@@ -203,7 +222,8 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
     bpMax === undefined ||
     bpHotspots === undefined ||
     dropped === undefined ||
-    errors === undefined
+    errors === undefined ||
+    suspended === undefined
   ) {
     return undefined;
   }
@@ -224,5 +244,6 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
     dropped,
     ...(commit === undefined ? {} : { commit: commit.toLowerCase() }),
     ...(errors === 'absent' ? {} : { errors }),
+    ...(suspended === 'absent' ? {} : { suspended }),
   };
 }

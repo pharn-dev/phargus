@@ -125,7 +125,9 @@ phargus/
   are optional peer dependencies used only by the module that needs them.
 - `src/collector` consumes agent output. `src/dashboard` reads collector
   output. `src/plugin-runner` reads aggregated data only.
-- `src/analyzer` is pure CPU work in Worker Threads with no app coupling.
+- `src/analyzer` is pure CPU work in Worker Threads with no app coupling. The one in-process
+  exception is `mapErrorFramesInProcess` (CORE-550), which maps Next.js frames in a serverless
+  function's own process, as `ARCHITECTURE.md` says.
 - OTel export lives in an opt-in adapter outside the agent core; so does the pharn.dev link
   (`src/pharn`). The built agent holds no code that opens a connection (a test reads it).
 - `src/cli` imports Node core plus the collector, dashboard, analyzer and pharn entrypoints only

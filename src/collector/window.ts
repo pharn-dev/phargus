@@ -59,6 +59,12 @@ export type AggregatedWindow = {
   commit?: string;
   /** Error lines received while the window was open; absent when there were none. */
   errors?: WindowErrors;
+  /**
+   * Samples taken right after the process resumed from a stop (they carry `suspendedMs`), and the
+   * milliseconds the process spent stopped; absent when there were none. Their event-loop figures
+   * are left out of `eventLoop`.
+   */
+  suspended?: { count: number; totalMs: number };
 };
 
 /** The open, mutable state of a window while samples are still being added. */
@@ -69,6 +75,10 @@ export type WindowAccumulator = {
   eventLoopMax: number;
   eventLoopP99Max: number;
   eventLoopMeanSum: number;
+  /** Samples whose event-loop figures went into the three above: every one not suspended. */
+  eventLoopCount: number;
+  suspendedCount: number;
+  suspendedMs: number;
   heapUsedLast: number;
   heapUsedMax: number;
   rssLast: number;
@@ -102,6 +112,9 @@ export function openWindow(start: number): WindowAccumulator {
     eventLoopMax: 0,
     eventLoopP99Max: 0,
     eventLoopMeanSum: 0,
+    eventLoopCount: 0,
+    suspendedCount: 0,
+    suspendedMs: 0,
     heapUsedLast: 0,
     heapUsedMax: 0,
     rssLast: 0,
@@ -225,12 +238,24 @@ export function addSample(acc: WindowAccumulator, sample: AgentSample): void {
   const heapUsed = truncToNonNegativeInt(sample.memory.heapUsed);
   const rss = truncToNonNegativeInt(sample.memory.rss);
   acc.count = saturatingAdd(acc.count, 1);
-  acc.eventLoopMax = Math.max(acc.eventLoopMax, truncToNonNegativeInt(sample.eventLoop.max));
-  acc.eventLoopP99Max = Math.max(acc.eventLoopP99Max, truncToNonNegativeInt(sample.eventLoop.p99));
-  acc.eventLoopMeanSum = saturatingAdd(
-    acc.eventLoopMeanSum,
-    truncToNonNegativeInt(sample.eventLoop.mean),
-  );
+  // A resumed sample's event-loop figures measure the stop, not the loop: count it, skip them.
+  // Typed as the agent writes it, but the line is untrusted input: read it as unknown.
+  const suspendedMs = counter((sample as { suspendedMs?: unknown }).suspendedMs);
+  if (suspendedMs > 0) {
+    acc.suspendedCount = saturatingAdd(acc.suspendedCount, 1);
+    acc.suspendedMs = saturatingAdd(acc.suspendedMs, suspendedMs);
+  } else {
+    acc.eventLoopCount = saturatingAdd(acc.eventLoopCount, 1);
+    acc.eventLoopMax = Math.max(acc.eventLoopMax, truncToNonNegativeInt(sample.eventLoop.max));
+    acc.eventLoopP99Max = Math.max(
+      acc.eventLoopP99Max,
+      truncToNonNegativeInt(sample.eventLoop.p99),
+    );
+    acc.eventLoopMeanSum = saturatingAdd(
+      acc.eventLoopMeanSum,
+      truncToNonNegativeInt(sample.eventLoop.mean),
+    );
+  }
   acc.heapUsedLast = heapUsed;
   acc.heapUsedMax = Math.max(acc.heapUsedMax, heapUsed);
   acc.rssLast = rss;
@@ -260,7 +285,7 @@ export function closeWindow(acc: WindowAccumulator, windowMs: number): Aggregate
     eventLoop: {
       max: acc.eventLoopMax,
       p99: acc.eventLoopP99Max,
-      mean: acc.count === 0 ? 0 : Math.floor(acc.eventLoopMeanSum / acc.count),
+      mean: acc.eventLoopCount === 0 ? 0 : Math.floor(acc.eventLoopMeanSum / acc.eventLoopCount),
     },
     memory: {
       heapUsedLast: acc.heapUsedLast,
@@ -277,5 +302,8 @@ export function closeWindow(acc: WindowAccumulator, windowMs: number): Aggregate
     },
     dropped: acc.dropped,
     ...(acc.errorCount === 0 ? {} : { errors: { count: acc.errorCount, items: acc.errors } }),
+    ...(acc.suspendedCount === 0
+      ? {}
+      : { suspended: { count: acc.suspendedCount, totalMs: acc.suspendedMs } }),
   };
 }

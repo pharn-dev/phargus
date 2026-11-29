@@ -55,6 +55,9 @@ Status legend:
   `mean`, so the dashboard, alerts and OTLP never see them. The window's `max` is the largest
   sample max, its `p99` is the largest of the samples' p99 values (not a p99 over the window), and
   its `mean` is the mean of the samples' means, rounded down (not weighted by histogram counts).
+  A process that was stopped and resumed reports `suspendedMs` instead of the stop as delay; windows
+  count those samples in `suspended` and leave them out of the event-loop figures (`docs/LIMITS.md`
+  §9).
 - ✅ Memory pressure (samples carry heap used/total, RSS, external and array buffers; windows keep
   the last and max heap used and RSS).
 - 🟡 GC events (count, total and max pause, by kind) from `PerformanceObserver` `gc` entries. There

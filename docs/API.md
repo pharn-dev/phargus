@@ -38,7 +38,9 @@ import: then nothing is patched and no config file is read. A worker thread neve
 
 - `AgentLossCounters` — counters for samples and spans the agent dropped, and `errors`: handled
   errors over `captureError`'s rate cap (present once above 0)
-- `AgentSample` — one combined sampler reading
+- `AgentSample` — one combined sampler reading. The first sample after the process was stopped
+  and resumed also carries `suspendedMs`, how long it was stopped in integer milliseconds, and
+  its `eventLoop` figures are all 0 (see [`LIMITS.md`](./LIMITS.md) §9)
 - `AgentSampleLine` — the NDJSON line shape for a sample
 - `AllocationSamplingOptions` — options for `sampleAllocations`
 - `AllocationSite` — one allocation site in an allocation profile
@@ -174,7 +176,8 @@ way the framework calls it.
 
 **Types**
 
-- `AggregatedWindow` — one aggregated time window
+- `AggregatedWindow` — one aggregated time window. A window that received samples carrying
+  `suspendedMs` has `suspended: { count, totalMs }` and leaves those samples out of `eventLoop`
 - `Alert` — an alert raised by a rule
 - `AlertComparison` — the comparison an alert rule applies
 - `AlertMetric` — a metric an alert rule can watch

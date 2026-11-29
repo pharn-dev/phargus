@@ -147,7 +147,14 @@ implemented. These are the design's inherent limits and the known gaps in what i
   without a `pid` (an older agent) are treated as one process. One window series per process is
   not built yet.
 - **Event loop lag is observed by the loop itself.** A loop blocked completely cannot report
-  until it resumes, so the longest stalls are reported late, with their full length.
+  until it resumes, so the longest stalls are reported late, with their full length. Reading the
+  histogram resets it, and the reset also clears the timestamp its 10 ms timer measures from, so
+  at an interval above 20 ms the agent does not read in the tick: it reads once that timer has
+  recorded after the tick, or after a stall that made the read late, checking every 20 ms for at
+  most 200 ms. This waits on the timer itself, so it holds with Windows' coarse (about 15.6 ms)
+  timers too. A stall that begins between a read and the histogram's next timer (up to 10 ms, about
+  16 ms on Windows) is still not recorded, nor is a stall under 20 ms that begins after the
+  histogram recorded and before the read.
 - **A window appears when the next sample arrives, so the figures are one window behind.** The
   collector has no clock: a window closes only when a sample from a later window arrives (or the
   input ends). Each dashboard card shows the end time of the window on display. A frozen app (a
@@ -446,8 +453,9 @@ Only the frame mapping in section 8 was checked on Vercel itself.
   `NEXT_RUNTIME === 'nodejs'`), samples, and traces requests like any `node:http` server.
 - **On a serverless function (Vercel, AWS Lambda and the like) only errors are supported.** There is
   no pipe into `phargus serve`: sample and span lines go to the function's log. A suspended instance
-  runs no timer, and the first sample after it resumes reports the whole suspension as event-loop
-  delay (a 10 s freeze showed as a 10 s stall). Lines still queued when the platform stops an
+  runs no timer; the first sample after it resumes reports the suspension as `suspendedMs`, not as
+  event-loop delay, when it lasted longer than the bound in section 9 (5 s at the default
+  interval), and a shorter one still shows as delay. Lines still queued when the platform stops an
   instance are lost.
 - **Errors need the send to finish before the instance is suspended.** Next.js awaits
   `onRequestError` before a route handler's response, so a slow send delays the 500, and does not
@@ -515,3 +523,34 @@ a Vercel preview deployment; the evidence is in
 - **Only the chunk's own frames.** The Next.js runtime frames (`node_modules/next/...`) and Node's
   are not in-app and are sent with their function name only. A Server Component's frame is often
   inlined by the minifier into the throw site, so the one in-app frame is the line that threw.
+
+## 9. A stopped process
+
+- **A stopped process is not sampled.** A process stopped by `SIGSTOP`, a paused container, a
+  suspended serverless instance or a sleeping machine runs no timer, so it writes no sample while
+  it is stopped, and no window closes for it (the dashboard shows `stale`).
+- **A resume shows as a suspension, not as event-loop delay.** The event-loop histogram's own timer
+  is late by the whole stop, so the first sample after a resume would report the stop as a stall (a
+  10 s stop read as a 10 s p99). The agent compares the monotonic time since its previous tick with
+  the interval instead. When the gap is longer than `max(5 × PHARGUS_INTERVAL_MS, 1 s)` (5 s at the
+  default interval), the event loop spent more than half of it idle and the process used less CPU
+  time than half of it, that sample carries
+  `suspendedMs` (the gap minus the interval, integer milliseconds) and its `eventLoop` figures are
+  all 0. The collector leaves such a sample out of the window's event-loop figures, so no
+  event-loop alert fires on a resume, and counts it in the window's `suspended: { count, totalMs }`.
+  The gap is read on the clock the histogram uses (`process.hrtime`); where that clock stops while
+  the machine sleeps, neither sees the sleep.
+- **Why idle time, and CPU time only as a second check.** A busy loop makes the tick late too, and
+  must stay event-loop delay. libuv counts a loop waiting for I/O as idle and a running callback as
+  busy, on the wall clock: a process stopped while it waits is idle all through the stop, while a
+  busy loop, a blocking synchronous call (`execSync`, `Atomics.wait`, a slow `readFileSync`) or a
+  loop starved of CPU on a crowded or throttled host is busy. CPU time alone cannot tell a stop from
+  the last two: a busy loop under a container CPU limit uses little CPU as well. On Windows,
+  though, libuv's idle time counted a busy callback as idle, so the CPU check is what keeps a busy
+  loop there from reading as a suspension, unless that loop was also starved of CPU.
+- **What it misses.** A stop shorter than the bound (under 5 s at the default interval; lower
+  `PHARGUS_INTERVAL_MS` to lower it, down to 1 s) still shows as event-loop delay. So does a process
+  stopped while a callback runs (a debugger paused at a breakpoint, or a stop that lands in the
+  middle of a request): its loop was busy when it stopped. The other way round, a process the host
+  does not schedule for longer than the bound while its loop waits for I/O shows as a suspension:
+  it was not running, but its requests waited.

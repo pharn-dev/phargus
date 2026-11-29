@@ -101,6 +101,23 @@ context)` from `@pharn-dev/phargus/pharn`, called in `onRequestError` in `instru
   any (each error with the run's `commit`), persisted windows keep it, and the dashboard lists them. New types: `ErrorRecord`,
   `ErrorFrame`, `ErrorOrigin` (agent), `WindowError`, `WindowErrors` (collector).
 
+### Fixed
+
+- A process that was stopped and resumed (`SIGSTOP`, a paused container, a suspended serverless
+  instance) no longer reports the stop as event-loop delay, and an event-loop alert no longer fires
+  on every resume. When the time since the agent's previous sample is longer than
+  `max(5 × PHARGUS_INTERVAL_MS, 1 s)`, the event loop spent more than half of it idle and the
+  process used less CPU time than half of it, the sample carries `suspendedMs` (the gap minus the
+  interval) and zero `eventLoop` figures. A busy loop, however long, stays event-loop delay: its
+  loop is not idle. The collector leaves such
+  samples out of a window's event-loop figures and counts them in the window's new optional
+  `suspended: { count, totalMs }` field, which persisted windows keep. See `docs/LIMITS.md` §9.
+- A stall that began right after a sampler tick, or was due with it, could vanish from every
+  sample: reading the event-loop histogram resets the timestamp its own timer measures from, so a
+  read that ran before that timer had recorded the stall dropped it. Above a 20 ms interval a tick
+  now reads its samplers only once the histogram's timer has recorded after it (or after a stall
+  that made the read late), checking every 20 ms for at most 200 ms.
+
 ## [0.3.0] - 2026-11-24
 
 ### Added
