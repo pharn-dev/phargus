@@ -451,8 +451,14 @@ Nothing was run on Vercel itself.
   instance are lost.
 - **Errors need the send to finish before the instance is suspended.** Next.js awaits
   `onRequestError` before a route handler's response, so a slow send delays the 500, and does not
-  await it for a Server Component error, so the send outlives the response. Neither is safe on
-  serverless; nothing sends errors from a function yet.
+  await it for a Server Component error, so the send outlives the response. `reportNextError`
+  (`@pharn-dev/phargus/pharn`, CORE-548) therefore never makes the hook wait: it hands its one
+  request to the platform's `waitUntil` (`@vercel/request-context`). Where a platform offers no
+  `waitUntil`, the request runs on its own for at most 5 s and an instance frozen first loses it.
+  It sends at most 10 requests at once per instance; an error past that is not sent. Its frames are
+  the built chunk positions, flagged `unmapped`: nothing is mapped in-process. From a Vercel
+  deployment whose `VERCEL_ENV` is not `production` it sends nothing without a separate preview key.
+  Checked locally under `next start` (examples/nextjs-app), not on Vercel.
 - **Frames point into bundled chunks.** They map back to the source file and line only through the
   chunk's `.map` file. Next.js writes server maps by default, but the standalone output leaves the
   chunk maps out, and a Vercel function is packaged the same way, so a deployed function probably
