@@ -145,7 +145,11 @@ with an alert rule.
    run in a Worker Thread pool with `resourceLimits`, a task timeout and input size caps, so the
    calling event loop is never blocked. The analyzer has no coupling to the other modules; you call
    it on files you choose, or hand `createErrorFrameSymbolizer(...).symbolize` to a collector as
-   its `symbolizeErrorFrames`.
+   its `symbolizeErrorFrames`. One exception runs on the caller's thread: on a serverless function,
+   where there is no worker pool or collector, `mapErrorFramesInProcess` maps an error's frames
+   through the map next to each chunk (the map-reading code is shared with the worker,
+   `src/analyzer/source-map-file.ts`), and `addNextServerSourceMapsToTraces`, a Next.js build step,
+   ships those maps with the function (`docs/LIMITS.md` section 8).
 
 ---
 
@@ -154,7 +158,9 @@ with an alert rule.
 - `src/agent` (`@pharn-dev/phargus/agent`) — Node core only. **No imports from other modules, no
   third-party deps** (an ESLint rule enforces this).
 - `src/collector` — consumes agent output; owns the stream pipeline.
-- `src/analyzer` — Worker Threads only; pure CPU work, no app coupling.
+- `src/analyzer` — Worker Threads; pure CPU work, no app coupling. The in-process frame mapper for
+  serverless functions and the Next.js source-map build step are the only code that reads maps
+  outside a worker.
 - `src/dashboard` — SSE server + static UI; reads from collector output.
 - `src/plugin-runner` — isolated-vm sandbox; reads aggregated data only.
 - `src/otel` (`@pharn-dev/phargus/otel`) — opt-in OTLP/HTTP JSON metrics and trace export; Node core only,

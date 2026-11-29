@@ -1,9 +1,10 @@
 import { spawnSync } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cliEnv, repoRoot, sleep, waitFor } from '../../test/support.js';
 import { startIntake, schemaErrors, type Intake } from './fixtures/intake.js';
@@ -118,7 +119,7 @@ describe('reportNextError', () => {
     expect(render?.firstSeen).toBe(render?.lastSeen);
   });
 
-  it('sends each frame at its built position: an app chunk in-app and unmapped, a dependency and Node by name only', async () => {
+  it('sends a frame with no map next to its chunk at its built position: an app chunk in-app and unmapped, a dependency and Node by name only', async () => {
     reportNextError(serverComponentError(), RENDER_REQUEST, RENDER_CONTEXT, options());
     await waitFor(
       () => intake.requests.length === 1,
@@ -130,6 +131,41 @@ describe('reportNextError', () => {
       { inApp: false, function: 'Page' },
       { inApp: false, function: 'process.processTicksAndRejections' },
     ]);
+  });
+
+  it('maps a frame whose chunk has its .map next to it to the source path and line, and leaves the others unmapped (CORE-550)', async () => {
+    // The analyzer's fixture: a Turbopack-shaped chunk with its map, and the same chunk without one.
+    const root = realpathSync(
+      fileURLToPath(new URL('../analyzer/fixtures/next-server', import.meta.url)),
+    );
+    const chunks = join(root, '.next', 'server', 'chunks', 'ssr');
+    const error = new Error('boom from /boom');
+    error.stack = [
+      'Error: boom from /boom',
+      `    at d (${join(chunks, '[root-of-the-server]__boom._.js')}:1:52)`,
+      `    at d (${join(chunks, '[root-of-the-server]__nomap._.js')}:1:52)`,
+      '    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)',
+    ].join('\n');
+    reportNextError(error, RENDER_REQUEST, RENDER_CONTEXT, options({ root }));
+    await waitFor(
+      () => intake.requests.length === 1,
+      10_000,
+      () => 'one request',
+    );
+    expect(schemaErrors(JSON.parse(intake.requests[0]?.body ?? '{}'))).toEqual([]);
+    expect(bodies()[0]?.groups[0]?.frames).toEqual([
+      { inApp: true, path: 'lib/thrower.ts', line: 10, column: 21, function: 'd' },
+      {
+        inApp: true,
+        path: '.next/server/chunks/ssr/[root-of-the-server]__nomap._.js',
+        line: 1,
+        column: 52,
+        function: 'd',
+        unmapped: true,
+      },
+      { inApp: false, function: 'process.processTicksAndRejections' },
+    ]);
+    expect(warnings).toEqual([]);
   });
 
   it('never sends the message, the digest, the request path, a header or the route', async () => {

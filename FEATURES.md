@@ -92,7 +92,10 @@ Status legend:
   (`phargus serve --repo-root`, or `symbolizeErrorFrames` with the analyzer's
   `createErrorFrameSymbolizer`) maps every frame through source maps on a Worker Thread, off its
   stream pipeline, and marks it `inApp` with a repository-relative `path`, or `unmapped` at its
-  built position. Not done in the agent, so it stays cheap.
+  built position. Not done in the agent, so it stays cheap. On a serverless function the analyzer's
+  `mapErrorFramesInProcess` maps them in the function's own process; for Next.js,
+  `addNextServerSourceMapsToTraces` in `next.config` ships the server chunk maps (without
+  `sourcesContent`) with the function, checked on a Vercel preview (`docs/LIMITS.md` section 8).
 - ✅ Handled errors: `captureError(error)`, exported from `@pharn-dev/phargus/agent`, writes the same
   `error` line with origin `handled` and the trace id of the request in progress. It accepts any
   value, never throws, is a no-op while the agent is not running, queues the line without waiting on
@@ -144,7 +147,9 @@ Status legend:
   exported for an in-process reporter, and `reportNextError` is that reporter for Next.js
   `onRequestError` on a serverless function: one request per error, handed to the platform's
   `waitUntil` (`@vercel/request-context`) and never awaited by the hook, the commit from
-  `VERCEL_GIT_COMMIT_SHA`, frames at their built position flagged `unmapped`, nothing sent from a
+  `VERCEL_GIT_COMMIT_SHA`, frames mapped in-process to their source path and line when the chunk
+  maps were shipped (`addNextServerSourceMapsToTraces`), else at their built position flagged
+  `unmapped`, nothing sent from a
   non-production `VERCEL_ENV` without its own preview key; it starts neither sampler nor tracing.
 
 ## 5. Dashboard
