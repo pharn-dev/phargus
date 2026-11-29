@@ -54,11 +54,15 @@ count, both as counts.
 - Source code, source maps.
 - An environment name: the key on pharn.dev says which environment it is for.
 
+The allow-list limits which fields are sent, not what the application puts in them: a secret that
+the application itself places in an error's class name, code or a function name is sent with it.
+
 ## Why one package, not two
 
 A second package would leave one maintainer with two packages whose versions must match, for a
-guarantee that a test on the built agent entry already gives. The link can move to its own package
-later without changing the payload.
+guarantee that a test on the built agent entry can give instead. That test does not exist yet: it
+comes with the exporter (CORE-524), and the link does not ship without it. The link can move to its
+own package later without changing the payload.
 
 ## Consequences
 

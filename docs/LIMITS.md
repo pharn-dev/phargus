@@ -308,6 +308,8 @@ it cannot tell some things:
 - **Frames are only as good as the source maps.** Code that is built or bundled without source maps
   reports locations in the built files. Frames are those V8 records: `Error.stackTraceLimit`
   (10 by default) caps their number, and async callers that V8 does not keep are missing.
+- **The allow-list limits fields, not their content.** A secret the application itself puts in an
+  error's class name, code (letters, digits and `_` pass the check) or a function name is sent.
 - **The environment comes from the key.** No environment name is sent; one key used in two
   environments merges their errors.
 - **Per-commit request counts are counts, not traces** (from phase 3). Requests the agent could
