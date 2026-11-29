@@ -40,7 +40,7 @@ import: then nothing is patched and no config file is read. A worker thread neve
   errors over `captureError`'s rate cap (present once above 0)
 - `AgentSample` — one combined sampler reading. The first sample after the process was stopped
   and resumed also carries `suspendedMs`, how long it was stopped in integer milliseconds, and
-  its `eventLoop` figures are all 0 (see [`LIMITS.md`](./LIMITS.md) §8)
+  its `eventLoop` figures are all 0 (see [`LIMITS.md`](./LIMITS.md) §9)
 - `AgentSampleLine` — the NDJSON line shape for a sample
 - `AllocationSamplingOptions` — options for `sampleAllocations`
 - `AllocationSite` — one allocation site in an allocation profile
@@ -333,6 +333,45 @@ first failure of a run is a process warning; past 32 errors in flight in one `co
 passes on as written, counted in `skipped`. `collector.symbolization` is `undefined` without
 `symbolizeErrorFrames`. What a match needs is in [`LIMITS.md`](./LIMITS.md) section 3.
 
+**Error frames on a serverless function.** A function has no pipe into a collector and no place for
+a worker pool. `mapErrorFramesInProcess(frames, { repoRoot? })` from `@pharn-dev/phargus/analyzer`
+maps the frames in the calling process instead, through the map each built file names, and returns
+them as `createErrorFrameSymbolizer` does (`inApp`, `path`, `unmapped`, never a guessed line).
+`repoRoot` defaults to the working directory, which is the app's directory on a Vercel function and
+under Next.js's standalone `server.js`. For Next.js, the chunk maps must first reach the function:
+Next writes a `.map` next to every server chunk, but its file traces leave them out, so add them
+with `addNextServerSourceMapsToTraces` in `next.config` (it also strips each map's
+`sourcesContent`):
+
+```ts
+// next.config.ts
+import type { NextConfig } from 'next';
+import { addNextServerSourceMapsToTraces } from '@pharn-dev/phargus/analyzer';
+
+const nextConfig: NextConfig = {
+  compiler: {
+    runAfterProductionCompile: async ({ distDir }) => {
+      await addNextServerSourceMapsToTraces(distDir);
+    },
+  },
+};
+
+export default nextConfig;
+```
+
+Then, where the error is reported (Next's `onRequestError`):
+
+```ts
+import { mapErrorFramesInProcess } from '@pharn-dev/phargus/analyzer';
+
+// frames: [{ file, line, column, function? }, ...] parsed from error.stack, innermost first
+const mapped = await mapErrorFramesInProcess(frames);
+// [{ path: 'lib/thrower.ts', line: 10, column: 21, inApp: true, ... }, ...]
+```
+
+Checked on a Vercel preview deployment and under `output: 'standalone'`; what it needs and costs
+is in [`LIMITS.md`](./LIMITS.md) section 8.
+
 **Error signature.** Every error a window lists carries `signature`, an identity for the same bug
 that an edit above its frames does not change, computed when the error goes into the window (after
 symbolization, when `symbolizeErrorFrames` is set) and again when a window is read back from disk.
@@ -404,6 +443,8 @@ The threshold `100` there is 100 nanoseconds, a test value. To persist windows t
 
 - `DEFAULT_MAX_ERROR_MAP_BYTES` — default largest built file or source map the error frame
   symbolizer reads (32 MiB)
+- `DEFAULT_MAX_IN_PROCESS_MAP_BYTES` — default largest built file or source map
+  `mapErrorFramesInProcess` reads (8 MiB)
 - `DEFAULT_MAX_SNAPSHOT_BYTES` — default largest heap snapshot the analyzer reads
 - `DEFAULT_MAX_SOURCE_FILE_BYTES` — default largest source or source map file the symbolizer reads
 - `DEFAULT_RESOURCE_LIMITS` — default memory limits for worker threads
@@ -414,6 +455,11 @@ The threshold `100` there is 100 nanoseconds, a test value. To persist windows t
 - `WorkerQueueFullError` — the pool queue is full
 - `WorkerTaskError` — a task threw inside the worker
 - `WorkerTaskTimeoutError` — a task ran longer than its timeout
+- `addNextServerSourceMapsToTraces(distDir)` — a Next.js build step for `compiler.runAfterProductionCompile`:
+  adds each traced server chunk's `.map` to its file trace (`<distDir>/server/**/*.nft.json`), so
+  `output: 'standalone'` and a Vercel function ship them, and strips their `sourcesContent`; resolves
+  to `{ traces, maps }`, rejects (failing the build) on a missing server directory or a trace that is
+  not JSON
 - `createErrorFrameSymbolizer({ repoRoot, pool?, maxFileBytes?, timeoutMs? })` — maps error frames
   to source positions relative to `repoRoot`, on the symbolization worker with reads confined to
   `repoRoot`; its `symbolize` is the collector's `symbolizeErrorFrames` (see the collector's "Error
@@ -424,6 +470,10 @@ The threshold `100` there is 100 nanoseconds, a test value. To persist windows t
 - `diffHeapSnapshots` — compares two heap snapshot files by path: per-type count and self-size
   changes, unchanged types left out, growth and shrink ranked together by absolute size change
 - `heapSnapshotTimeoutMs` — the default heap snapshot analysis timeout for a file of a given size
+- `mapErrorFramesInProcess(frames, { repoRoot?, maxFileBytes? })` — maps error frames in the calling
+  process through the map next to each built file (no worker pool), for a serverless function; the
+  same result as `createErrorFrameSymbolizer`'s `symbolize`, with reads confined to `repoRoot`
+  (default the working directory)
 - `summarizeHeapSnapshot` — summarizes a heap snapshot file by constructor type
 - `symbolizeStackFrames` — maps stack frames back to original source positions
 
@@ -435,6 +485,8 @@ The threshold `100` there is 100 nanoseconds, a test value. To persist windows t
 - `HeapSnapshotDiffEntry` — one row of a snapshot diff
 - `HeapSnapshotSummary` — a snapshot summary
 - `HeapSnapshotTypeStats` — counts and sizes for one type in a summary
+- `InProcessFrameMapOptions` — options for `mapErrorFramesInProcess`
+- `NextServerSourceMapsResult` — what `addNextServerSourceMapsToTraces` resolves to
 - `OriginalPosition` — a position in the original source
 - `StackFrame` — a stack frame to symbolize
 - `SymbolizedFrame` — a stack frame with its original position
@@ -743,9 +795,13 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
   succeeds; the message names the intake's origin, never the key. Default: a process warning.
 
 The commit is read as the agent reads it (`PHARGUS_COMMIT`, then `VERCEL_GIT_COMMIT_SHA` and the
-other platform variables). Nothing is mapped in-process: every frame is sent at its built position
-(a Next.js chunk such as `.next/server/chunks/ssr/[root-of-the-server]__….js`, line 1) with
-`unmapped: true`, never a guessed source line. At most 10 sends are in flight in one process; an
+other platform variables). The frames are mapped in-process with `mapErrorFramesInProcess`
+(relative to `root`) after the hook has returned: a frame whose chunk has its `.map` next to it is
+sent with its source path and line (`lib/thrower.ts`, line 3), which needs
+`addNextServerSourceMapsToTraces` in `next.config` (see "Error frames on a serverless function"
+under the collector); any other frame is sent at its built position (a Next.js chunk such as
+`.next/server/chunks/ssr/[root-of-the-server]__….js`, line 1) with `unmapped: true`, never a guessed
+source line. At most 10 sends are in flight in one process; an
 error past that is not sent, and reported through `onError`.
 
 **The schema.** [`schema/production-errors.v1.json`](./schema/production-errors.v1.json) is the

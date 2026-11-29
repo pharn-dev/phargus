@@ -115,7 +115,7 @@ describe('symbolize worker source-map checks (CORE-253)', () => {
     worker.freeHeap = 8000;
     try {
       await expect(symbolize('dense.js', withMap(dense))).resolves.toEqual(
-        malformed('source map mappings are too large to decode in the worker heap'),
+        malformed('source map mappings are too large to decode in the heap'),
       );
     } finally {
       worker.freeHeap = undefined;

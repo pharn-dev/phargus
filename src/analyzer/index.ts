@@ -28,6 +28,15 @@ export {
   type ErrorFrameSymbolizer,
   type ErrorFrameSymbolizerOptions,
 } from './error-frames.js';
+export {
+  DEFAULT_MAX_IN_PROCESS_MAP_BYTES,
+  mapErrorFramesInProcess,
+  type InProcessFrameMapOptions,
+} from './error-frames-in-process.js';
+export {
+  addNextServerSourceMapsToTraces,
+  type NextServerSourceMapsResult,
+} from './next-server-source-maps.js';
 export type {
   HeapSnapshotDiff,
   HeapSnapshotDiffEntry,

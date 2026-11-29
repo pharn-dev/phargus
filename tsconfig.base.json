@@ -17,6 +17,7 @@
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,
     "noEmitOnError": true,
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "rewriteRelativeImportExtensions": true
   }
 }

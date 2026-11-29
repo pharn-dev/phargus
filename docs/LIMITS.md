@@ -147,7 +147,11 @@ implemented. These are the design's inherent limits and the known gaps in what i
   without a `pid` (an older agent) are treated as one process. One window series per process is
   not built yet.
 - **Event loop lag is observed by the loop itself.** A loop blocked completely cannot report
-  until it resumes, so the longest stalls are reported late, with their full length.
+  until it resumes, so the longest stalls are reported late, with their full length. Reading the
+  histogram resets it, and the reset also clears the timestamp its 10 ms timer measures from, so
+  the agent reads 20 ms after each tick, once that timer has recorded any stall the tick ran behind,
+  and puts a late read off once more. A stall that begins in the few milliseconds between a read
+  and the histogram's next timer is still not recorded.
 - **A window appears when the next sample arrives, so the figures are one window behind.** The
   collector has no clock: a window closes only when a sample from a later window arrives (or the
   input ends). Each dashboard card shows the end time of the window on display. A frozen app (a
@@ -261,7 +265,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   - **source maps deployed next to the code**: the built file's last `//# sourceMappingURL=`
     comment names an inline map or a `.map` file inside the root, as `tsc --sourceMap` and Next.js
     server builds write them. A standalone or serverless bundle that leaves the maps out reports
-    unmapped frames (section 7);
+    unmapped frames (for Next.js, section 8 says how to ship them);
   - **the same repository layout as the commit**: the root is the checkout the app was built from,
     with the built files at the paths the frames name (the collector reads them from its own disk,
     so it runs on the same host or a copy of the same tree), and the map's `sources` resolve, as
@@ -439,15 +443,16 @@ until a key is set, and it sends error locations only, so by design it cannot te
 
 Checked on Next.js 16.4.6 and Node 24, run locally; see
 [`reviews/SPIKE-SERVERLESS-NEXTJS-2026-11-29.md`](./reviews/SPIKE-SERVERLESS-NEXTJS-2026-11-29.md).
-Nothing was run on Vercel itself.
+Only the frame mapping in section 8 was checked on Vercel itself.
 
 - **A Next.js app run as a server is supported.** Under `next start` or the `output: 'standalone'`
   `server.js`, the agent loads from `instrumentation.ts` `register()` (dynamic import, guarded by
   `NEXT_RUNTIME === 'nodejs'`), samples, and traces requests like any `node:http` server.
 - **On a serverless function (Vercel, AWS Lambda and the like) only errors are supported.** There is
   no pipe into `phargus serve`: sample and span lines go to the function's log. A suspended instance
-  runs no timer, and the first sample after it resumes reports the whole suspension as event-loop
-  delay (a 10 s freeze showed as a 10 s stall). Lines still queued when the platform stops an
+  runs no timer; the first sample after it resumes reports the suspension as `suspendedMs`, not as
+  event-loop delay, when it lasted longer than the bound in section 9 (5 s at the default
+  interval), and a shorter one still shows as delay. Lines still queued when the platform stops an
   instance are lost.
 - **Errors need the send to finish before the instance is suspended.** Next.js awaits
   `onRequestError` before a route handler's response, so a slow send delays the 500, and does not
@@ -455,16 +460,68 @@ Nothing was run on Vercel itself.
   (`@pharn-dev/phargus/pharn`, CORE-548) therefore never makes the hook wait: it hands its one
   request to the platform's `waitUntil` (`@vercel/request-context`). Where a platform offers no
   `waitUntil`, the request runs on its own for at most 5 s and an instance frozen first loses it.
-  It sends at most 10 requests at once per instance; an error past that is not sent. Its frames are
-  the built chunk positions, flagged `unmapped`: nothing is mapped in-process. From a Vercel
+  It sends at most 10 requests at once per instance; an error past that is not sent. It maps its
+  frames in-process through the `.map` next to each chunk, which the function has only when
+  `addNextServerSourceMapsToTraces` ran at build time; without it every chunk frame is sent at its
+  built position, flagged `unmapped` (section 8). From a Vercel
   deployment whose `VERCEL_ENV` is not `production` it sends nothing without a separate preview key.
-  Checked locally under `next start` (examples/nextjs-app), not on Vercel.
+  Checked locally under `next start` (examples/nextjs-app); the send and the mapping were also run
+  on a Vercel preview (section 8).
 - **Frames point into bundled chunks.** They map back to the source file and line only through the
-  chunk's `.map` file. Next.js writes server maps by default, but the standalone output leaves the
-  chunk maps out, and a Vercel function is packaged the same way, so a deployed function probably
-  has no map to read.
+  chunk's `.map` file. Next.js writes server maps by default, but the standalone output and a Vercel
+  function leave the chunk maps out unless a build step adds them (section 8).
 
-## 8. A stopped process
+## 8. Next.js server frames, mapped in-process
+
+Decided and checked in CORE-550 on Next.js 16.4.6 (Turbopack), under `output: 'standalone'` and on
+a Vercel preview deployment; the evidence is in
+[`reviews/SPIKE-SERVERLESS-NEXTJS-2026-11-29.md`](./reviews/SPIKE-SERVERLESS-NEXTJS-2026-11-29.md).
+
+- **The supported path: the maps ship with the function and the frames are mapped there.** Add
+  `addNextServerSourceMapsToTraces` (from `@pharn-dev/phargus/analyzer`) to `next.config` as
+  `compiler.runAfterProductionCompile` (the snippet is in [`API.md`](./API.md), "Error frames on a
+  serverless function"). `reportNextError` (section 7) then maps each error's frames with
+  `mapErrorFramesInProcess`, which reads the `.map` next to each chunk in the function's own
+  process (no worker pool, no `phargus serve`) and returns the repository path and line; it runs
+  after the hook has returned, inside the promise handed to `waitUntil`. Sending
+  unmapped frames for a receiver to map from uploaded maps is not supported: it would need a
+  receiver that holds every build's maps.
+- **Why a build step.** Next.js writes a `.map` next to every server chunk, but the file traces
+  (`.next/server/**/*.nft.json`) that `output: 'standalone'` and Vercel package a function from list
+  the chunks without their maps: a Vercel function had no `.map` at all, the standalone folder only
+  the route entries'. A Turbopack build ignores `outputFileTracingIncludes` globs under `.next`
+  (a glob outside `.next` is added; `./.next/server/**/*.js.map`, `.next/**/*.map` and
+  `./.next/BUILD_ID` are not). The step runs after compilation, before Next copies the standalone
+  folder and before Vercel's adapter reads the traces, and appends each traced chunk's map to the
+  trace. It relies on two things Next.js could change: the `runAfterProductionCompile` hook, and the
+  trace file's `files` list.
+- **No source leaves the build, and none is sent.** The step rewrites every map it ships without
+  `sourcesContent`, so the function carries mappings and file names, not source text; the mapper
+  reads only `sources` and `mappings` and never copies anything else into a frame. Maps nothing
+  traces keep their `sourcesContent` in `.next` on the build machine. Without the step, nothing is
+  shipped and every chunk frame is unmapped.
+- **A frame that cannot be mapped says so.** No map next to the chunk (the step was not run), a
+  position the map does not cover, a malformed map, a built file or map over 8 MiB
+  (`DEFAULT_MAX_IN_PROCESS_MAP_BYTES`), or a file outside the root: the frame keeps its built
+  position and is `unmapped: true`, never a line guessed from a neighbouring one. An unmapped chunk
+  frame is in-app with the chunk's path (`.next/server/chunks/...`), so its signature changes with
+  every build (section 3).
+- **The root is the working directory.** Reads are confined to `repoRoot`, default
+  `process.cwd()`: `/var/task` on a Vercel function, the standalone folder under its `server.js`
+  (which changes into its own directory). The map's `sources` (`../../../lib/thrower.ts`, relative
+  to the chunk) resolve inside it to the repository path. A server started from another directory
+  needs `repoRoot` set. A monorepo, where the app is not at the repository root, was not checked:
+  paths are relative to `repoRoot`, and a source outside it is refused (unmapped).
+- **The cost is on the function's event loop, once per chunk per error.** Mapping reads and parses
+  each chunk's map on the calling thread, with nothing cached between calls: 12 to 22 ms for the
+  first error under the standalone server on a laptop, about 55 ms on a cold Vercel instance (the
+  dynamic import included). The maps add to the function's size (66 maps for the 6 traces of the
+  test app; a real app's chunks have larger maps).
+- **Only the chunk's own frames.** The Next.js runtime frames (`node_modules/next/...`) and Node's
+  are not in-app and are sent with their function name only. A Server Component's frame is often
+  inlined by the minifier into the throw site, so the one in-app frame is the line that threw.
+
+## 9. A stopped process
 
 - **A stopped process is not sampled.** A process stopped by `SIGSTOP`, a paused container, a
   suspended serverless instance or a sleeping machine runs no timer, so it writes no sample while

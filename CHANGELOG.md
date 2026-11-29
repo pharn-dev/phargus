@@ -9,15 +9,25 @@ All notable changes to Phargus are recorded here. The format follows
 
 ### Added
 
+- A Next.js server error's frames can be mapped inside the function that threw (CORE-550). Next
+  writes a `.map` next to every server chunk, but `output: 'standalone'` and a Vercel function leave
+  them out; `addNextServerSourceMapsToTraces(distDir)`, run from `next.config`'s
+  `compiler.runAfterProductionCompile`, adds each traced chunk's map to Next's file traces and strips
+  its `sourcesContent`. `mapErrorFramesInProcess(frames)` then maps frames in the calling process
+  (no worker pool, no `phargus serve`) to the repository path and line, and leaves a frame it cannot
+  map at its built position with `unmapped: true`; `reportNextError` now maps its frames with it, so
+  an error sent from a function names `lib/thrower.ts` and its line. Both are new exports of
+  `@pharn-dev/phargus/analyzer`, with `DEFAULT_MAX_IN_PROCESS_MAP_BYTES` (8 MiB). Checked on Next.js
+  16.4.6 under `output: 'standalone'` and on a Vercel preview deployment (`docs/LIMITS.md` section 8).
 - A Next.js error on a serverless function reaches pharn.dev. `reportNextError(error, request,
 context)` from `@pharn-dev/phargus/pharn`, called in `onRequestError` in `instrumentation.ts`,
   builds the allow-listed payload for that one error and starts one request without making the
   hook wait: the promise goes to the platform's `waitUntil` (`@vercel/request-context`, no
   dependency), else it runs on its own with a 5 s timeout, so a route handler's 500 is not delayed.
   It reads `PHARGUS_PHARN_KEY` (no key: nothing sent, no `fetch`), takes the commit from
-  `VERCEL_GIT_COMMIT_SHA` (or `PHARGUS_COMMIT`), sends frames at their built position flagged
-  `unmapped`, sends nothing from a non-production `VERCEL_ENV` unless `PHARGUS_PHARN_PREVIEW_KEY` is
-  set, keeps at most 10 requests in flight, and never throws. It does not need
+  `VERCEL_GIT_COMMIT_SHA` (or `PHARGUS_COMMIT`), sends frames mapped in-process where the chunk's
+  map was shipped and otherwise at their built position flagged `unmapped`, sends nothing from a
+  non-production `VERCEL_ENV` unless `PHARGUS_PHARN_PREVIEW_KEY` is set, keeps at most 10 requests in flight, and never throws. It does not need
   `@pharn-dev/phargus/agent`, so no sampler or request tracing starts. `examples/nextjs-app/serverless`
   is a real Next.js 16 app showing it, installed on its own.
 - An optional link sends error groups to pharn.dev. It is off until a key is set: `phargus serve`
@@ -101,7 +111,11 @@ context)` from `@pharn-dev/phargus/pharn`, called in `onRequestError` in `instru
   interval) and zero `eventLoop` figures. A busy loop, however long, stays event-loop delay: its
   loop is not idle. The collector leaves such
   samples out of a window's event-loop figures and counts them in the window's new optional
-  `suspended: { count, totalMs }` field, which persisted windows keep. See `docs/LIMITS.md` §8.
+  `suspended: { count, totalMs }` field, which persisted windows keep. See `docs/LIMITS.md` §9.
+- A stall that began right after a sampler tick, or was due with it, could vanish from every
+  sample: reading the event-loop histogram resets the timestamp its own timer measures from, so a
+  read that ran before that timer had recorded the stall dropped it. A tick now reads its samplers
+  20 ms later, and a read that runs late is put off once more.
 
 ## [0.3.0] - 2026-11-24
 

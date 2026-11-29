@@ -23,6 +23,8 @@ export default tseslint.config(
       'package-lock.json',
       '*.tsbuildinfo',
       '.tsbuildinfo',
+      // A Next.js server chunk and its map as Turbopack writes them (CORE-550): build output, not source.
+      'src/analyzer/fixtures/next-server/**',
     ],
   },
   eslint.configs.recommended,
