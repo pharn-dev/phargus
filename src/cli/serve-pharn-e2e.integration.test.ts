@@ -17,6 +17,8 @@ import {
   waitForExit,
   waitForStderr,
   RUN_TIMEOUT_MS,
+  sleep,
+  waitFor,
 } from '../../test/support.js';
 import { schemaErrors, startIntake, type Intake } from '../pharn/fixtures/intake.js';
 import type { PharnPayload } from '../pharn/index.js';
@@ -61,8 +63,19 @@ function writeApp(): string {
   return root;
 }
 
-/** Runs the app with the built agent, piped into the built CLI, and stops the CLI after the input ends. */
-async function runPiped(root: string, serveEnv: Record<string, string>): Promise<string> {
+/** The exporter's interval under `phargus serve`, plus room for a loaded CI machine. */
+const INTERVAL_WAIT_MS = 10_000 + 15_000;
+
+/**
+ * Runs the app with the built agent, piped into the built CLI, waits for `settled` after the input
+ * ends, then stops the CLI. The request is awaited from the exporter's interval, not from the
+ * shutdown flush: on Windows a SIGTERM ends the process without running its handlers.
+ */
+async function runPiped(
+  root: string,
+  serveEnv: Record<string, string>,
+  settled: () => Promise<void>,
+): Promise<string> {
   const app = track(
     spawn(process.execPath, ['--import', AGENT, join(root, 'dist', 'app.js')], {
       cwd: root,
@@ -79,6 +92,7 @@ async function runPiped(root: string, serveEnv: Record<string, string>): Promise
   const exit = await waitForExit(app, RUN_TIMEOUT_MS);
   expect(exit.code, diagnostics(app)).toBe(1);
   await waitForStderr(cli, INPUT_ENDED_LINE, RUN_TIMEOUT_MS);
+  await settled();
   await stopCli(cli);
   return cli.stderr();
 }
@@ -88,10 +102,11 @@ describe('a seeded bug reaches the pharn.dev intake as one error group', () => {
     const intake = await startIntake();
     intakes.push(intake);
     const root = writeApp();
-    const stderr = await runPiped(root, {
-      PHARGUS_PHARN_KEY: KEY,
-      PHARGUS_PHARN_URL: intake.url,
-    });
+    const stderr = await runPiped(
+      root,
+      { PHARGUS_PHARN_KEY: KEY, PHARGUS_PHARN_URL: intake.url },
+      () => waitFor(() => intake.requests.length > 0, INTERVAL_WAIT_MS, 'the interval request'),
+    );
     expect(intake.requests, stderr).toHaveLength(1);
     const raw = intake.requests[0]?.body ?? '';
     const body = JSON.parse(raw) as PharnPayload;
@@ -120,7 +135,10 @@ describe('a seeded bug reaches the pharn.dev intake as one error group', () => {
   it('with no key: the same run makes no request to the intake', async () => {
     const intake = await startIntake();
     intakes.push(intake);
-    const stderr = await runPiped(writeApp(), { PHARGUS_PHARN_URL: intake.url });
+    // Past one whole interval: a link that existed would have sent by then.
+    const stderr = await runPiped(writeApp(), { PHARGUS_PHARN_URL: intake.url }, () =>
+      sleep(11_000),
+    );
     expect(intake.requests).toHaveLength(0);
     expect(stderr).not.toMatch(/pharn/);
   }, 90_000);

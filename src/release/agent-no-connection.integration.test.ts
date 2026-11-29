@@ -67,7 +67,7 @@ export function connectionCode(text: string): string[] {
   )) {
     const binding = match[1] ?? '';
     for (const use of text.matchAll(
-      new RegExp(`\\b${binding.replace(/\$/g, '\\$')}\\b(.?)([\\w$]*)`, 'g'),
+      new RegExp(`\\b${binding.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b(.?)([\\w$]*)`, 'g'),
     )) {
       const offset = use.index;
       const declaration = text.slice(Math.max(0, offset - 6), offset + binding.length + 3);
