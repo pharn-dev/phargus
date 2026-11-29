@@ -457,3 +457,31 @@ Nothing was run on Vercel itself.
   chunk's `.map` file. Next.js writes server maps by default, but the standalone output leaves the
   chunk maps out, and a Vercel function is packaged the same way, so a deployed function probably
   has no map to read.
+
+## 8. A stopped process
+
+- **A stopped process is not sampled.** A process stopped by `SIGSTOP`, a paused container, a
+  suspended serverless instance or a sleeping machine runs no timer, so it writes no sample while
+  it is stopped, and no window closes for it (the dashboard shows `stale`).
+- **A resume shows as a suspension, not as event-loop delay.** The event-loop histogram's own timer
+  is late by the whole stop, so the first sample after a resume would report the stop as a stall (a
+  10 s stop read as a 10 s p99). The agent compares the monotonic time since its previous tick with
+  the interval instead. When the gap is longer than `max(5 × PHARGUS_INTERVAL_MS, 1 s)` (5 s at the
+  default interval) and the event loop spent more than half of it idle, that sample carries
+  `suspendedMs` (the gap minus the interval, integer milliseconds) and its `eventLoop` figures are
+  all 0. The collector leaves such a sample out of the window's event-loop figures, so no
+  event-loop alert fires on a resume, and counts it in the window's `suspended: { count, totalMs }`.
+  The gap is read on the clock the histogram uses (`process.hrtime`); where that clock stops while
+  the machine sleeps, neither sees the sleep.
+- **Why idle time and not CPU time.** A busy loop makes the tick late too, and must stay event-loop
+  delay. libuv counts a loop waiting for I/O as idle and a running callback as busy, on the wall
+  clock: a process stopped while it waits is idle all through the stop, while a busy loop, a
+  blocking synchronous call (`execSync`, `Atomics.wait`, a slow `readFileSync`) or a loop starved of
+  CPU on a crowded or throttled host is busy. CPU time cannot tell a stop from the last two: a busy
+  loop under a container CPU limit uses little CPU as well.
+- **What it misses.** A stop shorter than the bound (under 5 s at the default interval; lower
+  `PHARGUS_INTERVAL_MS` to lower it, down to 1 s) still shows as event-loop delay. So does a process
+  stopped while a callback runs (a debugger paused at a breakpoint, or a stop that lands in the
+  middle of a request): its loop was busy when it stopped. The other way round, a process the host
+  does not schedule for longer than the bound while its loop waits for I/O shows as a suspension:
+  it was not running, but its requests waited.

@@ -80,6 +80,17 @@ All notable changes to Phargus are recorded here. The format follows
   any (each error with the run's `commit`), persisted windows keep it, and the dashboard lists them. New types: `ErrorRecord`,
   `ErrorFrame`, `ErrorOrigin` (agent), `WindowError`, `WindowErrors` (collector).
 
+### Fixed
+
+- A process that was stopped and resumed (`SIGSTOP`, a paused container, a suspended serverless
+  instance) no longer reports the stop as event-loop delay, and an event-loop alert no longer fires
+  on every resume. When the time since the agent's previous sample is longer than
+  `max(5 × PHARGUS_INTERVAL_MS, 1 s)` and the event loop spent more than half of it idle, the
+  sample carries `suspendedMs` (the gap minus the interval) and zero `eventLoop` figures. A busy
+  loop, however long, stays event-loop delay: its loop is not idle. The collector leaves such
+  samples out of a window's event-loop figures and counts them in the window's new optional
+  `suspended: { count, totalMs }` field, which persisted windows keep. See `docs/LIMITS.md` §8.
+
 ## [0.3.0] - 2026-11-24
 
 ### Added

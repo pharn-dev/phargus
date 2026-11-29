@@ -74,7 +74,8 @@ with an alert rule.
    `node:http` and `node:https`, so each request's handler runs inside an `AsyncLocalStorage`
    context holding its trace id. A sampler controller ticks every `intervalMs`: event loop delay
    (`monitorEventLoopDelay` at an explicit 10 ms resolution, which is subtracted so the values are
-   delay beyond the timer interval), `process.memoryUsage()`, GC entries
+   delay beyond the timer interval; a tick after the process was stopped carries `suspendedMs`
+   instead of event loop figures, see `docs/LIMITS.md` §8), `process.memoryUsage()`, GC entries
    from a `PerformanceObserver`, and the backpressure probe, which wraps `write` on the
    `Writable`, `Duplex` and `http.OutgoingMessage` prototypes and records where writes return
    `false` and how long until `drain`, `finish` or `close`. User code is never edited. An
