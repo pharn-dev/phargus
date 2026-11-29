@@ -28,6 +28,8 @@ with an alert rule.
 │  │  GC (PerformanceObserver), backpressure probe           │
 │  ├─ library API: heap spaces, heap snapshot, allocation    │
 │  │  sampling, --trace-deopt line parser                    │
+│  ├─ uncaughtExceptionMonitor listener → one error line,    │
+│  │  written synchronously before the process exits         │
 │  └─ NDJSON exporter: sample lane + span lane, each bounded │
 │     drop-oldest, one pipeline() to stdout or a file        │
 └─────────────────────────────┬──────────────────────────────┘
@@ -71,7 +73,11 @@ with an alert rule.
    delay beyond the timer interval), `process.memoryUsage()`, GC entries
    from a `PerformanceObserver`, and the backpressure probe, which wraps `write` on the
    `Writable`, `Duplex` and `http.OutgoingMessage` prototypes and records where writes return
-   `false` and how long until `drain`, `finish` or `close`. User code is never edited.
+   `false` and how long until `drain`, `finish` or `close`. User code is never edited. An
+   `uncaughtExceptionMonitor` listener (never `uncaughtException` or `unhandledRejection`, which
+   would change whether the process dies) turns an uncaught exception or unhandled rejection into
+   one `error` line: class, `code`, origin, frames parsed from the stack string with fixed bounds,
+   the trace id from `AsyncLocalStorage` and a timestamp, written synchronously outside the lanes.
 2. **Transport out of the agent.** Each tick drains the span buffer (`spanBuffer`, default 1024 spans) into the span
    lane, then queues one sample line in the sample lane. Both lanes are bounded by `queueBound`
    and drop their oldest line when full; sample lines are always written before span lines, so
@@ -84,7 +90,7 @@ with an alert rule.
    with bounded memory per line, skipping and counting lines that are not JSON objects
    (`invalid`) or are longer than `maxLineBytes` (`oversized`). `collector.consume()` takes any
    parsed records and runs a `pipeline()` of Transform streams. A record guard comes first: it
-   forwards sample and span records, reads the header line's commit for the run (the collector
+   forwards sample, span and error records, reads the header line's commit for the run (the collector
    attaches it to every window and span it keeps from that run), and skips and counts the rest in `collector.ignored`, as
    `foreign` (not agent data) or `malformed` (agent-shaped but unusable), with an optional
    `onIgnored` hook. A sample whose `timestamp` is not a safe integer, or is more than 24 hours
@@ -94,7 +100,8 @@ with an alert rule.
    sample up to 60 windows older than the open window is counted in its `late` and dropped, and
    one more than 60 windows older (a clock stepped back) emits the open window and restarts
    aggregation at the sample's time, so window `start` values are then not monotonic. Then span
-   records go to a ring buffer, samples become fixed time windows with integer math, windows go to
+   records go to a ring buffer, samples become fixed time windows with integer math (an error
+   record is counted, and listed up to 10 per window, in the window open when it arrives), windows go to
    the alert evaluator and, when persistence is on, into a bounded queue (`persist.maxQueueSize`, default 1024) that is appended to a file one window at a time in
    emission order, and alerts go to the sinks. A slow disk drops the oldest queued windows, counted
    in `collector.persistence.dropped`, instead of slowing the pipeline; a persistence failure

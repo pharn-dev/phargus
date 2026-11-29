@@ -17,7 +17,7 @@ export {
   type NdjsonSkip,
 } from './ndjson-decoder.js';
 export type { IgnoredReason, IgnoredRecordHandler } from './record-guard.js';
-export type { AggregatedWindow } from './window.js';
+export type { AggregatedWindow, WindowError, WindowErrors } from './window.js';
 export { createAlertEvaluator, type Alert, type AlertState } from './alert-evaluator.js';
 export {
   validateAlertRules,

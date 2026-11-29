@@ -11,7 +11,7 @@ export { createDeoptParser, ANONYMOUS_FUNCTION, DEPENDENT_CODE_KIND } from './de
 export type { DeoptEvent, DeoptLocation, DeoptParser, DeoptParserOptions } from './deopt-parser.js';
 export { PhargusPermissionError } from './permission.js';
 
-// The output format: one NDJSON line per sample or span, after at most one header line.
+// The output format: one NDJSON line per sample, span or error, after at most one header line.
 export { SPAN_RECORD_TYPE } from './span-record.js';
 export type {
   SpanRecord,
@@ -19,6 +19,7 @@ export type {
   AgentSampleLine,
   HeaderRecord,
 } from './span-record.js';
+export type { ErrorRecord, ErrorFrame, ErrorOrigin } from './error-record.js';
 export type { TraceSpan } from './span-buffer.js';
 export type { AgentSample } from './sampler-controller.js';
 export type { EventLoopSample } from './event-loop-sampler.js';

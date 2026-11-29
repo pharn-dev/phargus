@@ -1,11 +1,15 @@
 /// <reference types="node" />
-import { fstatSync, write } from 'node:fs';
+import { existsSync, fstatSync, write } from 'node:fs';
 import { open, rename } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
+import path from 'node:path';
 import { Writable } from 'node:stream';
 import { isMainThread } from 'node:worker_threads';
 import { readCommit, type CommitReading } from './commit.js';
 import { loadAgentConfig, readConfigEnv } from './config.js';
+import type { AgentConfig } from './config.js';
+import { createErrorMonitor } from './error-monitor.js';
+import type { ErrorMonitor, ErrorTarget } from './error-monitor.js';
 import {
   DEFAULT_SPAN_BUFFER_SIZE,
   enable as enableTracing,
@@ -327,9 +331,45 @@ export function createAgentExport(
   };
 }
 
-async function start(): Promise<void> {
+let errorReported = false;
+
+/** Write at most one line per process about an error line the agent could not write. */
+function reportErrorNotRecorded(err: unknown): void {
+  if (errorReported) {
+    return;
+  }
+  errorReported = true;
+  try {
+    const oneLine = errorMessage(err).replace(/\s+/g, ' ').trim();
+    process.stderr.write(`[phargus] error not recorded: ${oneLine}\n`);
+  } catch {
+    // Reporting must never throw into the monitored process; stderr is the only channel.
+  }
+}
+
+/**
+ * Where an error goes before the config file is read: the output the environment names, else
+ * stdout, unless a config file (pinned or in `cwd`) might name another output. Then an error
+ * before the file is read is not recorded, rather than written where the file says not to.
+ */
+export function earlyErrorTarget(
+  fromEnv: Partial<AgentConfig>,
+  env: Readonly<Record<string, string | undefined>>,
+  cwd: string,
+): ErrorTarget | undefined {
+  const fileMayChoose =
+    env['PHARGUS_CONFIG'] !== undefined || existsSync(path.join(cwd, 'phargus.config.json'));
+  const output = fromEnv.output ?? (fileMayChoose ? undefined : 'stdout');
+  if (output === undefined) {
+    return undefined;
+  }
+  return { output, stdout: process.stdout, includeMessage: fromEnv.errorMessages ?? false };
+}
+
+async function start(errors: ErrorMonitor): Promise<void> {
   const config = await loadAgentConfig(process.cwd(), process.env);
   if (!config.enabled || config.output === 'none') {
+    errors.remove();
     disableTracing();
     return;
   }
@@ -349,6 +389,11 @@ async function start(): Promise<void> {
     );
   }
   output.exportHeader(commit);
+  errors.setTarget({
+    output: config.output,
+    stdout: destination,
+    includeMessage: config.errorMessages,
+  });
   let disable = (err: unknown): void => {
     reportOnce(err);
   };
@@ -374,6 +419,7 @@ async function start(): Promise<void> {
     }
   });
   disable = (err: unknown): void => {
+    errors.remove();
     controller.stop();
     disableTracing();
     process.off('beforeExit', onBeforeExit);
@@ -385,9 +431,10 @@ async function start(): Promise<void> {
   controller.start(config.intervalMs);
 }
 
-/** A failed start switches tracing back off and reports once; it never throws. */
-function failStart(err: unknown): void {
+/** A failed start removes the error listener, switches tracing back off and reports once; it never throws. */
+function failStart(err: unknown, errors?: ErrorMonitor): void {
   try {
+    errors?.remove();
     disableTracing();
   } catch (disableError) {
     reportOnce(new AggregateError([err, disableError], 'start failed and tracing stayed on'));
@@ -404,6 +451,7 @@ export function startAgentOnce(): void {
   if (!isMainThread) {
     return;
   }
+  let errors: ErrorMonitor | undefined;
   try {
     const g = globalThis as AgentGlobal;
     if (g[AGENT_KEY] === true) {
@@ -422,8 +470,14 @@ export function startAgentOnce(): void {
     if (fromEnv.spanBuffer !== 0) {
       enableTracing({ spanBufferSize: fromEnv.spanBuffer ?? DEFAULT_SPAN_BUFFER_SIZE });
     }
-    start().catch(failStart);
+    // Errors from the first tick on: an app that throws while the config loads is still seen.
+    errors = createErrorMonitor(reportErrorNotRecorded);
+    errors.setTarget(earlyErrorTarget(fromEnv, process.env, process.cwd()));
+    const monitor = errors;
+    start(monitor).catch((err: unknown) => {
+      failStart(err, monitor);
+    });
   } catch (err) {
-    failStart(err);
+    failStart(err, errors);
   }
 }

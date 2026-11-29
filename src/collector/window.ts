@@ -1,5 +1,19 @@
-import type { AgentLossCounters, AgentSample, BackpressureHotspot } from '../agent/index.js';
+import type {
+  AgentLossCounters,
+  AgentSample,
+  BackpressureHotspot,
+  ErrorRecord,
+} from '../agent/index.js';
 import { truncToNonNegativeInt } from '../agent/int.js';
+
+/** Errors a closed window lists: the first ones it received. Every error still counts in `count`. */
+export const MAX_WINDOW_ERRORS = 10;
+
+/** An error a window lists: the error line without its `type` and `pid`. */
+export type WindowError = Omit<ErrorRecord, 'type' | 'pid'>;
+
+/** The errors a window received: how many, and the first MAX_WINDOW_ERRORS of them. */
+export type WindowErrors = { count: number; items: WindowError[] };
 
 /** Hotspots a closed window keeps: the top ones by `totalStall`. */
 export const MAX_WINDOW_HOTSPOTS = 5;
@@ -35,6 +49,8 @@ export type AggregatedWindow = {
   dropped: AgentLossCounters;
   /** The commit the process ran, from its header line; absent when it named none. */
   commit?: string;
+  /** Error lines received while the window was open; absent when there were none. */
+  errors?: WindowErrors;
 };
 
 /** The open, mutable state of a window while samples are still being added. */
@@ -58,6 +74,8 @@ export type WindowAccumulator = {
   /** Hotspot stats by (cut) site, at most MAX_TRACKED_SITES entries. */
   bpSites: Map<string, SiteStats>;
   dropped: AgentLossCounters;
+  errorCount: number;
+  errors: WindowError[];
 };
 
 function saturatingAdd(a: number, b: number): number {
@@ -88,7 +106,28 @@ export function openWindow(start: number): WindowAccumulator {
     bpMaxStall: 0,
     bpSites: new Map(),
     dropped: { samples: 0, spans: 0 },
+    errorCount: 0,
+    errors: [],
   };
+}
+
+/** An error line as a window lists it: every field but `type` and `pid`. */
+export function windowErrorOf(record: ErrorRecord): WindowError {
+  const error: Partial<ErrorRecord> = { ...record };
+  delete error.type;
+  delete error.pid;
+  return error as WindowError;
+}
+
+/**
+ * Count one error line in the open window and list it while fewer than MAX_WINDOW_ERRORS are listed.
+ * The record is the guard's fresh, bounded copy (`parseErrorRecord`).
+ */
+export function addError(acc: WindowAccumulator, record: ErrorRecord): void {
+  acc.errorCount = saturatingAdd(acc.errorCount, 1);
+  if (acc.errors.length < MAX_WINDOW_ERRORS) {
+    acc.errors.push(windowErrorOf(record));
+  }
 }
 
 /**
@@ -216,5 +255,6 @@ export function closeWindow(acc: WindowAccumulator, windowMs: number): Aggregate
       hotspots: topHotspots(acc.bpSites),
     },
     dropped: acc.dropped,
+    ...(acc.errorCount === 0 ? {} : { errors: { count: acc.errorCount, items: acc.errors } }),
   };
 }

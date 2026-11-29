@@ -13,6 +13,7 @@ export const APP_SCRIPT: string =
   'use strict';
 
   var MAX_ALERTS = 20;
+  var MAX_ERRORS = 20;
   var MAX_TRACES = 20;
   var MAX_SPANS = 500;
   var MAX_WINDOWS = 300;
@@ -98,6 +99,8 @@ export const APP_SCRIPT: string =
     var hotspotsEl = document.getElementById('hotspots');
     var alertsEl = document.getElementById('alerts');
     var emptyEl = document.getElementById('alerts-empty');
+    var errorsEl = document.getElementById('errors');
+    var errorsEmptyEl = document.getElementById('errors-empty');
     var waterfallEl = document.getElementById('waterfall');
     var waterfallEmptyEl = document.getElementById('waterfall-empty');
     var waterfallDroppedEl = document.getElementById('waterfall-dropped');
@@ -115,6 +118,8 @@ export const APP_SCRIPT: string =
       !hotspotsEl ||
       !alertsEl ||
       !emptyEl ||
+      !errorsEl ||
+      !errorsEmptyEl ||
       !waterfallEl ||
       !waterfallEmptyEl ||
       !waterfallDroppedEl
@@ -297,6 +302,55 @@ export const APP_SCRIPT: string =
       emptyEl.hidden = true;
     }
 
+    /** One line per error: time, class, code, origin, message (when the agent sent one), top frame, trace. */
+    function describeError(e) {
+      var text = formatTime(e.timestamp) + ' ' + e.class;
+      if (e.code) {
+        text += ' [' + e.code + ']';
+      }
+      text += ' (' + e.origin + ')';
+      if (e.message) {
+        text += ': ' + e.message;
+      }
+      var top = e.frames && e.frames[0];
+      if (top) {
+        text +=
+          ' at ' + (top.function ? top.function + ' ' : '') + top.file + ':' + top.line + ':' + top.column;
+      }
+      if (e.traceId) {
+        text += ' · trace ' + e.traceId;
+      }
+      return text;
+    }
+
+    /** Lists a window's errors, newest first; a window that received more says how many it left out. */
+    function addErrors(errors) {
+      if (!errors || !errors.items) {
+        return;
+      }
+      for (var i = 0; i < errors.items.length; i += 1) {
+        var item = document.createElement('li');
+        item.textContent = describeError(errors.items[i]);
+        errorsEl.insertBefore(item, errorsEl.firstChild);
+      }
+      if (errors.count > errors.items.length) {
+        var more = document.createElement('li');
+        more.textContent = '+' + (errors.count - errors.items.length) + ' more errors in this window';
+        errorsEl.insertBefore(more, errorsEl.firstChild);
+      }
+      while (errorsEl.children.length > MAX_ERRORS) {
+        errorsEl.removeChild(errorsEl.lastChild);
+      }
+      errorsEmptyEl.hidden = errorsEl.children.length > 0;
+    }
+
+    function clearErrors() {
+      while (errorsEl.firstChild) {
+        errorsEl.removeChild(errorsEl.firstChild);
+      }
+      errorsEmptyEl.hidden = false;
+    }
+
     function clearAlerts() {
       while (alertsEl.firstChild) {
         alertsEl.removeChild(alertsEl.firstChild);
@@ -415,8 +469,12 @@ export const APP_SCRIPT: string =
       try {
         var payload = JSON.parse(parsed.data);
         if (parsed.event === 'window') {
-          renderWindow(payload);
-          addTrendPoint(payload);
+          addErrors(payload.errors);
+          // A window that holds only errors has no figures to show.
+          if (payload.count !== 0) {
+            renderWindow(payload);
+            addTrendPoint(payload);
+          }
         } else if (parsed.event === 'span') {
           addSpan(payload);
         } else {
@@ -486,6 +544,7 @@ export const APP_SCRIPT: string =
           }
           backoffMs = BACKOFF_START_MS;
           clearAlerts();
+          clearErrors();
           clearTrends();
           clearWaterfall();
           connected = true;

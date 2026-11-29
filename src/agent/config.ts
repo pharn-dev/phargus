@@ -12,6 +12,8 @@ export type AgentConfig = Readonly<{
   enabled: boolean;
   /** Spans kept per sampling interval; 0 switches HTTP tracing off. */
   spanBuffer: number;
+  /** Whether error lines carry the error's message. Off by default: a message can hold user data. */
+  errorMessages: boolean;
 }>;
 
 export type AgentConfigKey = keyof AgentConfig;
@@ -23,6 +25,7 @@ export const defaultAgentConfig: AgentConfig = Object.freeze({
   queueBound: 1024,
   enabled: true,
   spanBuffer: 1024,
+  errorMessages: false,
 });
 
 export type LoadAgentConfigOptions = {
@@ -59,6 +62,7 @@ const VARIABLES: Readonly<Record<string, AgentConfigKey>> = {
   PHARGUS_QUEUE_BOUND: 'queueBound',
   PHARGUS_ENABLED: 'enabled',
   PHARGUS_SPAN_BUFFER: 'spanBuffer',
+  PHARGUS_ERROR_MESSAGES: 'errorMessages',
 };
 
 const VALID_VARIABLES = [...Object.keys(VARIABLES), CONFIG_FILE_VARIABLE, COMMIT_VARIABLE].join(
@@ -72,7 +76,10 @@ const VALID_VARIABLES = [...Object.keys(VARIABLES), CONFIG_FILE_VARIABLE, COMMIT
  */
 const CLI_VARIABLES: ReadonlySet<string> = new Set(['PHARGUS_TOKEN', 'PHARGUS_DEBUG']);
 
-/** The inclusive range of each integer key; the other keys are `enabled` and `output`. */
+/** The keys whose value is a boolean. */
+const BOOLEAN_KEYS: ReadonlySet<AgentConfigKey> = new Set(['enabled', 'errorMessages']);
+
+/** The inclusive range of each integer key; the other keys are booleans and `output`. */
 const INTEGER_RANGES: Partial<Record<AgentConfigKey, readonly [number, number]>> = {
   intervalMs: [1, 3_600_000],
   queueBound: [1, 1_000_000],
@@ -103,9 +110,9 @@ export function validateConfigValue(source: string, key: AgentConfigKey, value: 
       );
     }
   } else if (
-    key === 'enabled' ? typeof value !== 'boolean' : typeof value !== 'string' || value === ''
+    BOOLEAN_KEYS.has(key) ? typeof value !== 'boolean' : typeof value !== 'string' || value === ''
   ) {
-    const expected = key === 'enabled' ? 'a boolean' : 'a non-empty string';
+    const expected = BOOLEAN_KEYS.has(key) ? 'a boolean' : 'a non-empty string';
     throw new PhargusConfigError(source, key, `expected ${expected}, got ${describe(value)}`);
   }
 }
@@ -129,11 +136,14 @@ function parseVariable(name: string, key: AgentConfigKey, text: string): unknown
     }
     return Number(text);
   }
-  if (key === 'enabled' && !['true', '1', 'false', '0'].includes(text)) {
+  if (!BOOLEAN_KEYS.has(key)) {
+    return text;
+  }
+  if (!['true', '1', 'false', '0'].includes(text)) {
     const reason = `expected true, false, 1 or 0, got ${JSON.stringify(text)}`;
     throw new PhargusConfigError(name, key, reason);
   }
-  return key === 'enabled' ? text === 'true' || text === '1' : text;
+  return text === 'true' || text === '1';
 }
 
 /**

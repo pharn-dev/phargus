@@ -1,6 +1,7 @@
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { SpanRecord } from '../agent/index.js';
+import { isErrorRecord } from '../agent/error-record.js';
 import { createRecordGuard, type IgnoredRecordHandler } from './record-guard.js';
 import { createAlertEvaluatorState, evaluateAlerts, type Alert } from './alert-evaluator.js';
 import { validateAlertRules, type AlertRule } from './alert-rules.js';
@@ -218,6 +219,13 @@ export function createCollector(options: CollectorOptions): Collector {
           commit = header.commit;
         },
       );
+      // Error records go into windows; each carries the run's commit, as spans and windows do.
+      const stampErrors = new Transform({
+        objectMode: true,
+        transform(record: unknown, _encoding, callback): void {
+          callback(null, isErrorRecord(record) ? withCommit(record, commit) : record);
+        },
+      });
       const aggregator = createWindowAggregator({ windowMs });
       const recordWindows = new Transform({
         objectMode: true,
@@ -239,6 +247,7 @@ export function createCollector(options: CollectorOptions): Collector {
         await pipeline(
           source,
           guard,
+          stampErrors,
           aggregator,
           recordWindows,
           evaluateAlerts(rules, alertState),
