@@ -4,6 +4,7 @@ import { errorSignature } from '../collector/error-signature.js';
 import { readSchema, schemaErrors } from './fixtures/intake.js';
 import {
   buildPharnPayload,
+  MAX_PAYLOAD_COMMITS,
   SCHEMA_PATTERNS,
   SENT_ERROR_FIELDS,
   SENT_FRAME_FIELDS,
@@ -187,6 +188,72 @@ describe('the pharn.dev payload is built from an allow-list', () => {
   });
 });
 
+describe("the payload's per-commit request counts (CORE-527)", () => {
+  const RUNTIME = { name: 'node', version: '22.18.0' } as const;
+
+  it('sends counts only, marks a count with dropped spans as a lower bound, and validates', () => {
+    const payload = buildPharnPayload([], RUNTIME, [
+      { commit: COMMIT, requests: 1000, dropped: 0 },
+      { commit: 'abcdef0', requests: 64, dropped: 136 },
+      { requests: 3, dropped: 0 },
+    ]);
+    expect(payload).toEqual({
+      schemaVersion: 1,
+      runtime: RUNTIME,
+      groups: [],
+      traffic: [
+        { commit: COMMIT, requests: 1000, dropped: 0 },
+        { commit: 'abcdef0', requests: 64, dropped: 136, lowerBound: true },
+        { requests: 3, dropped: 0 },
+      ],
+    });
+    expect(schemaErrors(payload)).toEqual([]);
+  });
+
+  it('leaves out a commit with no counts, a count that is not a safe integer and a commit outside the grammar', () => {
+    const bad = [
+      { commit: COMMIT, requests: 0, dropped: 0 },
+      { commit: COMMIT, requests: -1, dropped: 0 },
+      { commit: COMMIT, requests: 1.5, dropped: 0 },
+      { commit: COMMIT, requests: 1, dropped: Number.MAX_SAFE_INTEGER + 2 },
+      { commit: 'NOT-A-SHA', requests: 1, dropped: 0 },
+    ];
+    expect(buildPharnPayload([], RUNTIME, bad)).toBe(undefined);
+    const withGroup = buildPharnPayload(
+      [group(EVERY_FIELD as unknown as ErrorRecord)],
+      RUNTIME,
+      bad,
+    );
+    expect(withGroup?.groups).toHaveLength(1);
+    expect(withGroup).not.toHaveProperty('traffic');
+  });
+
+  it(`carries at most ${String(MAX_PAYLOAD_COMMITS)} commits, the schema's maxItems`, () => {
+    const many = Array.from({ length: MAX_PAYLOAD_COMMITS + 1 }, (_, n) => ({
+      commit: n.toString(16).padStart(7, '0'),
+      requests: 1,
+      dropped: 0,
+    }));
+    const payload = buildPharnPayload([], RUNTIME, many);
+    expect(payload?.traffic).toHaveLength(MAX_PAYLOAD_COMMITS);
+    expect(schemaErrors(payload)).toEqual([]);
+    expect(schemaErrors({ ...payload, traffic: many })).not.toEqual([]);
+  });
+
+  it('the schema refuses a path, a method, a status, a negative count and an empty list', () => {
+    const payload = buildPharnPayload([], RUNTIME, [{ commit: COMMIT, requests: 2, dropped: 0 }]);
+    const entry = payload?.traffic?.[0];
+    for (const extra of [{ path: '/users' }, { method: 'GET' }, { statusCode: 200 }]) {
+      expect(schemaErrors({ ...payload, traffic: [{ ...entry, ...extra }] })).not.toEqual([]);
+    }
+    expect(schemaErrors({ ...payload, traffic: [{ ...entry, requests: -1 }] })).not.toEqual([]);
+    expect(schemaErrors({ ...payload, traffic: [{ ...entry, lowerBound: false }] })).not.toEqual(
+      [],
+    );
+    expect(schemaErrors({ ...payload, traffic: [] })).not.toEqual([]);
+  });
+});
+
 describe('docs/schema/production-errors.v1.json', () => {
   type Node = Record<string, unknown>;
   const schema = readSchema();
@@ -206,6 +273,11 @@ describe('docs/schema/production-errors.v1.json', () => {
       functionName: defs['functionName']?.['pattern'],
       path: inAppProps['path']?.['pattern'],
     }).toEqual(SCHEMA_PATTERNS);
+    const trafficProps = defs['traffic']?.['properties'] as Record<string, Node>;
+    expect(trafficProps['commit']?.['pattern']).toBe(SCHEMA_PATTERNS.commit);
+    const topProps = schema['properties'] as Record<string, Node>;
+    expect(topProps['traffic']?.['maxItems']).toBe(MAX_PAYLOAD_COMMITS);
+    expect(schema['required']).not.toContain('traffic');
   });
 
   it('is closed at every level and keeps the environment out of the body', () => {

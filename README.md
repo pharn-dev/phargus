@@ -493,7 +493,9 @@ node --import @pharn-dev/phargus/agent app.mjs | PHARGUS_PHARN_KEY=<key> npx pha
 
 Every 10 seconds it sends one request with the errors seen since the last one: per group the
 class, code, origin (`uncaught`, `rejection`, `handled`), frames (repository-relative path, line,
-column, function name), commit, count, first and last seen, and once the Node.js version. Never the
+column, function name), commit, count, first and last seen, per commit the number of requests it
+served (a count only, marked as a lower bound when the agent dropped spans), and once the Node.js
+version. Never the
 message, the stack text, variable values, request paths, headers, host names or absolute paths:
 the payload is built from an allow-list and checked against
 [`docs/schema/production-errors.v1.json`](./docs/schema/production-errors.v1.json). It speaks HTTPS

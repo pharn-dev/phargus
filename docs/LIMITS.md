@@ -443,6 +443,15 @@ until a key is set, and it sends error locations only, so by design it cannot te
   commit within one interval (10 s under `phargus serve`); the frames sent are the first error's,
   so another error of the group that differs only in a line number inside the same functions is
   counted, not shown.
+- **A request count is a count of spans.** The per-commit `traffic` counts the spans `phargus serve`
+  received, one per incoming HTTP request the agent traced (section 1), so a process that serves no
+  HTTP (a worker, a queue consumer), runs with `PHARGUS_SPAN_BUFFER=0`, or received no request in
+  the interval sends no entry: no request data, not zero requests. Spans the agent dropped are sent
+  as `dropped` and mark the count as a lower bound (`lowerBound: true`). Drops are read from the
+  cumulative counter of each window, so they land in the interval of the window that reports them,
+  which can be one interval after the requests; two processes of the same commit read by one
+  collector at the same time mix their counters, and a collector attached to an agent that had
+  already dropped spans counts those drops in its first interval.
 - **Without `--repo-root`, no frame has a location.** A frame is sent with a path only when the
   collector marked it in-app; without a repository root every frame is sent with its function name
   alone, and the signature falls back to file basenames (section 3).

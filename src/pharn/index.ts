@@ -13,5 +13,7 @@ export {
   type PharnPayload,
   type PharnPayloadFrame,
   type PharnPayloadGroup,
+  type PharnPayloadTraffic,
+  type PharnTrafficInput,
 } from './payload.js';
 export { reportNextError, type NextErrorReporterOptions } from './next.js';
