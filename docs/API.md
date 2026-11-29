@@ -652,9 +652,11 @@ reads the built agent files to prove it).
 - `PharnExporterOptions` — options for `createPharnExporter`
 - `NextErrorReporterOptions` — options for `reportNextError`
 - `PharnGroupInput` — one group for `buildPharnPayload`: `{ error, count, firstSeen, lastSeen }`
-- `PharnPayload` — the request body: `{ schemaVersion: 1, runtime, groups }`
+- `PharnPayload` — the request body: `{ schemaVersion: 1, runtime, groups, traffic? }`
 - `PharnPayloadFrame` — one frame as sent
 - `PharnPayloadGroup` — one group as sent
+- `PharnPayloadTraffic` — one commit's requests as sent: `{ commit?, requests, dropped, lowerBound? }`
+- `PharnTrafficInput` — one commit's requests for `buildPharnPayload`: `{ commit?, requests, dropped }`
 - `PharnSendResult` — how one request ended
 - `PharnSender` — the sender: `origin` and `send(payload, signal?)`
 - `PharnSenderOptions` — options for `createPharnSender`
@@ -674,7 +676,8 @@ collector (`collector.subscribe(exporter.listener)`) and `close()` it after the 
   `Authorization: Bearer <key>`, never in the URL, a log line or an error message.
 - `url` — the intake (default `DEFAULT_PHARN_URL`): `https:`, or `http:` to `localhost`,
   `127.0.0.1` or `[::1]` for tests. A URL with a username or password is refused.
-- `intervalMs` — how often the errors seen so far are sent, as one request (default 10000).
+- `intervalMs` — how often the errors and request counts seen so far are sent, as one request
+  (default 10000).
 - `maxQueue` — requests waiting to be sent (default 10); when full, the oldest is dropped.
 - `retries` — extra attempts after a network error, a timeout, a 5xx, a 408 or a 429 (default 3).
 - `backoffMs` — wait before the first retry, doubled for each later one (default 1000).
@@ -697,8 +700,17 @@ in one interval, a group the payload cannot carry, a request dropped from a full
 waiting at `close()`. Memory is bounded by 100 groups plus `maxQueue` requests and the one in
 flight.
 
-**The payload.** `buildPharnPayload(groups, runtime?)` returns the body, or `undefined` when no
-group can be sent. Each field is copied by name; nothing is built by removing fields from a larger
+The listener also counts each commit's requests in the interval (CORE-527): one per span the
+collector keeps (the agent writes one per incoming HTTP request), plus the spans the agent dropped,
+read from the cumulative `dropped.spans` counter of each window of that commit (a counter that goes
+down is a new process, counted from 0). An interval with requests and no error is still sent, with
+`groups: []`, so the receiver can tell a commit that served requests without errors from one that
+reported nothing; an interval with neither sends nothing. At most 100 commits are counted per
+interval. `sent` and `dropped` count errors only: a request that carries only counts adds nothing
+to either.
+
+**The payload.** `buildPharnPayload(groups, runtime?, traffic?)` returns the body, or `undefined`
+when no group and no commit's requests can be sent. Each field is copied by name; nothing is built by removing fields from a larger
 object:
 
 ```json
@@ -726,6 +738,19 @@ object:
       "firstSeen": 1795000000000,
       "lastSeen": 1795000004000
     }
+  ],
+  "traffic": [
+    {
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "requests": 1000,
+      "dropped": 0
+    },
+    {
+      "commit": "89abcdef0123456789abcdef0123456789abcdef",
+      "requests": 64,
+      "dropped": 136,
+      "lowerBound": true
+    }
   ]
 }
 ```
@@ -743,6 +768,14 @@ object:
   name are never sent: they are not on the allow-list, whatever `PHARGUS_ERROR_MESSAGES` says.
   The signature's `flags` are not sent either; a receiver can tell an `unmapped` frame from the
   frame itself.
+- `traffic` (optional) holds, per commit, counts only: `requests`, the spans the collector received,
+  and `dropped`, the spans the agent dropped because its span buffer or output queue was full, with
+  `lowerBound: true` when `dropped` is above 0 (the commit served at least `requests` requests). No
+  path, method or status is sent. A commit with no request data in the interval has no entry, and a
+  payload with none has no `traffic` field: absent means "no request data" (a worker or queue
+  consumer that serves no HTTP, or an idle interval), never 0 requests. An entry whose commit is
+  outside the commit grammar, or whose counts are not safe integers, is not sent; `commit` is
+  absent for a process that named none.
 
 **`createPharnSender({ key, url?, timeoutMs? })`** sends one body with `send(payload, signal?)`:
 one POST, no retry, no redirect followed, and a promise that never rejects and resolves with
@@ -810,4 +843,5 @@ first copy of the schema pharn-app validates against (pharn-app CORE-501 copies 
 capped and pattern-checked. Phargus's tests validate payloads against it with ajv and check that its
 patterns equal the builder's (`src/pharn/pharn-payload.test.ts`). To change it, change this file
 and the builder together, then copy the file to pharn-app; a breaking change is a new file,
-`production-errors.v2.json`.
+`production-errors.v2.json`. The `traffic` list (CORE-527) was added to version 1 as an optional
+field, with `groups` allowed to be empty, so every earlier body still validates.

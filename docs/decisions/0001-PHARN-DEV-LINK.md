@@ -45,7 +45,8 @@ sends **error locations only**.
 - The runtime's name and version.
 
 From phase 3 also, per commit: the number of requests served and the number the agent could not
-count, both as counts.
+count, both as counts. Built (CORE-527) as the payload's optional `traffic` list: per commit,
+`requests`, `dropped` and `lowerBound: true` when `dropped` is above 0; no path, method or status.
 
 ## Never sent
 

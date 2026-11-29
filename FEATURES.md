@@ -144,7 +144,9 @@ Status legend:
   signature and sends one request with, per group, class, code, origin, frames (repository-relative
   path, line, column, function; function name only for a frame that is not in-app), commit, count,
   first and last seen, and the Node.js version, built from an allow-list and checked against
-  `docs/schema/production-errors.v1.json`. Never messages, stack text, request paths or absolute
+  `docs/schema/production-errors.v1.json`. Each request also says, per commit, how many requests
+  the commit served and how many spans the agent dropped (a lower bound when any were), so a commit
+  with requests and no errors is reported too (CORE-527). Never messages, stack text, request paths or absolute
   paths. HTTPS only, no redirects, a bounded queue with retries and backoff, a 5-minute pause after
   a 401, and `pharn.dropped` on the `counts:` line. The payload builder and a one-request sender are
   exported for an in-process reporter, and `reportNextError` is that reporter for Next.js

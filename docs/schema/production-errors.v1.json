@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pharn.dev/schemas/errors/production-errors.v1.json",
   "title": "Production error groups, version 1",
-  "description": "The body Phargus sends to POST /api/v1/errors on pharn.dev: the error groups of one interval, each with its signature, class, code, origin, frames, commit, count, first and last seen, and once per request the runtime name and version. Shared by phargus (the sender, docs/schema/production-errors.v1.json) and pharn-app (the receiver). Every object is closed and every string is capped and pattern-checked, so no field can carry a sentence, a URL or an e-mail address. The environment comes from the key, never from the body. Decided in phargus docs/decisions/0001-PHARN-DEV-LINK.md.",
+  "description": "The body Phargus sends to POST /api/v1/errors on pharn.dev: the error groups of one interval, each with its signature, class, code, origin, frames, commit, count, first and last seen, optionally the requests each commit served in the interval (counts only), and once per request the runtime name and version. Shared by phargus (the sender, docs/schema/production-errors.v1.json) and pharn-app (the receiver). Every object is closed and every string is capped and pattern-checked, so no field can carry a sentence, a URL or an e-mail address. The environment comes from the key, never from the body. Decided in phargus docs/decisions/0001-PHARN-DEV-LINK.md.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "runtime", "groups"],
@@ -28,10 +28,18 @@
       }
     },
     "groups": {
+      "description": "Empty when the interval saw requests and no error.",
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/group" }
+    },
+    "traffic": {
+      "description": "Optional (added by phargus CORE-527): per commit, the incoming HTTP requests of the interval. A commit with no request data in the interval is absent, and so is this field when no commit has any: absent means no request data (a process that serves no HTTP, or none in the interval), never zero requests.",
       "type": "array",
       "minItems": 1,
       "maxItems": 100,
-      "items": { "$ref": "#/$defs/group" }
+      "items": { "$ref": "#/$defs/traffic" }
     }
   },
   "$defs": {
@@ -88,6 +96,36 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
+        }
+      }
+    },
+    "traffic": {
+      "description": "One commit's requests in the interval: counts only, no path, method or status.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requests", "dropped"],
+      "properties": {
+        "commit": {
+          "description": "The commit the process ran, lowercase hex; absent for a process that named none.",
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[0-9a-f]{7,40}$"
+        },
+        "requests": {
+          "description": "Requests whose span the collector received.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "dropped": {
+          "description": "Spans the agent dropped (its span buffer or output queue was full): requests served but not counted in requests.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "lowerBound": {
+          "description": "Present when dropped is above 0: the commit served at least requests requests.",
+          "const": true
         }
       }
     },

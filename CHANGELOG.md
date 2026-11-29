@@ -9,6 +9,17 @@ All notable changes to Phargus are recorded here. The format follows
 
 ### Added
 
+- The pharn.dev link says how much traffic each commit served, so "no errors since the deploy" can
+  be told from "no requests since the deploy" (CORE-527). Each interval's request now carries an
+  optional `traffic` list: per commit, `requests` (spans the collector received, one per incoming
+  HTTP request) and `dropped` (spans the agent dropped), with `lowerBound: true` when `dropped` is
+  above 0. Counts only: no path, method or status. A commit that served requests and raised no
+  error is still sent, once per interval, with an empty `groups` list; a process with no request
+  data (no HTTP, or none in the interval) sends no `traffic` entry rather than 0. Counted in
+  `phargus serve` from the spans and drop counters the agent already writes: no new work in the
+  agent. `docs/schema/production-errors.v1.json` stays version 1: `traffic` is optional and
+  `groups` may now be empty. New types `PharnPayloadTraffic` and `PharnTrafficInput`;
+  `buildPharnPayload` takes the counts as an optional third argument.
 - A Next.js server error's frames can be mapped inside the function that threw (CORE-550). Next
   writes a `.map` next to every server chunk, but `output: 'standalone'` and a Vercel function leave
   them out; `addNextServerSourceMapsToTraces(distDir)`, run from `next.config`'s

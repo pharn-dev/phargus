@@ -1,5 +1,6 @@
 import type { ErrorRecord } from '../agent/error-record.js';
 import type { CollectorListener } from '../collector/collector.js';
+import { createCommitRequestCounter } from '../collector/commit-requests.js';
 import { errorSignature } from '../collector/error-signature.js';
 import {
   buildPharnPayload,
@@ -10,7 +11,10 @@ import {
 import { createPharnSender, type PharnSenderOptions } from './sender.js';
 
 export type PharnExporterOptions = PharnSenderOptions & {
-  /** How often the errors seen so far are sent, as one request, in ms (default 10000). */
+  /**
+   * How often the errors and request counts seen so far are sent, as one request, in ms
+   * (default 10000).
+   */
   intervalMs?: number;
   /** Requests waiting to be sent; when full, the oldest is dropped (default 10). */
   maxQueue?: number;
@@ -33,7 +37,10 @@ export type PharnExporterOptions = PharnSenderOptions & {
 };
 
 export type PharnExporter = {
-  /** For `collector.subscribe(exporter.listener)`: reads every error the collector records. */
+  /**
+   * For `collector.subscribe(exporter.listener)`: reads every error the collector records, and
+   * counts each commit's requests from its spans and windows.
+   */
   readonly listener: CollectorListener;
   /** Scheme, host and port of the intake. */
   readonly origin: string;
@@ -75,7 +82,8 @@ function saturatingAdd(a: number, b: number): number {
 
 /**
  * The collector listener of the pharn.dev link: groups the errors of each interval by signature,
- * origin, code and commit, and sends one request per interval through a bounded drop-oldest queue,
+ * origin, code and commit, counts each commit's requests (its spans, and the spans the agent
+ * dropped), and sends one request per interval through a bounded drop-oldest queue,
  * one request at a time, with retries and backoff. Memory is bounded by MAX_PAYLOAD_GROUPS groups
  * per interval plus `maxQueue` requests and the one in flight. `listener.error` is synchronous and
  * never waits on the network. Created only with a key: there is no exporter without one.
@@ -99,6 +107,7 @@ export function createPharnExporter(options: PharnExporterOptions): PharnExporte
   const { runtime, onError } = options;
 
   let groups = new Map<string, PharnGroupInput>();
+  const traffic = createCommitRequestCounter();
   const queue: Queued[] = [];
   let sent = 0;
   let dropped = 0;
@@ -166,13 +175,18 @@ export function createPharnExporter(options: PharnExporterOptions): PharnExporte
     });
   }
 
-  /** Ends the interval: its groups become one queued request. */
+  /**
+   * Ends the interval: its groups and request counts become one queued request. An interval with
+   * requests and no error is still sent, so the receiver can tell a healthy commit from a silent
+   * one; an interval with neither sends nothing.
+   */
   function cut(): void {
-    if (groups.size === 0) return;
+    const requests = traffic.take();
+    if (groups.size === 0 && requests.length === 0) return;
     const inputs = [...groups.values()];
     groups = new Map();
     const total = inputs.reduce((sum, group) => saturatingAdd(sum, group.count), 0);
-    const payload = buildPharnPayload(inputs, runtime);
+    const payload = buildPharnPayload(inputs, runtime, requests);
     const carried =
       payload === undefined
         ? 0
@@ -286,7 +300,15 @@ export function createPharnExporter(options: PharnExporterOptions): PharnExporte
   }
 
   return {
-    listener: { error: record },
+    listener: {
+      error: record,
+      span: (span) => {
+        if (!closed) traffic.span(span);
+      },
+      window: (window) => {
+        if (!closed) traffic.window(window);
+      },
+    },
     origin: sender.origin,
     get sent(): number {
       return sent;

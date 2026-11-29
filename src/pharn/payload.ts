@@ -1,4 +1,5 @@
 import type { ErrorFrame, ErrorOrigin, ErrorRecord } from '../agent/error-record.js';
+import type { CommitRequests } from '../collector/commit-requests.js';
 import { errorSignature } from '../collector/error-signature.js';
 
 // The one payload builder of the pharn.dev link (decision 0001, point 5): the collector listener
@@ -21,6 +22,9 @@ export const SENT_FRAME_FIELDS = [
 
 /** Most groups in one request; the schema's `groups.maxItems`. */
 export const MAX_PAYLOAD_GROUPS = 100;
+
+/** Most commits one request carries request counts for; the schema's `traffic.maxItems`. */
+export const MAX_PAYLOAD_COMMITS = 100;
 
 /** Most frames a group carries, innermost first; the schema's `frames.maxItems`. */
 export const MAX_PAYLOAD_FRAMES = 10;
@@ -74,12 +78,31 @@ export type PharnPayloadGroup = {
   lastSeen: number;
 };
 
-/** The request body, `production-errors.v1.json`. */
+/**
+ * One commit's requests in the interval, as sent: counts only. `lowerBound` is present when the
+ * agent dropped spans (`dropped` above 0): the commit served at least `requests` requests.
+ */
+export type PharnPayloadTraffic = {
+  commit?: string;
+  requests: number;
+  dropped: number;
+  lowerBound?: true;
+};
+
+/**
+ * The request body, `production-errors.v1.json`. `groups` may be empty when `traffic` is present:
+ * a commit that served requests and raised no error is still reported. `traffic` is absent when
+ * the interval has no request data (a process that serves no HTTP), never a list of zeros.
+ */
 export type PharnPayload = {
   schemaVersion: 1;
   runtime: { name: 'node'; version: string };
   groups: PharnPayloadGroup[];
+  traffic?: PharnPayloadTraffic[];
 };
+
+/** One commit's requests to send, as the collector counts them. */
+export type PharnTrafficInput = CommitRequests;
 
 /** What the builder reads from an error: the fields of an error record it may send. */
 export type PharnError = Pick<ErrorRecord, 'class' | 'origin' | 'frames'> &
@@ -170,19 +193,44 @@ export function toPayloadGroup(input: PharnGroupInput): PharnPayloadGroup | unde
   };
 }
 
+/**
+ * The commit's requests as sent, or undefined when they cannot be sent: a count that is not a safe
+ * integer of at least 0, both counts 0, or a commit outside the commit grammar (left out rather
+ * than merged into the requests of a process that named no commit).
+ */
+export function toPayloadTraffic(input: PharnTrafficInput): PharnPayloadTraffic | undefined {
+  const { commit, requests, dropped } = input;
+  if (
+    !isCount(requests, 0) ||
+    !isCount(dropped, 0) ||
+    requests + dropped === 0 ||
+    (commit !== undefined && !PATTERNS.commit.test(commit))
+  ) {
+    return undefined;
+  }
+  return {
+    ...(commit === undefined ? {} : { commit }),
+    requests,
+    dropped,
+    ...(dropped > 0 ? { lowerBound: true as const } : {}),
+  };
+}
+
 /** This process's runtime: `node` and its version. */
 export function currentRuntime(): PharnPayload['runtime'] {
   return { name: 'node', version: process.versions.node };
 }
 
 /**
- * The request body for `groups`: each group through the allow-list, at most MAX_PAYLOAD_GROUPS
- * (the first ones), and the runtime once. Groups that cannot be sent are left out; the result is
- * undefined when none is left, or when `runtime.version` is not major.minor.patch.
+ * The request body for `groups` and `traffic`: each group through the allow-list, at most
+ * MAX_PAYLOAD_GROUPS (the first ones), each commit's requests, at most MAX_PAYLOAD_COMMITS, and the
+ * runtime once. Groups and commits that cannot be sent are left out; the result is undefined when
+ * neither is left, or when `runtime.version` is not major.minor.patch.
  */
 export function buildPharnPayload(
   groups: readonly PharnGroupInput[],
   runtime: PharnPayload['runtime'] = currentRuntime(),
+  traffic: readonly PharnTrafficInput[] = [],
 ): PharnPayload | undefined {
   if (runtime.name !== 'node' || !PATTERNS.runtimeVersion.test(runtime.version)) {
     return undefined;
@@ -193,10 +241,17 @@ export function buildPharnPayload(
     const group = toPayloadGroup(input);
     if (group !== undefined) sent.push(group);
   }
-  if (sent.length === 0) return undefined;
+  const commits: PharnPayloadTraffic[] = [];
+  for (const input of traffic) {
+    if (commits.length === MAX_PAYLOAD_COMMITS) break;
+    const commit = toPayloadTraffic(input);
+    if (commit !== undefined) commits.push(commit);
+  }
+  if (sent.length === 0 && commits.length === 0) return undefined;
   return {
     schemaVersion: 1,
     runtime: { name: 'node', version: runtime.version },
     groups: sent,
+    ...(commits.length === 0 ? {} : { traffic: commits }),
   };
 }

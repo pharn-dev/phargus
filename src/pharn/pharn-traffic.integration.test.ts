@@ -1,0 +1,227 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { pathToFileURL } from 'node:url';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { ErrorRecord } from '../agent/error-record.js';
+import { createCollector } from '../collector/index.js';
+import {
+  cleanup,
+  cliEnv,
+  diagnostics,
+  makeSample,
+  repoRoot,
+  RUN_TIMEOUT_MS,
+  startNode,
+  tempDir,
+  waitFor,
+  waitForExit,
+} from '../../test/support.js';
+import { schemaErrors, startIntake, type Intake } from './fixtures/intake.js';
+import { createPharnExporter, type PharnExporter } from './exporter.js';
+import type { PharnPayload } from './payload.js';
+
+// CORE-527: "no errors since the deploy" is good news only if requests arrived. The export carries,
+// per commit, the requests the collector saw and the spans the agent dropped, marks a count with
+// drops as a lower bound, and says nothing (rather than 0) about a process with no request data.
+
+/** A test value, not a credential: built so no secret scanner reads it as one. */
+const KEY = ['test', 'key', 'traffic'].join('-');
+const COMMIT_A = 'aaaaaaa0123456789abcdef0123456789abcdef0';
+const COMMIT_B = 'bbbbbbb0123456789abcdef0123456789abcdef0';
+const T0 = Math.floor(Date.now() / 1000) * 1000 - 3_600_000;
+const AGENT = pathToFileURL(join(repoRoot, 'dist', 'esm', 'agent', 'auto.js')).href;
+
+function sample(timestamp: number, droppedSpans = 0): Record<string, unknown> {
+  return { ...makeSample(timestamp), pid: 7, dropped: { samples: 0, spans: droppedSpans } };
+}
+
+function spanLine(n: number): Record<string, unknown> {
+  return {
+    type: 'span',
+    traceId: n.toString(16).padStart(32, '0'),
+    spanId: n.toString(16).padStart(16, '0'),
+    name: 'GET /users/42',
+    method: 'GET',
+    path: '/users/42',
+    statusCode: 200,
+    startTimeMs: T0 + 100,
+    durationNs: 1_000_000,
+  };
+}
+
+/** One process's lines: its header, `requests` spans, and samples around them. */
+function run(commit: string, requests: number, droppedSpans = 0): unknown[] {
+  const lines: unknown[] = [{ type: 'header', pid: 7, commit }, sample(T0)];
+  for (let n = 0; n < requests; n += 1) lines.push(spanLine(n));
+  lines.push(sample(T0 + 500, droppedSpans));
+  return lines;
+}
+
+function errorLine(): ErrorRecord {
+  return {
+    type: 'error',
+    pid: 7,
+    timestamp: T0 + 200,
+    origin: 'uncaught',
+    class: 'TypeError',
+    frames: [{ file: '/srv/app/dist/users.js', line: 10, column: 3, function: 'loadUser' }],
+  };
+}
+
+const exporters: PharnExporter[] = [];
+let intake: Intake;
+beforeEach(async () => {
+  intake = await startIntake();
+});
+afterEach(async () => {
+  await Promise.all(exporters.splice(0).map((e) => e.close()));
+  await intake.close();
+});
+afterAll(cleanup, 60_000);
+
+function link(intervalMs = 3_600_000): PharnExporter {
+  const created = createPharnExporter({ key: KEY, url: intake.url, intervalMs });
+  exporters.push(created);
+  return created;
+}
+
+function bodies(): PharnPayload[] {
+  return intake.requests.map((request) => JSON.parse(request.body) as PharnPayload);
+}
+
+describe('the pharn.dev export carries per-commit request counts (CORE-527)', () => {
+  it('AC1: 1,000 requests on commit A and 500 on commit B export both counts, valid against the schema', async () => {
+    const exporter = link();
+    const collector = createCollector({ windowMs: 1000, capacity: 10, spanCapacity: 16 });
+    collector.subscribe(exporter.listener);
+    await collector.consume(Readable.from(run(COMMIT_A, 1000)));
+    await collector.consume(Readable.from(run(COMMIT_B, 500)));
+    await exporter.flush();
+
+    expect(intake.requests).toHaveLength(1);
+    const [body] = bodies();
+    expect(schemaErrors(body)).toEqual([]);
+    expect(body?.traffic).toEqual([
+      { commit: COMMIT_A, requests: 1000, dropped: 0 },
+      { commit: COMMIT_B, requests: 500, dropped: 0 },
+    ]);
+    // Counts only: nothing of a span (path, method, status) is sent.
+    expect(intake.requests[0]?.body).not.toContain('/users/42');
+    expect(intake.requests[0]?.body).not.toContain('GET');
+  });
+
+  it('AC2: a run with no errors exports the request count and an empty error list', async () => {
+    const exporter = link();
+    const collector = createCollector({ windowMs: 1000, capacity: 10 });
+    collector.subscribe(exporter.listener);
+    await collector.consume(Readable.from(run(COMMIT_A, 25)));
+    await exporter.flush();
+
+    const [body] = bodies();
+    expect(schemaErrors(body)).toEqual([]);
+    expect(body?.groups).toEqual([]);
+    expect(body?.traffic).toEqual([{ commit: COMMIT_A, requests: 25, dropped: 0 }]);
+    expect(exporter.sent).toBe(0);
+    expect(exporter.dropped).toBe(0);
+  });
+
+  it('reports a commit with requests and no errors once per interval, with that interval’s count', async () => {
+    const exporter = link(40);
+    const collector = createCollector({ windowMs: 1000, capacity: 10 });
+    collector.subscribe(exporter.listener);
+    await collector.consume(Readable.from(run(COMMIT_A, 3)));
+    await waitFor(() => intake.requests.length === 1, 5000, 'the first interval');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    // An interval with no requests and no errors sends nothing.
+    expect(intake.requests).toHaveLength(1);
+    await collector.consume(Readable.from(run(COMMIT_A, 2)));
+    await waitFor(() => intake.requests.length === 2, 5000, 'the second interval');
+    expect(bodies().map((b) => b.traffic)).toEqual([
+      [{ commit: COMMIT_A, requests: 3, dropped: 0 }],
+      [{ commit: COMMIT_A, requests: 2, dropped: 0 }],
+    ]);
+  });
+
+  it('marks the count as a lower bound when the agent counted dropped spans', async () => {
+    const exporter = link();
+    const collector = createCollector({ windowMs: 1000, capacity: 10 });
+    collector.subscribe(exporter.listener);
+    await collector.consume(Readable.from(run(COMMIT_A, 64, 136)));
+    await exporter.flush();
+
+    const [body] = bodies();
+    expect(schemaErrors(body)).toEqual([]);
+    expect(body?.traffic).toEqual([
+      { commit: COMMIT_A, requests: 64, dropped: 136, lowerBound: true },
+    ]);
+  });
+
+  it('says "no request data" for a process with no spans: errors are sent without a traffic part', async () => {
+    const exporter = link();
+    const collector = createCollector({ windowMs: 1000, capacity: 10 });
+    collector.subscribe(exporter.listener);
+    await collector.consume(
+      Readable.from([{ type: 'header', pid: 7, commit: COMMIT_A }, sample(T0), errorLine()]),
+    );
+    await exporter.flush();
+
+    const [body] = bodies();
+    expect(schemaErrors(body)).toEqual([]);
+    expect(body?.groups).toHaveLength(1);
+    expect(body).not.toHaveProperty('traffic');
+  });
+
+  it('AC3: with the span buffer forced to overflow, the real agent’s count is marked as a lower bound', async () => {
+    const dir = tempDir('phargus-pharn-traffic-');
+    const app = join(dir, 'app.mjs');
+    // 100 requests at once against a span buffer of 4 per 200 ms interval, then a pause long
+    // enough for several samples to carry the agent's cumulative drop counter.
+    writeFileSync(
+      app,
+      [
+        "import { createServer, get } from 'node:http';",
+        "const server = createServer((_req, res) => res.end('ok'));",
+        "server.listen(0, '127.0.0.1', async () => {",
+        '  const { port } = server.address();',
+        '  const one = () => new Promise((resolve, reject) => {',
+        "    get({ host: '127.0.0.1', port, path: '/', agent: false }, (res) => {",
+        "      res.resume(); res.on('end', resolve);",
+        "    }).on('error', reject);",
+        '  });',
+        '  await Promise.all(Array.from({ length: 100 }, one));',
+        '  setTimeout(() => server.close(), 1500);',
+        '});',
+        '',
+      ].join('\n'),
+    );
+    const child = startNode(
+      ['--import', AGENT, app],
+      cliEnv({ PHARGUS_COMMIT: COMMIT_A, PHARGUS_SPAN_BUFFER: '4', PHARGUS_INTERVAL_MS: '200' }),
+      dir,
+    );
+    const exit = await waitForExit(child, RUN_TIMEOUT_MS);
+    expect(exit.code, diagnostics(child)).toBe(0);
+    const lines = child
+      .stdout()
+      .split('\n')
+      .filter((line) => line.length > 0)
+      .map((line) => JSON.parse(line) as unknown);
+
+    const exporter = link();
+    const collector = createCollector({ windowMs: 1000, capacity: 10 });
+    collector.subscribe(exporter.listener);
+    await collector.consume(Readable.from(lines));
+    await exporter.flush();
+
+    const [body] = bodies();
+    expect(schemaErrors(body)).toEqual([]);
+    expect(body?.groups).toEqual([]);
+    const [traffic] = body?.traffic ?? [];
+    expect(traffic?.commit).toBe(COMMIT_A);
+    expect(traffic?.lowerBound).toBe(true);
+    expect(traffic?.dropped).toBeGreaterThan(0);
+    // Every request is either counted or counted as dropped.
+    expect((traffic?.requests ?? 0) + (traffic?.dropped ?? 0)).toBe(100);
+  }, 60_000);
+});
