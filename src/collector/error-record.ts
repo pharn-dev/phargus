@@ -36,7 +36,11 @@ function cut(text: string): string {
   return Buffer.from(text.slice(0, MAX_ERROR_STRING_LENGTH), 'utf16le').toString('utf16le');
 }
 
-function parseFrame(value: unknown): ErrorFrame | undefined {
+/**
+ * A frame's agent fields as a fresh object (`file` and `function` cut to MAX_ERROR_STRING_LENGTH), or
+ * undefined without a string file and a positive integer line and column.
+ */
+export function parseFrame(value: unknown): ErrorFrame | undefined {
   if (!isPlainObject(value)) {
     return undefined;
   }

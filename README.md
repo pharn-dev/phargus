@@ -133,6 +133,7 @@ phargus serve [options] [file|-]
 | `--max-line-bytes <n>`  | `1048576`   | Longest accepted input line in bytes.                                                                                      |
 | `--no-passthrough`      |             | Do not copy the app's own lines to stdout.                                                                                 |
 | `--alert <rule>`        | none        | Raise an alert: `<metric><op><threshold>[:<windows>]`, for example `eventLoop.p99>50ms:3`. Repeatable.                     |
+| `--repo-root <dir>`     | none        | Map error frames through source maps and name them relative to `<dir>`. Or set `PHARGUS_REPO_ROOT`.                        |
 | `-h`, `--help`          |             | Print the usage text.                                                                                                      |
 | `-v`, `--version`       |             | Print the version.                                                                                                         |
 
@@ -142,8 +143,8 @@ phargus serve [options] [file|-]
 - **Token.** On loopback no token is needed. For any other `--host` set one with at least 16
   characters; generate a random token with `openssl rand -hex 16`. For example,
   `PHARGUS_TOKEN=$(openssl rand -hex 16) npx phargus serve --host 0.0.0.0`; without a token or
-  with a shorter one, the command exits with code 2 before binding. `PHARGUS_TOKEN` and
-  `PHARGUS_DEBUG` belong to `phargus serve`; the agent ignores both, so they can sit in an
+  with a shorter one, the command exits with code 2 before binding. `PHARGUS_TOKEN`,
+  `PHARGUS_REPO_ROOT` and `PHARGUS_DEBUG` belong to `phargus serve`; the agent ignores them, so they can sit in an
   environment shared with the app. See **Dashboard access**
   under [Using the library APIs](#using-the-library-apis) for how browsers and scripts present the
   token.
@@ -190,15 +191,35 @@ phargus serve [options] [file|-]
   An unknown metric, another operator, a bad number or unit, a unit that does not fit the metric,
   or the same rule twice is a usage error (exit `2`). Quote the value: `>` is a shell redirect.
 
+- **Error frames name the source file and line.** The agent writes each error frame's built
+  position (`dist/server.js:1:48211` for a bundled app). With `--repo-root <dir>` (or
+  `PHARGUS_REPO_ROOT`), `phargus serve` maps every frame through the source map next to the built
+  file, on a Worker Thread, and names it relative to `<dir>`, the checkout of the commit the app
+  runs:
+
+  ```bash
+  node --import @pharn-dev/phargus/agent dist/server.js | npx phargus serve --repo-root .
+  ```
+
+  A mapped frame carries the source `file`, `line` and `column`, `inApp` and a repository-relative
+  `path` (`src/server.ts`). A frame that cannot be mapped (no map, a malformed map, a map over
+  32 MiB, a map whose source lies outside `<dir>`) keeps its built position and is marked
+  `unmapped`. A dependency (`node_modules`), a file outside `<dir>` and Node's own frames are
+  `inApp: false` and carry no `path`. Reads stay inside `<dir>`. A `--repo-root` that is not a
+  directory exits with code 1 before reading input. The maps must be deployed next to the code and
+  the layout must match the commit; see [`docs/LIMITS.md`](./docs/LIMITS.md) section 3.
+
 - **Diagnostics go to stderr only.** The dashboard URL, a line when the input ends, and a
   `counts:` line when the input ends and again at exit: `decoder.invalid` (text lines),
   `decoder.oversized`, `decoder.foreign` (JSON objects that are not agent records, such as JSON
   log lines), `collector.ignored` (agent-shaped records it could not use),
   `dashboard.droppedEvents`, `passthrough.dropped` (lines not echoed because 1 MiB was already
   waiting), and `agent.droppedSamples` and `agent.droppedSpans` (the agent's own drop counters,
-  from the latest window). Errors print without a stack; set `PHARGUS_DEBUG=1` to get one.
+  from the latest window), and with `--repo-root`, `collector.symbolizeFailed` (errors kept with
+  the frames the agent wrote because symbolization failed). Errors print without a stack; set
+  `PHARGUS_DEBUG=1` to get one.
 - **Exit codes.** `0` for help, version and a graceful stop on `SIGINT` or `SIGTERM`; `1` for a
-  runtime error (unreadable file, port in use) or a shutdown that did not finish in 5 seconds;
+  runtime error (unreadable file, port in use, a `--repo-root` that is not a directory) or a shutdown that did not finish in 5 seconds;
   `2` for a usage error (unknown flag, bad value, non-loopback host without a token).
 
 #### Using the library APIs
@@ -308,8 +329,8 @@ The same keys (`output`, `outputMaxBytes`, `intervalMs`, `queueBound`, `spanBuff
 can go in `phargus.config.json` in the working directory. The file is JSON only and is parsed,
 never executed: a `phargus.config.js` is not read, and the agent prints one warning naming
 `phargus.config.json` when it finds one. An unknown `PHARGUS_*` variable prints one warning on
-stderr that lists the valid names, and is ignored; `PHARGUS_TOKEN` and `PHARGUS_DEBUG`, which
-belong to `phargus serve`, are ignored without a warning. When `PHARGUS_CONFIG` is set,
+stderr that lists the valid names, and is ignored; `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT` and
+`PHARGUS_DEBUG`, which belong to `phargus serve`, are ignored without a warning. When `PHARGUS_CONFIG` is set,
 `phargus.config.json` in the working directory is not read, and a problem with the pinned file
 (including an extension other than `.json`) disables the agent like any invalid value. An invalid value disables the agent with one
 `[phargus] agent disabled: ...` line on stderr; your app keeps running. `PHARGUS_ENABLED=false`

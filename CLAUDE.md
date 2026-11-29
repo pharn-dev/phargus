@@ -117,7 +117,8 @@ phargus/
   output. `src/plugin-runner` reads aggregated data only.
 - `src/analyzer` is pure CPU work in Worker Threads with no app coupling.
 - OTel export lives in an opt-in adapter outside the agent core.
-- `src/cli` imports Node core plus the collector and dashboard entrypoints only; nothing imports it.
+- `src/cli` imports Node core plus the collector, dashboard and analyzer entrypoints only (the
+  analyzer for error frame symbolization, which the collector takes as a function); nothing imports it.
 
 ---
 

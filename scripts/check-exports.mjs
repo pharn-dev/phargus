@@ -40,6 +40,7 @@ const EXPECTED_EXPORTS = {
     'validateAlertRules',
   ],
   './analyzer': [
+    'DEFAULT_MAX_ERROR_MAP_BYTES',
     'DEFAULT_MAX_SNAPSHOT_BYTES',
     'DEFAULT_MAX_SOURCE_FILE_BYTES',
     'DEFAULT_RESOURCE_LIMITS',
@@ -50,6 +51,7 @@ const EXPECTED_EXPORTS = {
     'WorkerQueueFullError',
     'WorkerTaskError',
     'WorkerTaskTimeoutError',
+    'createErrorFrameSymbolizer',
     'createHeapSnapshotPool',
     'createSymbolizationPool',
     'createWorkerPool',

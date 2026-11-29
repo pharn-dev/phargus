@@ -50,7 +50,8 @@ with an alert rule.
 │  └─ child process → isolated-vm (memory + time limit)              │
 │                                                                    │
 │ @pharn-dev/phargus/analyzer (independent): Worker Thread pool for heap-snapshot │
-│ summaries/diffs and stack-trace symbolization                      │
+│ summaries/diffs and stack-trace symbolization; error frames when   │
+│ the collector is given a symbolizer (phargus serve --repo-root)    │
 └───────────────────────────────┬────────────────────────────────────┘
                                 │ SSE
                                 ▼
@@ -101,7 +102,10 @@ with an alert rule.
    one more than 60 windows older (a clock stepped back) emits the open window and restarts
    aggregation at the sample's time, so window `start` values are then not monotonic. Then span
    records go to a ring buffer, samples become fixed time windows with integer math (an error
-   record is counted, and listed up to 10 per window, in the window open when it arrives), windows go to
+   record is counted, and listed up to 10 per window, in the window open when it arrives; with a
+   `symbolizeErrorFrames` function, an error is first taken off the stream, its frames mapped to
+   source positions on the analyzer's worker, and pushed back when they return, so it lands in the
+   window open then, and a pending one never holds back the records behind it), windows go to
    the alert evaluator and, when persistence is on, into a bounded queue (`persist.maxQueueSize`, default 1024) that is appended to a file one window at a time in
    emission order, and alerts go to the sinks. A slow disk drops the oldest queued windows, counted
    in `collector.persistence.dropped`, instead of slowing the pipeline; a persistence failure
@@ -123,7 +127,8 @@ with an alert rule.
 6. **Heavy analysis (analyzer).** Heap-snapshot summaries and diffs and stack-trace symbolization
    run in a Worker Thread pool with `resourceLimits`, a task timeout and input size caps, so the
    calling event loop is never blocked. The analyzer has no coupling to the other modules; you call
-   it on files you choose.
+   it on files you choose, or hand `createErrorFrameSymbolizer(...).symbolize` to a collector as
+   its `symbolizeErrorFrames`.
 
 ---
 
@@ -137,9 +142,12 @@ with an alert rule.
 - `src/plugin-runner` — isolated-vm sandbox; reads aggregated data only.
 - `src/otel` (`@pharn-dev/phargus/otel`) — opt-in OTLP/HTTP JSON metrics and trace export; Node core only,
   reads collector output. The agent never imports it.
-- `src/cli` — the `phargus` executable (`phargus serve`). Node core plus the collector and
-  dashboard entrypoints (`../collector/index.js`, `../dashboard/index.js`) only; an ESLint rule
-  enforces this. Nothing imports it, and the agent's ESLint rule rejects any import of it.
+- `src/cli` — the `phargus` executable (`phargus serve`). Node core plus the collector, dashboard
+  and analyzer entrypoints (`../collector/index.js`, `../dashboard/index.js`,
+  `../analyzer/index.js`) only; an ESLint rule enforces this. The analyzer is there for error frame
+  symbolization (`--repo-root`): the collector takes a symbolizer function and imports nothing from
+  the analyzer, so the CLI, or your own code for an in-process collector, wires the two together.
+  Nothing imports it, and the agent's ESLint rule rejects any import of it.
 
 `async_hooks` is imported in exactly one file: `src/agent/context.ts`.
 

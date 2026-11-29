@@ -1,5 +1,7 @@
+import { stat } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import type { Readable, Writable } from 'node:stream';
+import { createErrorFrameSymbolizer, type ErrorFrameSymbolizer } from '../analyzer/index.js';
 import { createCollector, createNdjsonDecoder } from '../collector/index.js';
 import { createDashboardServer, type DashboardServer } from '../dashboard/index.js';
 import type { ServeOptions } from './args.js';
@@ -39,6 +41,17 @@ export function defaultServeIo(): ServeIo {
   };
 }
 
+/** Why `path` cannot be the repository root, or undefined when it is a directory. */
+async function notADirectory(path: string): Promise<string | undefined> {
+  try {
+    return (await stat(path)).isDirectory() ? undefined : 'not a directory';
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'
+      ? 'no such directory'
+      : describeError(error, false);
+  }
+}
+
 const SIGNALS: readonly ('SIGINT' | 'SIGTERM')[] = ['SIGINT', 'SIGTERM'];
 
 /**
@@ -53,6 +66,14 @@ export async function runServe(
   const debug = isDebug(io.env);
   const { write } = io;
 
+  if (options.repoRoot !== undefined) {
+    const problem = await notADirectory(options.repoRoot);
+    if (problem !== undefined) {
+      write(`cannot use --repo-root ${options.repoRoot}: ${problem}`);
+      return 1;
+    }
+  }
+
   let input: OpenedInput;
   try {
     input = await openInput(options.input, io.stdin);
@@ -61,10 +82,16 @@ export async function runServe(
     return 1;
   }
 
+  // Error frames are mapped on a Worker Thread, off the collector's pipeline (CORE-523).
+  const symbolizer: ErrorFrameSymbolizer | undefined =
+    options.repoRoot === undefined
+      ? undefined
+      : createErrorFrameSymbolizer({ repoRoot: options.repoRoot });
   const collector = createCollector({
     windowMs: options.windowMs,
     capacity: RING_CAPACITY,
     alerts: options.alerts,
+    ...(symbolizer === undefined ? {} : { symbolizeErrorFrames: symbolizer.symbolize }),
   });
   collector.subscribe({ alert: (alert) => write(formatAlert(alert)) });
   const passthrough = createPassthrough(io.output, write);
@@ -90,7 +117,7 @@ export async function runServe(
     write(
       `cannot start the dashboard on ${options.host}:${String(options.port)}: ${describeError(error, debug)}`,
     );
-    await Promise.allSettled([input.close(), collector.close()]);
+    await Promise.allSettled([input.close(), collector.close(), symbolizer?.close()]);
     return 1;
   }
 
@@ -106,6 +133,9 @@ export async function runServe(
       passthroughDropped: passthrough.dropped,
       droppedSamples: agentDropped?.samples ?? 0,
       droppedSpans: agentDropped?.spans ?? 0,
+      ...(collector.symbolization === undefined
+        ? {}
+        : { symbolizeFailed: collector.symbolization.failed }),
     });
   };
 
@@ -138,6 +168,7 @@ export async function runServe(
       ['input', () => input.close()],
       ['dashboard', () => dashboard.close()],
       ['collector', () => collector.close()],
+      ['symbolizer', () => symbolizer?.close() ?? Promise.resolve()],
     ];
     for (const [name, close] of steps) {
       try {

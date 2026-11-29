@@ -42,23 +42,30 @@ Options:
                          Each rule prints a stderr line when it fires and when it resolves.
                          Examples: --alert 'eventLoop.p99>50ms:3'
                                    --alert 'memory.rssLast>=512MiB'
+  --repo-root <dir>      Map each error frame through the source maps next to the built
+                         code, and name its file relative to <dir> (the checkout of the
+                         commit the app runs). Reads stay inside <dir>; a frame that
+                         cannot be mapped keeps its built position and is marked unmapped.
   -h, --help             Print this help and exit
   -v, --version          Print the version and exit
 
 Environment:
   PHARGUS_TOKEN          Token, used when --token is not given.
+  PHARGUS_REPO_ROOT      Repository root, used when --repo-root is not given.
   PHARGUS_DEBUG          Any non-empty value prints stack traces with errors.
-                         The agent ignores both variables, so an environment shared with
+                         The agent ignores these variables, so an environment shared with
                          the monitored app is fine.
 
 Exit codes:
   0  help, version, or a graceful shutdown on SIGINT/SIGTERM
-  1  runtime error (unreadable input file, port in use, failed shutdown)
+  1  runtime error (unreadable input file, port in use, --repo-root not a directory,
+     failed shutdown)
   2  usage error (unknown flag, bad value or --alert rule, non-loopback host without a token)
 
 Diagnostics go to stderr. The counts: line names decoder.invalid (text lines),
 decoder.oversized, decoder.foreign (JSON objects that are not agent records),
 collector.ignored (agent-shaped records that could not be used), dashboard.droppedEvents
-and passthrough.dropped (lines not echoed because 1 MiB was already waiting).
+and passthrough.dropped (lines not echoed because 1 MiB was already waiting); with
+--repo-root, collector.symbolizeFailed (errors kept with the frames the agent wrote).
 Stdout carries --help, --version and the passed-through lines.
 `;

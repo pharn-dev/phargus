@@ -89,6 +89,10 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `Collector` — the collector
 - `CollectorListener` — a callback for collector events
 - `CollectorOptions` — options for `createCollector`
+- `ErrorFrame` — one frame of an error line, with the symbolization fields (`inApp`, `path`,
+  `unmapped`) a symbolizing collector sets
+- `SymbolizeErrorFrames` — the `symbolizeErrorFrames` function: frames in, as many frames out
+- `ErrorSymbolization` — the read-only `collector.symbolization` counters
 - `FileSinkOptions` — options for `createFileSink`
 - `IgnoredReason` — why the collector ignored a record
 - `IgnoredRecordHandler` — a callback for ignored records
@@ -121,6 +125,7 @@ import: then nothing is patched and no config file is read. A worker thread neve
   error becomes a process warning.
 - `persist` — opt-in disk persistence of windows.
 - `onIgnored` — called once for each record `consume()` skips.
+- `symbolizeErrorFrames` — maps each error's frames to source positions; see "Error frames" below.
 
 **Alert rules.** A rule is `{ id, metric, comparison, threshold, forWindows? }`:
 
@@ -182,6 +187,46 @@ When the next line would pass it, the file is rewritten with the newest windows 
 dropped and counted in `collector.persistence.dropped`. A disk failure never stops the collector:
 it is counted in `collector.persistence.failed` and reported as a process warning.
 
+**Error frames.** The agent writes each frame's built position (`file`, `line`, `column`,
+`function`). Give the collector `symbolizeErrorFrames` and it maps every error's frames before the
+error goes into a window. The usual function is `createErrorFrameSymbolizer` from
+`@pharn-dev/phargus/analyzer`, which reads source maps on a Worker Thread, so the collector imports
+nothing from the analyzer and your code chooses whether to load it:
+
+```js
+import { createErrorFrameSymbolizer } from '@pharn-dev/phargus/analyzer';
+import { createCollector } from '@pharn-dev/phargus/collector';
+
+const symbolizer = createErrorFrameSymbolizer({ repoRoot: '/srv/app' });
+const collector = createCollector({
+  windowMs: 1000,
+  capacity: 300,
+  symbolizeErrorFrames: symbolizer.symbolize,
+});
+// ... consume(), and at shutdown:
+await collector.close();
+await symbolizer.close();
+```
+
+Each frame then carries:
+
+- `inApp` — `true` when its file lies inside the repository root and under no `node_modules`
+  directory; `false` for a dependency, a file outside the root, or Node's own code.
+- `path` — the file relative to the root, `/`-separated, only on an in-app frame. A frame that is
+  not in-app never has one, so an exporter sends `path`, never `file`.
+- `unmapped: true` — no source map mapped the frame: `file`, `line` and `column` are the built
+  position, kept as the agent wrote it, and a receiver must not match the line against the source.
+  Otherwise `file`, `line` and `column` are the source position.
+
+A source map whose source resolves outside the root is refused (the frame is `unmapped`), and a
+malformed map costs only the frames of its own file. The work runs off the stream pipeline: a slow
+symbolizer never holds back samples or windows, and an error lands in the window open when its
+frames come back. An error the symbolizer fails on (it rejects, throws or returns frames of the
+wrong shape) is kept with the agent's frames, counted in `collector.symbolization.failed`, and the
+first failure of a run is a process warning; past 32 errors in flight in one `consume()`, an error
+passes on as written, counted in `skipped`. `collector.symbolization` is `undefined` without
+`symbolizeErrorFrames`. What a match needs is in [`LIMITS.md`](./LIMITS.md) section 3.
+
 Example, from `src/collector/collector-alert-sinks.ac3.integration.test.ts` (here `stream` is any
 `Writable` and `server.url` a local HTTP endpoint):
 
@@ -215,6 +260,8 @@ The threshold `100` there is 100 nanoseconds, a test value. To persist windows t
 
 **Runtime exports**
 
+- `DEFAULT_MAX_ERROR_MAP_BYTES` — default largest built file or source map the error frame
+  symbolizer reads (32 MiB)
 - `DEFAULT_MAX_SNAPSHOT_BYTES` — default largest heap snapshot the analyzer reads
 - `DEFAULT_MAX_SOURCE_FILE_BYTES` — default largest source or source map file the symbolizer reads
 - `DEFAULT_RESOURCE_LIMITS` — default memory limits for worker threads
@@ -225,6 +272,10 @@ The threshold `100` there is 100 nanoseconds, a test value. To persist windows t
 - `WorkerQueueFullError` — the pool queue is full
 - `WorkerTaskError` — a task threw inside the worker
 - `WorkerTaskTimeoutError` — a task ran longer than its timeout
+- `createErrorFrameSymbolizer({ repoRoot, pool?, maxFileBytes?, timeoutMs? })` — maps error frames
+  to source positions relative to `repoRoot`, on the symbolization worker with reads confined to
+  `repoRoot`; its `symbolize` is the collector's `symbolizeErrorFrames` (see the collector's "Error
+  frames"), and `close()` closes the pool it created
 - `createHeapSnapshotPool` — creates a worker pool for heap snapshot work
 - `createSymbolizationPool` — creates a worker pool for stack-trace symbolization
 - `createWorkerPool` — creates a general worker thread pool
@@ -236,6 +287,8 @@ The threshold `100` there is 100 nanoseconds, a test value. To persist windows t
 
 **Types**
 
+- `ErrorFrameSymbolizer` — what `createErrorFrameSymbolizer` returns: `symbolize` and `close`
+- `ErrorFrameSymbolizerOptions` — options for `createErrorFrameSymbolizer`
 - `HeapSnapshotDiff` — the difference between two heap snapshots
 - `HeapSnapshotDiffEntry` — one row of a snapshot diff
 - `HeapSnapshotSummary` — a snapshot summary

@@ -236,8 +236,8 @@ covers a planned feature that is not built yet. For the security design see [`TH
 
 - **Uncaught errors: what the line can and cannot say.** The `error` line records an exception
   or rejection nobody handled; a caught error is not recorded. Its frames are what the stack string
-  says, unsymbolized (compiled file, line and column), and frames without a source position
-  (`native`, `<anonymous>`, `index 0`) are left out; a message that contains frame-shaped lines is
+  says, unsymbolized (compiled file, line and column; a collector can map them, see below), and
+  frames without a source position (`native`, `<anonymous>`, `index 0`) are left out; a message that contains frame-shaped lines is
   read as frames. A throw at the top level of an ES module reaches the agent as `rejection`: Node
   evaluates the module as a promise. The line is written before the process exits except in three
   cases: before the config file is read, an error goes to the output the environment names or
@@ -250,6 +250,32 @@ covers a planned feature that is not built yet. For the security design see [`TH
   window of the last samples, not the window its timestamp falls in. The error line is written at once and the header line
   is queued, so an error that comes before the header reaches the output (one thrown before the
   agent has read its config, or a crash before the first queued line is written) carries no commit.
+- **A frame names its source file and line only when the maps and the layout match.** The agent
+  writes built positions; a collector given a repository root (`phargus serve --repo-root`, or
+  `symbolizeErrorFrames` with `createErrorFrameSymbolizer`) maps each frame on a Worker Thread. For
+  a frame to name the right repository path and source line, it needs:
+  - **source maps deployed next to the code**: the built file's last `//# sourceMappingURL=`
+    comment names an inline map or a `.map` file inside the root, as `tsc --sourceMap` and Next.js
+    server builds write them. A standalone or serverless bundle that leaves the maps out reports
+    unmapped frames (section 7);
+  - **the same repository layout as the commit**: the root is the checkout the app was built from,
+    with the built files at the paths the frames name (the collector reads them from its own disk,
+    so it runs on the same host or a copy of the same tree), and the map's `sources` resolve, as
+    relative paths or `file:` URLs, to files inside the root. A `webpack://` or other non-file
+    source is not mapped.
+
+  A frame that cannot be mapped keeps its built position and is marked `unmapped: true`: no map, a
+  malformed map (only that file's frames), a built file or map over the 32 MiB cap
+  (`DEFAULT_MAX_ERROR_MAP_BYTES`), a file or map outside the root, or a map whose source resolves
+  outside the root (refused). A plain JavaScript app with no build step has no maps, so its frames
+  are `unmapped` too although their lines are right. A frame outside the root, under
+  `node_modules`, or in Node itself (`node:internal/...`) is `inApp: false` and carries no `path`;
+  only an in-app frame carries a repository-relative `path`. When the worker fails (a crash, a
+  timeout) or more than 32 errors are waiting, the error is kept with the frames the agent wrote,
+  without `inApp`, and counted (`collector.symbolization.failed` or `.skipped`). Symbolization runs
+  off the stream, so an error lands in the window open when its frames come back, which can be a
+  later one than its arrival. Persisted windows keep the fields; nothing re-symbolizes a window
+  restored from disk.
 
 ## 4. Security limits
 

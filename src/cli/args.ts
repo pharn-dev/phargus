@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_MAX_LINE_BYTES, type AlertMetric, type AlertRule } from '../collector/index.js';
 import { isLoopbackHost } from '../dashboard/index.js';
@@ -27,6 +28,11 @@ export type ServeOptions = {
   passthrough: boolean;
   /** Collector alert rules from `--alert`, in flag order; empty without the flag. */
   alerts: readonly AlertRule[];
+  /**
+   * Absolute repository root from `--repo-root`, else a non-empty `PHARGUS_REPO_ROOT`: error frames
+   * are symbolized relative to it. Undefined (symbolization off) without either.
+   */
+  repoRoot: string | undefined;
 };
 
 export type ParsedArgs =
@@ -168,7 +174,8 @@ function parseAlertFlag(value: string): AlertRule {
 
 /**
  * Parses `argv` (without the node and script entries). `--help` and `--version` win over
- * everything else. The token comes from `--token`, else a non-empty `PHARGUS_TOKEN`; a host or an
+ * everything else. The token comes from `--token`, else a non-empty `PHARGUS_TOKEN`, and the
+ * repository root from `--repo-root`, else a non-empty `PHARGUS_REPO_ROOT`; a host or an
  * `--allowed-host` that is not loopback without a token is refused here, before anything binds.
  */
 export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv): ParsedArgs {
@@ -189,6 +196,7 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
         'max-line-bytes': { type: 'string' },
         'no-passthrough': { type: 'boolean' },
         alert: { type: 'string', multiple: true },
+        'repo-root': { type: 'string' },
       },
     });
   } catch (error) {
@@ -270,6 +278,14 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
     }
   }
 
+  const repoRootFlag = values['repo-root'];
+  if (repoRootFlag !== undefined && repoRootFlag.length === 0) {
+    throw new UsageError('--repo-root must not be empty');
+  }
+  const envRepoRoot = env['PHARGUS_REPO_ROOT'];
+  const repoRootValue =
+    repoRootFlag ?? (envRepoRoot === undefined || envRepoRoot === '' ? undefined : envRepoRoot);
+
   const alertValues = values.alert ?? [];
   const repeated = alertValues.find((value, index) => alertValues.indexOf(value) !== index);
   if (repeated !== undefined) {
@@ -293,6 +309,7 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
       input,
       passthrough: input.kind === 'stdin' && values['no-passthrough'] !== true,
       alerts,
+      repoRoot: repoRootValue === undefined ? undefined : resolve(repoRootValue),
     },
   };
 }

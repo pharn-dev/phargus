@@ -20,7 +20,7 @@ Status legend:
 - ✅ Zero external dependencies in the agent (Node core only; enforced by ESLint).
 - ✅ Dual package: ESM + CJS, six subpath exports.
 - ✅ Config via env vars (`PHARGUS_OUTPUT`, `PHARGUS_OUTPUT_MAX_BYTES`, `PHARGUS_INTERVAL_MS`,
-  `PHARGUS_QUEUE_BOUND`, `PHARGUS_SPAN_BUFFER`, `PHARGUS_ERROR_MESSAGES`, `PHARGUS_ENABLED`) + `phargus.config.json`, or one explicit `.json` file pinned with `PHARGUS_CONFIG`. A config file is parsed, never executed: a `phargus.config.js` is not read and gets one warning. Unknown `PHARGUS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARGUS_TOKEN` and `PHARGUS_DEBUG` are ignored silently).
+  `PHARGUS_QUEUE_BOUND`, `PHARGUS_SPAN_BUFFER`, `PHARGUS_ERROR_MESSAGES`, `PHARGUS_ENABLED`) + `phargus.config.json`, or one explicit `.json` file pinned with `PHARGUS_CONFIG`. A config file is parsed, never executed: a `phargus.config.js` is not read and gets one warning. Unknown `PHARGUS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT` and `PHARGUS_DEBUG` are ignored silently).
 - ✅ A file output has a size bound (`PHARGUS_OUTPUT_MAX_BYTES`, default 64 MiB, `0` = none): at
   the bound it is renamed to `<file>.1` and a new `0600` file is started, so at most twice the
   bound is on disk.
@@ -80,8 +80,13 @@ Status legend:
   progress, a timestamp), synchronously, before the process exits. The agent listens on
   `uncaughtExceptionMonitor` only, so whether the process dies, its exit code and its stderr are
   what they are without the agent. No message unless `PHARGUS_ERROR_MESSAGES=1`. Collector windows
-  count the error lines they receive and list the first 10; the dashboard lists them. Frames are not
-  symbolized and errors are not grouped by signature yet; handled errors are not recorded.
+  count the error lines they receive and list the first 10; the dashboard lists them. Errors are not
+  grouped by signature yet; handled errors are not recorded.
+- ✅ Error frames name the source file and line: a collector with a repository root
+  (`phargus serve --repo-root`, or `symbolizeErrorFrames` with the analyzer's
+  `createErrorFrameSymbolizer`) maps every frame through source maps on a Worker Thread, off its
+  stream pipeline, and marks it `inApp` with a repository-relative `path`, or `unmapped` at its
+  built position. Not done in the agent, so it stays cheap.
 
 ## 3. V8 / memory deep-dive
 
