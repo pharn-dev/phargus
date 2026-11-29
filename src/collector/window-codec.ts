@@ -1,6 +1,15 @@
 import type { AgentLossCounters, BackpressureHotspot } from '../agent/index.js';
 import { isCommit } from '../agent/commit.js';
-import { MAX_HOTSPOT_SITE_LENGTH, MAX_WINDOW_HOTSPOTS, type AggregatedWindow } from './window.js';
+import { parseErrorRecord } from './error-record.js';
+import {
+  MAX_HOTSPOT_SITE_LENGTH,
+  MAX_WINDOW_ERRORS,
+  MAX_WINDOW_HOTSPOTS,
+  windowErrorOf,
+  type AggregatedWindow,
+  type WindowError,
+  type WindowErrors,
+} from './window.js';
 
 /** One window as one NDJSON line, newline included. */
 export function serializeWindow(window: AggregatedWindow): string {
@@ -70,9 +79,42 @@ function droppedOf(value: unknown): AgentLossCounters | undefined {
 }
 
 /**
+ * A persisted window's errors: 'absent' when the field is absent (a window without errors, or a line
+ * written before windows kept them), undefined when it is present but not a count and a list of at
+ * most MAX_WINDOW_ERRORS errors that `parseErrorRecord` accepts (each with an optional `commit` of 7
+ * to 40 hexadecimal characters), no longer than the count.
+ */
+function errorsOf(value: unknown): WindowErrors | 'absent' | undefined {
+  if (value === undefined) {
+    return 'absent';
+  }
+  if (!isRecord(value) || !Array.isArray(value.items) || value.items.length > MAX_WINDOW_ERRORS) {
+    return undefined;
+  }
+  const count = int(value.count);
+  if (count === undefined || count < value.items.length) {
+    return undefined;
+  }
+  const items: WindowError[] = [];
+  for (const entry of value.items as unknown[]) {
+    const record = isRecord(entry)
+      ? parseErrorRecord({ ...entry, type: 'error', pid: 0 }, Number.MAX_SAFE_INTEGER)
+      : undefined;
+    const commit = isRecord(entry) ? entry.commit : undefined;
+    if (record === undefined || (commit !== undefined && !isCommit(commit))) {
+      return undefined;
+    }
+    items.push(
+      windowErrorOf(commit === undefined ? record : { ...record, commit: commit.toLowerCase() }),
+    );
+  }
+  return { count, items };
+}
+
+/**
  * Parse one line back into a window. Returns undefined for anything that is not valid JSON, that
- * lacks a safe integer in any field, or whose optional `commit` is not 7 to 40 hexadecimal
- * characters; the result holds exactly the known fields.
+ * lacks a safe integer in any field, whose optional `commit` is not 7 to 40 hexadecimal characters,
+ * or whose optional `errors` is malformed; the result holds exactly the known fields.
  */
 export function parseWindowLine(line: string): AggregatedWindow | undefined {
   let raw: unknown;
@@ -108,6 +150,7 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
   const bpHotspots = hotspotsOf(backpressure.hotspots);
   const dropped = droppedOf(raw.dropped);
   const { commit } = raw;
+  const errors = errorsOf(raw.errors);
   if (
     (commit !== undefined && !isCommit(commit)) ||
     start === undefined ||
@@ -128,7 +171,8 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
     bpTotal === undefined ||
     bpMax === undefined ||
     bpHotspots === undefined ||
-    dropped === undefined
+    dropped === undefined ||
+    errors === undefined
   ) {
     return undefined;
   }
@@ -148,5 +192,6 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
     },
     dropped,
     ...(commit === undefined ? {} : { commit: commit.toLowerCase() }),
+    ...(errors === 'absent' ? {} : { errors }),
   };
 }

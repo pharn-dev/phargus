@@ -20,7 +20,7 @@ Status legend:
 - ✅ Zero external dependencies in the agent (Node core only; enforced by ESLint).
 - ✅ Dual package: ESM + CJS, six subpath exports.
 - ✅ Config via env vars (`PHARGUS_OUTPUT`, `PHARGUS_OUTPUT_MAX_BYTES`, `PHARGUS_INTERVAL_MS`,
-  `PHARGUS_QUEUE_BOUND`, `PHARGUS_SPAN_BUFFER`, `PHARGUS_ENABLED`) + `phargus.config.json`, or one explicit `.json` file pinned with `PHARGUS_CONFIG`. A config file is parsed, never executed: a `phargus.config.js` is not read and gets one warning. Unknown `PHARGUS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARGUS_TOKEN` and `PHARGUS_DEBUG` are ignored silently).
+  `PHARGUS_QUEUE_BOUND`, `PHARGUS_SPAN_BUFFER`, `PHARGUS_ERROR_MESSAGES`, `PHARGUS_ENABLED`) + `phargus.config.json`, or one explicit `.json` file pinned with `PHARGUS_CONFIG`. A config file is parsed, never executed: a `phargus.config.js` is not read and gets one warning. Unknown `PHARGUS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARGUS_TOKEN` and `PHARGUS_DEBUG` are ignored silently).
 - ✅ A file output has a size bound (`PHARGUS_OUTPUT_MAX_BYTES`, default 64 MiB, `0` = none): at
   the bound it is renamed to `<file>.1` and a new `0600` file is started, so at most twice the
   bound is on disk.
@@ -36,7 +36,7 @@ Status legend:
   characters; anything else is ignored, counted in the header line's `commitIgnored` and warned
   about once on stderr. The agent never runs `git` and never reads `.git`. The commit goes into one
   header line, the first line the process writes; with no variable set there is no header line.
-  The collector attaches the commit to every window and span of that process, the dashboard header
+  The collector attaches the commit to every window, span and error of that process, the dashboard header
   shows the short sha (or that the commit is unknown), and the OTLP resource carries it as
   `vcs.ref.head.revision`.
 - ✅ CLI: `phargus serve` reads the agent's NDJSON from stdin or a file and serves the dashboard,
@@ -74,6 +74,14 @@ Status legend:
   span marked `aborted: true`, shown as an error in the waterfall and in OTLP. Outgoing requests
   and other entry points get no span.
 - ✅ Loss accounting: bounded output lanes with `dropped: { samples, spans }` on every sample line.
+- ✅ Uncaught errors: an uncaught exception or unhandled rejection is written as one `error` line
+  (class, `code` when it is letters, digits and `_`, origin `uncaught` or `rejection`, up to 32
+  frames parsed from the stack with file, line, column and function, the trace id of the request in
+  progress, a timestamp), synchronously, before the process exits. The agent listens on
+  `uncaughtExceptionMonitor` only, so whether the process dies, its exit code and its stderr are
+  what they are without the agent. No message unless `PHARGUS_ERROR_MESSAGES=1`. Collector windows
+  count the error lines they receive and list the first 10; the dashboard lists them. Frames are not
+  symbolized and errors are not grouped by signature yet; handled errors are not recorded.
 
 ## 3. V8 / memory deep-dive
 
@@ -113,7 +121,7 @@ Status legend:
 - ✅ Lightweight UI: vanilla JS, no framework, no bundler. Started from the command line with
   `phargus serve`, or from code with `createDashboardServer`.
 - ✅ Live updates over SSE (Server-Sent Events), bounded per client.
-- ✅ Views for event loop lag, memory, GC, backpressure, alerts and traces. The Backpressure view
+- ✅ Views for event loop lag, memory, GC, backpressure, uncaught errors, alerts and traces. The Backpressure view
   shows the latest window's stall count, total and maximum stall, and its top 5 call sites.
 - ✅ Recent trend per card: the page keeps the last 300 windows it received and draws a sparkline
   of event loop p99, heap used and RSS, GC total pause, and backpressure total stall, labelled with

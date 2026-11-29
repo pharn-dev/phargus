@@ -45,6 +45,10 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `DeoptLocation` — a source location in a deoptimization event
 - `DeoptParser` — the deopt output parser
 - `DeoptParserOptions` — options for `createDeoptParser`
+- `ErrorFrame` — one stack frame of an error line: `file`, `line`, `column` and, when named,
+  `function`
+- `ErrorOrigin` — how an error reached the agent: `uncaught` or `rejection`
+- `ErrorRecord` — an uncaught error as it appears in the NDJSON stream (`type: "error"`)
 - `EventLoopSample` — one event loop delay reading
 - `GcSample` — one garbage collection reading
 - `HeaderRecord` — the NDJSON header line (`type: "header"`): the commit the process runs, written
@@ -97,6 +101,8 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `SpanRecord` — a trace span record, re-exported from the agent
 - `StdoutSinkOptions` — options for `createStdoutSink`
 - `WebhookSinkOptions` — options for `createWebhookSink`
+- `WindowError` — an error a window lists: an `ErrorRecord` without `type` and `pid`
+- `WindowErrors` — a window's `errors` field: how many error lines it received and the first 10
 - `WindowPersistence` — the read-only `collector.persistence` view: file path, size and counters
 - `WindowStore` — the window store
 

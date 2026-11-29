@@ -99,6 +99,9 @@ const KEPT_AGENT_TYPES = [
   'BackpressureHotspot',
   'HeapSpaceSample',
   'HeapSpaceEntry',
+  'ErrorRecord',
+  'ErrorFrame',
+  'ErrorOrigin',
 ];
 
 const PROBE_TIMEOUT_MS = 60_000;

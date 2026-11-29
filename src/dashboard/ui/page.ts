@@ -44,6 +44,11 @@ export function renderPage(): string {
 <ol id="hotspots" aria-label="Backpressure call sites"></ol>
 </section>
 <section>
+<h2>Errors</h2>
+<ul id="errors" aria-label="Uncaught errors"></ul>
+<p id="errors-empty">No errors yet</p>
+</section>
+<section>
 <h2>Alerts</h2>
 <ul id="alerts"></ul>
 <p id="alerts-empty">No alerts yet</p>

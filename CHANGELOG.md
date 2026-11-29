@@ -17,6 +17,16 @@ All notable changes to Phargus are recorded here. The format follows
   stderr; the agent never runs `git` or reads `.git`, and with no variable set no header line is
   written. The collector attaches the commit to windows and spans (`commit`), the dashboard header
   shows the short sha or "commit unknown", and OTLP resources carry it as `vcs.ref.head.revision`.
+- The agent records uncaught exceptions and unhandled rejections. Each one becomes one NDJSON line
+  with `type: "error"`: `class`, `code` (only when it is letters, digits and `_`), `origin`
+  (`uncaught` or `rejection`), up to 32 `frames` (`file`, `line`, `column`, `function`) parsed from
+  the stack string, the `traceId` of the request in progress, `pid` and `timestamp`. It is written
+  synchronously, so it reaches the output before the process exits. The agent listens on
+  `uncaughtExceptionMonitor` only: whether the process dies, its exit code and its stderr do not
+  change. The message is left out unless `PHARGUS_ERROR_MESSAGES=1` (config key `errorMessages`).
+  Collector windows carry an `errors` field (`count` and the first 10 errors) when they received
+  any (each error with the run's `commit`), persisted windows keep it, and the dashboard lists them. New types: `ErrorRecord`,
+  `ErrorFrame`, `ErrorOrigin` (agent), `WindowError`, `WindowErrors` (collector).
 
 ## [0.3.0] - 2026-11-24
 

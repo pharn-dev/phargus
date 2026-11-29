@@ -21,6 +21,14 @@ covers a planned feature that is not built yet. For the security design see [`TH
   add a fixed cost per interval. The backpressure probe adds one comparison to a write that does not
   stall; a stalled write pays for three one-time listeners and two timer reads, plus a stack capture for the
   first 32 stalls of each sampling window (later ones are named by the stream's constructor).
+- **An uncaught error costs one synchronous write; a request costs nothing more.** The agent's
+  only error hook is an `uncaughtExceptionMonitor` listener: no request, write or sample pays for
+  it. Each uncaught exception or unhandled rejection builds one `error` line (at most 32 frames, the
+  stack searched only in its first 4 Mi characters, frame lines over 2048 characters skipped) and
+  writes it on the main thread before returning. There is no rate limit: an app whose own
+  `uncaughtException` handler keeps it running through a burst of errors pays one write per error.
+  On stdout a full pipe is retried for about 100 ms (100 times, 1 ms apart), then the line is
+  dropped, possibly part-written, with one `[phargus] error not recorded: ...` line on stderr.
 - **What a stalled response costs, measured.** On `large` (one 256 KiB `res.write()` per request,
   so nearly every response stalls), the nightly benchmark (`gh workflow run nightly.yml`, which
   runs `node bench/overhead.mjs` with its defaults: 3 rounds of 5 s) on a GitHub `ubuntu-latest`
@@ -226,6 +234,23 @@ covers a planned feature that is not built yet. For the security design see [`TH
   timeout, and a file that grows after the size check is not re-measured.
   Source files and maps over `maxFileBytes` (default 64 MiB) are not symbolized.
 
+- **Uncaught errors: what the line can and cannot say.** The `error` line records an exception
+  or rejection nobody handled; a caught error is not recorded. Its frames are what the stack string
+  says, unsymbolized (compiled file, line and column), and frames without a source position
+  (`native`, `<anonymous>`, `index 0`) are left out; a message that contains frame-shaped lines is
+  read as frames. A throw at the top level of an ES module reaches the agent as `rejection`: Node
+  evaluates the module as a promise. The line is written before the process exits except in three
+  cases: before the config file is read, an error goes to the output the environment names or
+  stdout, and is not recorded at all when a config file exists or `PHARGUS_CONFIG` is set (that
+  file may name another output); on stdout, when the agent's own writer still holds queued bytes
+  (a slow reader), the line is queued behind them so it cannot cut into a half-written line, and is
+  lost if the process exits first; and when the agent is disabled. A collector window counts every
+  error line it receives but lists only the first 10, with at most 10 frames each and strings cut to
+  512 characters. An error goes to the window that is open when it arrives, so a crash lands in the
+  window of the last samples, not the window its timestamp falls in. The error line is written at once and the header line
+  is queued, so an error that comes before the header reaches the output (one thrown before the
+  agent has read its config, or a crash before the first queued line is written) carries no commit.
+
 ## 4. Security limits
 
 - **No TLS.** The dashboard is plain HTTP. Remote access needs an authenticated tunnel or a
@@ -235,6 +260,11 @@ covers a planned feature that is not built yet. For the security design see [`TH
 - **There is no redaction step.** Phargus records method, the first 256 characters of the path
   as requested (no query string), status and timing, and nothing else from a request. A secret in a
   path segment is recorded as is.
+- **Error messages are off by default, frames are not.** An `error` line never carries the error's
+  message unless `PHARGUS_ERROR_MESSAGES=1`, since a message can hold user data; with it on, the
+  message (cut to 1024 characters) reaches the output, the collector's windows and the dashboard.
+  The class name, the `code` (only letters, digits and `_`) and the frames' file paths and function
+  names are always recorded, so a file path that holds a secret is recorded as is.
 - **Sandboxed rules are limited, not safe.** `isolated-vm` constrains memory, time, result size and
   reach, but it is a defense in depth, not a guarantee. Load only rules you would run anyway.
 - **Worker memory limits are best-effort for custom workers.** A worker file that makes one large
