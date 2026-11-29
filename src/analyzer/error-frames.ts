@@ -84,7 +84,11 @@ function appPathOf(relativePath: string | undefined): string | undefined {
  *   kept as written and `unmapped: true`, `inApp` and `path` from the built file.
  * `path` is set only on an in-app frame, so a full path is never in it.
  */
-function toSourceFrame(frame: ErrorFrame, result: SymbolizedFrame, root: string): ErrorFrame {
+export function toSourceFrame(
+  frame: ErrorFrame,
+  result: SymbolizedFrame,
+  root: string,
+): ErrorFrame {
   const fn = frame.function === undefined ? {} : { function: frame.function };
   const original = result.original;
   const sourcePath = original === undefined ? undefined : localPathOf(original.url);
@@ -120,7 +124,7 @@ function toSourceFrame(frame: ErrorFrame, result: SymbolizedFrame, root: string)
  * `root` with symlinks resolved, as the stack frames name files (Node reports a module's real path);
  * `root` itself when it cannot be resolved (it then confines every read to nothing).
  */
-function realRoot(root: string): string {
+export function realRoot(root: string): string {
   try {
     return realpathSync(root);
   } catch {

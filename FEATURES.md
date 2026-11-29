@@ -92,7 +92,10 @@ Status legend:
   (`phargus serve --repo-root`, or `symbolizeErrorFrames` with the analyzer's
   `createErrorFrameSymbolizer`) maps every frame through source maps on a Worker Thread, off its
   stream pipeline, and marks it `inApp` with a repository-relative `path`, or `unmapped` at its
-  built position. Not done in the agent, so it stays cheap.
+  built position. Not done in the agent, so it stays cheap. On a serverless function the analyzer's
+  `mapErrorFramesInProcess` maps them in the function's own process; for Next.js,
+  `addNextServerSourceMapsToTraces` in `next.config` ships the server chunk maps (without
+  `sourcesContent`) with the function, checked on a Vercel preview (`docs/LIMITS.md` section 8).
 - ✅ Handled errors: `captureError(error)`, exported from `@pharn-dev/phargus/agent`, writes the same
   `error` line with origin `handled` and the trace id of the request in progress. It accepts any
   value, never throws, is a no-op while the agent is not running, queues the line without waiting on

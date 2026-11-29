@@ -9,6 +9,15 @@ All notable changes to Phargus are recorded here. The format follows
 
 ### Added
 
+- A Next.js server error's frames can be mapped inside the function that threw (CORE-550). Next
+  writes a `.map` next to every server chunk, but `output: 'standalone'` and a Vercel function leave
+  them out; `addNextServerSourceMapsToTraces(distDir)`, run from `next.config`'s
+  `compiler.runAfterProductionCompile`, adds each traced chunk's map to Next's file traces and strips
+  its `sourcesContent`. `mapErrorFramesInProcess(frames)` then maps frames in the calling process
+  (no worker pool, no `phargus serve`) to the repository path and line, and leaves a frame it cannot
+  map at its built position with `unmapped: true`. Both are new exports of
+  `@pharn-dev/phargus/analyzer`, with `DEFAULT_MAX_IN_PROCESS_MAP_BYTES` (8 MiB). Checked on Next.js
+  16.4.6 under `output: 'standalone'` and on a Vercel preview deployment (`docs/LIMITS.md` section 8).
 - An optional link sends error groups to pharn.dev. It is off until a key is set: `phargus serve`
   reads `PHARGUS_PHARN_KEY` (and `PHARGUS_PHARN_URL` for a test intake) from the environment, and
   the agent ignores both. Every 10 seconds it sends one request with the errors seen since the last,

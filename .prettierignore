@@ -10,6 +10,8 @@ coverage/
 runs/
 package-lock.json
 *.tsbuildinfo
+# A Next.js server chunk and its map as Turbopack writes them (CORE-550).
+src/analyzer/fixtures/next-server/
 .tsbuildinfo
 # Files installed and rewritten by pharn (added by pharn)
 /LIMITS.md
