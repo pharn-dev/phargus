@@ -5,8 +5,10 @@ Linear: CORE-525 (LP2.7), epic CORE-488. Time-boxed spike: it produces this resu
 **Decision: supported for errors only.** The error path (Next.js `onRequestError`, map the frames,
 send before the instance is frozen) can run on a serverless function, shown locally, on two
 conditions: the send is handed to the platform's `waitUntil` instead of being awaited, and frames are
-mapped where the build's source maps are, which a deployed function probably lacks (Q3). Neither is
-built yet (CORE-548, CORE-550).
+mapped where the build's source maps are, which a deployed function probably lacks (Q3). Both are
+now built: `reportNextError` sends inside `waitUntil` (CORE-548), and it maps the frames in-process
+through the chunk maps that a `next.config` build step ships with the function, confirmed on a
+Vercel preview (CORE-550, at the end of this document).
 The sampler and the request traces are **not supported** on a serverless function: nothing reads
 their output, and a frozen instance makes the sampler report a false stall. A Next.js app that runs
 as a long-lived server (`next start`, or `output: 'standalone'` on a host you run) is a normal Node
@@ -323,5 +325,24 @@ gave the same results: `lib/thrower.ts` line 10 with the step (38 maps in the st
 `.next/server`), the built position and `unmapped: true` without it (5 maps, none for a chunk).
 Mapping the first error took 12 to 22 ms locally and about 55 ms on a cold Vercel instance (the
 dynamic import of the probe included).
+
+**The reporter end to end (after CORE-548 merged).** `examples/nextjs-app/serverless` (its
+`lib/thrower.ts` throws on line 3, column 9), copied to the scratch directory with the package
+installed from this branch's tarball instead of linked, and one change to `instrumentation.ts` for
+the check: `reportNextError` got `previewKey` and an intake address on a made-up `.invalid` host,
+and a `fetch` stand-in logged the body sent there and answered 202, so the real reporter ran
+(payload, `waitUntil`, send) with no receiver reachable from Vercel. No commit is in the payloads:
+a CLI deployment without Git has no `VERCEL_GIT_COMMIT_SHA`.
+
+- With the step (`phargus: added 50 server source maps to 5 traces`):
+  `https://phargus-core-550-maps-8wbdckajr-pharn.vercel.app`
+  (`dpl_498YMbUuQxbmTkidm2dE62hYG6UR`). `/boom` sent
+  `{ inApp: true, path: 'lib/thrower.ts', line: 3, column: 9, function: 'b' }`, `/api/boom`
+  `{ inApp: true, path: 'lib/thrower.ts', line: 3, column: 9 }` then
+  `{ inApp: false, function: 'AsyncLocalStorage.run' }`.
+- The step skipped: `https://phargus-core-550-maps-mrjl2khv5-pharn.vercel.app`
+  (`dpl_GyUY7W4xqnWaz2bcJ4wvJHBkWwBe`). `/boom` sent
+  `{ inApp: true, path: '.next/server/chunks/ssr/[root-of-the-server]__1dkl0niqlnl-8._.js', line: 1, column: 1578, function: 'b', unmapped: true }`,
+  `/api/boom` the chunk `[root-of-the-server]__0uc8_0l0xgs3p._.js` line 1, column 245, `unmapped`.
 
 The decision, its conditions and its limits are in `docs/LIMITS.md` section 8.

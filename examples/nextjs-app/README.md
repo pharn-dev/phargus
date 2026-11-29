@@ -65,7 +65,23 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
 - Nothing here imports `@pharn-dev/phargus/agent`: no sampler, no request tracing, no cost until a
   request fails. Keep the `NEXT_RUNTIME` check: the reporter needs Node core and must not load in
   the Edge runtime.
-- Frames are sent at their position in the built chunk, flagged `unmapped`.
+- Frames are sent with their source path and line (`lib/thrower.ts:3`) when the server chunk maps
+  ship with the function. Next.js writes them but leaves them out of the function, so add this
+  build step to `next.config.ts` (as [`serverless/next.config.ts`](./serverless/next.config.ts)
+  does); it also strips the maps' `sourcesContent`. Without it, frames are sent at their position in
+  the built chunk, flagged `unmapped`.
+
+```ts
+import { addNextServerSourceMapsToTraces } from '@pharn-dev/phargus/analyzer';
+
+const nextConfig = {
+  compiler: {
+    runAfterProductionCompile: async ({ distDir }) => {
+      await addNextServerSourceMapsToTraces(distDir);
+    },
+  },
+};
+```
 
 Options and what is sent: `docs/API.md`, section `@pharn-dev/phargus/pharn`. Limits:
 `docs/LIMITS.md` section 7.
@@ -98,15 +114,26 @@ curl -s -o /dev/null -w '%{http_code} in %{time_total}s\n' http://127.0.0.1:3200
 
 Observed on Next.js 16.4.6, Node 24.13.1, macOS (2026-11-29): both answer 500 at once although the
 receiver holds each report for 2 s, and the receiver gets exactly one request per error, each with
-the commit:
+the commit and the frame mapped to the line that threw:
 
 ```
 500 in 0.075369s
 500 in 0.015500s
 receiver on http://127.0.0.1:3199/api/v1/errors
+request 1 auth=yes class=Error origin=handled commit=0123456789abcdef0123456789abcdef01234567 count=1 frame=lib/thrower.ts:3:9
+request 2 auth=yes class=Error origin=handled commit=0123456789abcdef0123456789abcdef01234567 count=1 frame=lib/thrower.ts:3:9
+```
+
+Built with `PHARGUS_NO_SOURCE_MAPS=1 npx next build` (the step skipped), the frames are sent at
+their built position instead:
+
+```
 request 1 auth=yes class=Error origin=handled commit=0123456789abcdef0123456789abcdef01234567 count=1 frame=.next/server/chunks/ssr/[root-of-the-server]__1xjunwln82_lg._.js:1:1578 unmapped
 request 2 auth=yes class=Error origin=handled commit=0123456789abcdef0123456789abcdef01234567 count=1 frame=.next/server/chunks/[root-of-the-server]__1-7dio1f3_-2l._.js:1:245 unmapped
 ```
+
+The same two results came from the app built with `output: 'standalone'` and run with
+`node .next/standalone/examples/nextjs-app/serverless/server.js`.
 
 With `VERCEL_ENV=preview` and no `PHARGUS_PHARN_PREVIEW_KEY`, the receiver gets nothing.
 

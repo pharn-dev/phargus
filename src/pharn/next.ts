@@ -2,7 +2,8 @@ import { isAbsolute, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readCommit } from '../agent/commit.js';
 import { buildErrorRecord, type ErrorFrame } from '../agent/error-record.js';
-import { buildPharnPayload } from './payload.js';
+import { mapErrorFramesInProcess } from '../analyzer/error-frames-in-process.js';
+import { buildPharnPayload, type PharnPayload } from './payload.js';
 import { createPharnSender } from './sender.js';
 
 // The in-process reporter of the pharn.dev link (CORE-548), for a Next.js app on a serverless
@@ -107,8 +108,8 @@ function appPathOf(file: string, root: string): string | undefined {
 }
 
 /**
- * A frame at its built position. Nothing is mapped in-process, so every frame is `unmapped`: the
- * receiver must not match its line against the source (no guessed line, ever).
+ * A frame at its built position, flagged `unmapped`: the receiver must not match its line against
+ * the source (no guessed line, ever). Used only when mapping the frames failed altogether.
  */
 function builtFrame(frame: ErrorFrame, root: string): ErrorFrame {
   const path = appPathOf(frame.file, root);
@@ -118,6 +119,25 @@ function builtFrame(frame: ErrorFrame, root: string): ErrorFrame {
     ...(path === undefined ? {} : { path }),
     unmapped: true,
   };
+}
+
+/**
+ * The frames mapped through the `.map` next to each built chunk (CORE-550; Next.js ships them with
+ * `addNextServerSourceMapsToTraces`): a mapped frame names its source path and line, any other keeps
+ * its built position flagged `unmapped`. If mapping fails altogether (a file system error), every
+ * frame is sent at its built position and the failure is reported.
+ */
+async function mappedFrames(
+  frames: readonly ErrorFrame[],
+  root: string,
+  onError: ((error: Error) => void) | undefined,
+): Promise<ErrorFrame[]> {
+  try {
+    return await mapErrorFramesInProcess(frames, { repoRoot: root });
+  } catch (failure) {
+    report(`mapping the frames failed, sent unmapped: ${String(failure)}`, onError);
+    return frames.map((frame) => builtFrame(frame, root));
+  }
 }
 
 /** Hands `promise` to the request's `waitUntil`, when the platform offers one. */
@@ -157,39 +177,42 @@ function start(error: unknown, options: NextErrorReporterOptions): void {
   });
   const root = options.root ?? process.cwd();
   const { commit } = readCommit(env);
-  const payload = buildPharnPayload([
-    {
-      error: {
-        class: record.class,
-        origin: record.origin,
-        frames: record.frames.map((frame) => builtFrame(frame, root)),
-        ...(record.code === undefined ? {} : { code: record.code }),
-        ...(commit === undefined ? {} : { commit }),
+  const payloadOf = (frames: ErrorFrame[]): PharnPayload | undefined =>
+    buildPharnPayload([
+      {
+        error: {
+          class: record.class,
+          origin: record.origin,
+          frames,
+          ...(record.code === undefined ? {} : { code: record.code }),
+          ...(commit === undefined ? {} : { commit }),
+        },
+        count: 1,
+        firstSeen: record.timestamp,
+        lastSeen: record.timestamp,
       },
-      count: 1,
-      firstSeen: record.timestamp,
-      lastSeen: record.timestamp,
-    },
-  ]);
-  if (payload === undefined) {
+    ]);
+  // Built here, in the hook, so an error the payload cannot carry is reported at once; also the
+  // payload sent if the mapped frames cannot be sent.
+  const unmapped = payloadOf(record.frames.map((frame) => builtFrame(frame, root)));
+  if (unmapped === undefined) {
     report(`an error of class ${JSON.stringify(record.class)} cannot be sent`, onError);
     return;
   }
   inFlight += 1;
-  // The request starts on the next turn of the event loop, so not even the first `fetch` call
-  // (which loads Node's HTTP client) runs inside the hook.
+  // The work starts on the next turn of the event loop, so neither mapping the frames nor the first
+  // `fetch` call (which loads Node's HTTP client) runs inside the hook.
   const sending = new Promise<void>((done) => setImmediate(done))
-    .then(() => sender.send(payload))
-    .then(
-      (result) => {
-        if (result.ok) failing = false;
-        else report(result.reason, onError);
-      },
-      (failure: unknown) => {
-        // `send` never rejects; kept so a broken platform `fetch` is still reported.
-        report(`sending to ${sender.origin} failed: ${String(failure)}`, onError);
-      },
-    )
+    .then(() => mappedFrames(record.frames, root, onError))
+    .then(async (frames) => {
+      const result = await sender.send(payloadOf(frames) ?? unmapped);
+      if (result.ok) failing = false;
+      else report(result.reason, onError);
+    })
+    .catch((failure: unknown) => {
+      // `send` never rejects; kept so a broken platform `fetch` is still reported.
+      report(`sending to ${sender.origin} failed: ${String(failure)}`, onError);
+    })
     .finally(() => {
       inFlight -= 1;
     });

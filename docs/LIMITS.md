@@ -455,10 +455,13 @@ Only the frame mapping in section 8 was checked on Vercel itself.
   (`@pharn-dev/phargus/pharn`, CORE-548) therefore never makes the hook wait: it hands its one
   request to the platform's `waitUntil` (`@vercel/request-context`). Where a platform offers no
   `waitUntil`, the request runs on its own for at most 5 s and an instance frozen first loses it.
-  It sends at most 10 requests at once per instance; an error past that is not sent. Its frames are
-  the built chunk positions, flagged `unmapped`: nothing is mapped in-process. From a Vercel
+  It sends at most 10 requests at once per instance; an error past that is not sent. It maps its
+  frames in-process through the `.map` next to each chunk, which the function has only when
+  `addNextServerSourceMapsToTraces` ran at build time; without it every chunk frame is sent at its
+  built position, flagged `unmapped` (section 8). From a Vercel
   deployment whose `VERCEL_ENV` is not `production` it sends nothing without a separate preview key.
-  Checked locally under `next start` (examples/nextjs-app), not on Vercel.
+  Checked locally under `next start` (examples/nextjs-app); the send and the mapping were also run
+  on a Vercel preview (section 8).
 - **Frames point into bundled chunks.** They map back to the source file and line only through the
   chunk's `.map` file. Next.js writes server maps by default, but the standalone output and a Vercel
   function leave the chunk maps out unless a build step adds them (section 8).
@@ -472,9 +475,10 @@ a Vercel preview deployment; the evidence is in
 - **The supported path: the maps ship with the function and the frames are mapped there.** Add
   `addNextServerSourceMapsToTraces` (from `@pharn-dev/phargus/analyzer`) to `next.config` as
   `compiler.runAfterProductionCompile` (the snippet is in [`API.md`](./API.md), "Error frames on a
-  serverless function"); map the frames where the error is reported with
+  serverless function"). `reportNextError` (section 7) then maps each error's frames with
   `mapErrorFramesInProcess`, which reads the `.map` next to each chunk in the function's own
-  process (no worker pool, no `phargus serve`) and returns the repository path and line. Sending
+  process (no worker pool, no `phargus serve`) and returns the repository path and line; it runs
+  after the hook has returned, inside the promise handed to `waitUntil`. Sending
   unmapped frames for a receiver to map from uploaded maps is not supported: it would need a
   receiver that holds every build's maps.
 - **Why a build step.** Next.js writes a `.map` next to every server chunk, but the file traces

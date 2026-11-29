@@ -792,9 +792,13 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
   succeeds; the message names the intake's origin, never the key. Default: a process warning.
 
 The commit is read as the agent reads it (`PHARGUS_COMMIT`, then `VERCEL_GIT_COMMIT_SHA` and the
-other platform variables). Nothing is mapped in-process: every frame is sent at its built position
-(a Next.js chunk such as `.next/server/chunks/ssr/[root-of-the-server]__….js`, line 1) with
-`unmapped: true`, never a guessed source line. At most 10 sends are in flight in one process; an
+other platform variables). The frames are mapped in-process with `mapErrorFramesInProcess`
+(relative to `root`) after the hook has returned: a frame whose chunk has its `.map` next to it is
+sent with its source path and line (`lib/thrower.ts`, line 3), which needs
+`addNextServerSourceMapsToTraces` in `next.config` (see "Error frames on a serverless function"
+under the collector); any other frame is sent at its built position (a Next.js chunk such as
+`.next/server/chunks/ssr/[root-of-the-server]__….js`, line 1) with `unmapped: true`, never a guessed
+source line. At most 10 sends are in flight in one process; an
 error past that is not sent, and reported through `onError`.
 
 **The schema.** [`schema/production-errors.v1.json`](./schema/production-errors.v1.json) is the

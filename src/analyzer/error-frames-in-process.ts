@@ -1,6 +1,5 @@
-import { resolve } from 'node:path';
 import type { ErrorFrame } from '../agent/error-record.js';
-import { realRoot, toSourceFrame } from './error-frames.js';
+import { realRoot, toSourceFrame } from './source-frame.js';
 import {
   builtFileOf,
   loadSourceMap,
@@ -56,7 +55,8 @@ export async function mapErrorFramesInProcess(
   if (!isPosition(maxFileBytes)) {
     throw new RangeError('maxFileBytes must be a positive safe integer');
   }
-  const root = realRoot(resolve(repoRoot ?? process.cwd()));
+  // No `path.resolve` (see source-frame.ts): realpath makes a relative root absolute itself.
+  const root = realRoot(repoRoot ?? process.cwd());
   const roots = await realRoots([root]);
   const maps = new Map<string, Promise<LoadedMap>>();
   const mapOf = (file: string): Promise<LoadedMap> => {
@@ -77,11 +77,7 @@ export async function mapErrorFramesInProcess(
         const loaded = await mapOf(built);
         if (loaded.kind === 'map') original = originalPositionFor(loaded, line, column);
       }
-      return toSourceFrame(
-        frame,
-        { url: file, line, column, ...(original === undefined ? {} : { original }) },
-        root,
-      );
+      return toSourceFrame(frame, { original }, root);
     }),
   );
 }

@@ -147,7 +147,9 @@ Status legend:
   exported for an in-process reporter, and `reportNextError` is that reporter for Next.js
   `onRequestError` on a serverless function: one request per error, handed to the platform's
   `waitUntil` (`@vercel/request-context`) and never awaited by the hook, the commit from
-  `VERCEL_GIT_COMMIT_SHA`, frames at their built position flagged `unmapped`, nothing sent from a
+  `VERCEL_GIT_COMMIT_SHA`, frames mapped in-process to their source path and line when the chunk
+  maps were shipped (`addNextServerSourceMapsToTraces`), else at their built position flagged
+  `unmapped`, nothing sent from a
   non-production `VERCEL_ENV` without its own preview key; it starts neither sampler nor tracing.
 
 ## 5. Dashboard
