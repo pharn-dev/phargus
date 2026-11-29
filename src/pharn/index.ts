@@ -14,3 +14,4 @@ export {
   type PharnPayloadFrame,
   type PharnPayloadGroup,
 } from './payload.js';
+export { reportNextError, type NextErrorReporterOptions } from './next.js';

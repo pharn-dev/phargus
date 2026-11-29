@@ -146,7 +146,8 @@ render error. In the CORE-525 spike (`docs/reviews/SPIKE-SERVERLESS-NEXTJS-2026-
 the original object, with a `digest` added, for both a Server Component and a route handler error.
 `captureError` never waits on I/O, so the hook does not slow the error response. On a serverless
 function the agent's output is not read by anything, so this recipe is for a Next.js app that runs
-as a long-lived server (`next start`, or `output: 'standalone'`).
+as a long-lived server (`next start`, or `output: 'standalone'`). On a serverless function, report
+errors with `reportNextError` from `@pharn-dev/phargus/pharn` instead (see that section).
 
 The examples run without Express, Fastify or Next installed: the repository adds no dependency for
 them. Each one is a `node:http` app whose hook has the framework's exact signature and is called the
@@ -586,12 +587,15 @@ reads the built agent files to prove it).
 - `buildPharnPayload` — builds the request body for error groups, from an allow-list of fields
 - `createPharnExporter` — creates the collector listener that sends each interval's error groups
 - `createPharnSender` — creates a sender that POSTs one body, for use inside the app's own process
+- `reportNextError` — reports one error from Next.js `onRequestError` in the app's own process (a
+  serverless function): builds its payload and starts one request, handed to `waitUntil`
 
 **Types**
 
 - `PharnError` — what a group sends from an error: `class`, `code`, `origin`, `frames`, `commit`
 - `PharnExporter` — the exporter: `listener`, `origin`, `sent`, `dropped`, `flush()`, `close()`
 - `PharnExporterOptions` — options for `createPharnExporter`
+- `NextErrorReporterOptions` — options for `reportNextError`
 - `PharnGroupInput` — one group for `buildPharnPayload`: `{ error, count, firstSeen, lastSeen }`
 - `PharnPayload` — the request body: `{ schemaVersion: 1, runtime, groups }`
 - `PharnPayloadFrame` — one frame as sent
@@ -690,7 +694,56 @@ one POST, no retry, no redirect followed, and a promise that never rejects and r
 `{ ok: true, status }` or `{ ok: false, status?, retry, unauthorized, reason }`. It is the piece an
 in-process reporter uses where there is no pipe into `phargus serve` (a serverless function): build
 the body with `buildPharnPayload`, call `send`, and hand the promise to the platform's `waitUntil`
-so the instance is not frozen mid-request.
+so the instance is not frozen mid-request. `reportNextError` does exactly that for Next.js.
+
+**`reportNextError(error, request?, context?, options?)`** reports one error from Next.js's
+`onRequestError` hook inside the app's own process, for a serverless function (Vercel and the
+like), where there is no pipe into `phargus serve` and no timer is guaranteed after the response.
+It builds the payload for that one error (origin `handled`, count 1, through the same allow-list
+as above) and starts one request. It returns `undefined` at once and never throws; the hook must
+not await anything for it, because Next.js awaits `onRequestError` before a route handler's 500.
+The request is handed to the platform's `waitUntil`, read the way `@vercel/functions` reads it
+(`globalThis[Symbol.for('@vercel/request-context')]?.get?.()?.waitUntil?.(promise)`, no dependency),
+so the function is not frozen mid-send; where there is none, it runs on its own, bounded by
+`timeoutMs`. It starts on the next turn of the event loop, so not even the first `fetch` call runs
+inside the hook. Importing `@pharn-dev/phargus/pharn` starts no sampler and no request tracing (only
+`@pharn-dev/phargus/agent` does), so on a function the reporter costs nothing until a request
+fails. `request` and `context` are accepted so the hook's arguments pass straight through; nothing
+of them is sent (no path, header or route). Covered by
+[`examples/nextjs-app`](../examples/nextjs-app/README.md#on-a-serverless-function):
+
+```ts
+// instrumentation.ts
+import type { Instrumentation } from 'next';
+
+export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    const { reportNextError } = await import('@pharn-dev/phargus/pharn');
+    reportNextError(error, request, context);
+  }
+};
+```
+
+- `key` — the key from pharn.dev (default `PHARGUS_PHARN_KEY`). Without a key nothing is sent and
+  `fetch` is never called.
+- `previewKey` — the key used where `VERCEL_ENV` is set and is not `production` (a preview or
+  development deployment; default `PHARGUS_PHARN_PREVIEW_KEY`). Without it nothing is sent from
+  there: a preview runs the pull request's head commit, which CI did not test, and no environment
+  name is sent, so its errors need a key of their own.
+- `url` — the intake (default `PHARGUS_PHARN_URL`, else `DEFAULT_PHARN_URL`), with the sender's
+  rules: `https:`, or `http:` to a loopback host.
+- `timeoutMs` — per-request timeout (default 5000).
+- `root` — the app's root (default `process.cwd()`): a frame whose file lies inside it and outside
+  `node_modules` is in-app, sent with its path relative to it.
+- `env` — where the keys, the URL, the commit and `VERCEL_ENV` are read (default `process.env`).
+- `onError(error)` — called with the first failure after a success, and not again until a send
+  succeeds; the message names the intake's origin, never the key. Default: a process warning.
+
+The commit is read as the agent reads it (`PHARGUS_COMMIT`, then `VERCEL_GIT_COMMIT_SHA` and the
+other platform variables). Nothing is mapped in-process: every frame is sent at its built position
+(a Next.js chunk such as `.next/server/chunks/ssr/[root-of-the-server]__….js`, line 1) with
+`unmapped: true`, never a guessed source line. At most 10 sends are in flight in one process; an
+error past that is not sent, and reported through `onError`.
 
 **The schema.** [`schema/production-errors.v1.json`](./schema/production-errors.v1.json) is the
 first copy of the schema pharn-app validates against (pharn-app CORE-501 copies it to

@@ -1,5 +1,8 @@
 # nextjs-app example
 
+Two recipes: `captureError` for a Next.js app run as a long-lived server (below), and
+`reportNextError` for one on a serverless function ([On a serverless function](#on-a-serverless-function)).
+
 The `captureError` recipe for Next.js 15 and later: [`instrumentation.js`](./instrumentation.js) is
 the file you put at the root of a Next.js app, or in `src/` for a `src/app` or `src/pages` layout
 (as `instrumentation.ts` or `.js`). `register()` starts
@@ -32,3 +35,80 @@ added.
 
 `src/agent/example-error-recipes.integration.test.ts` runs this example and checks that the error
 line and the request span share a trace id.
+
+## On a serverless function
+
+A serverless function (Vercel and the like) has no pipe into `phargus serve`, and no timer is
+guaranteed to run after the response, so the agent's output reaches nothing. Report errors from
+`onRequestError` instead, inside the function, with `reportNextError` from
+`@pharn-dev/phargus/pharn`. These are the lines of
+[`serverless/instrumentation.ts`](./serverless/instrumentation.ts):
+
+```ts
+import type { Instrumentation } from 'next';
+
+export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    const { reportNextError } = await import('@pharn-dev/phargus/pharn');
+    reportNextError(error, request, context);
+  }
+};
+```
+
+- Set `PHARGUS_PHARN_KEY` in the project's environment variables. Without it nothing is sent.
+- On Vercel, a deployment whose `VERCEL_ENV` is not `production` (a preview) sends nothing unless
+  `PHARGUS_PHARN_PREVIEW_KEY` is set, a separate key for the preview environment on pharn.dev.
+- The commit is `VERCEL_GIT_COMMIT_SHA` ("Automatically expose System Environment Variables" on).
+- `reportNextError` returns at once and is never awaited: its one request goes to the platform's
+  `waitUntil`, so a route handler's 500 is not held back by the send, and a Server Component
+  error's send is not frozen half-way after the response.
+- Nothing here imports `@pharn-dev/phargus/agent`: no sampler, no request tracing, no cost until a
+  request fails. Keep the `NEXT_RUNTIME` check: the reporter needs Node core and must not load in
+  the Edge runtime.
+- Frames are sent at their position in the built chunk, flagged `unmapped`.
+
+Options and what is sent: `docs/API.md`, section `@pharn-dev/phargus/pharn`. Limits:
+`docs/LIMITS.md` section 7.
+
+### Run the example app
+
+[`serverless/`](./serverless/) is a real Next.js 16 app: a Server Component (`app/boom/page.tsx`)
+and a route handler (`app/api/boom/route.ts`) that both throw from `lib/thrower.ts`, the
+instrumentation file above, and [`receiver.mjs`](./serverless/receiver.mjs), a local stand-in for
+pharn.dev's intake that prints one line per error it receives. It has its own `package.json`: it is
+not part of the repository's install, and CI does not run it. It links this package from the
+repository root (`file:../../..`), so build that first:
+
+```bash
+npm run build                                  # at the repository root
+cd examples/nextjs-app/serverless
+npm install
+npx next build
+RECEIVER_DELAY_MS=2000 node receiver.mjs &     # answers each report after 2 s
+PHARGUS_PHARN_KEY=test-key-local \
+PHARGUS_PHARN_URL=http://127.0.0.1:3199/api/v1/errors \
+VERCEL_ENV=production \
+VERCEL_GIT_COMMIT_SHA=0123456789abcdef0123456789abcdef01234567 \
+  npx next start -p 3200 &
+curl -s -o /dev/null -w '%{http_code} in %{time_total}s\n' http://127.0.0.1:3200/boom
+curl -s -o /dev/null -w '%{http_code} in %{time_total}s\n' http://127.0.0.1:3200/api/boom
+```
+
+Observed on Next.js 16.4.6, Node 24.13.1, macOS (2026-11-29): both answer 500 at once although the
+receiver holds each report for 2 s, and the receiver gets exactly one request per error, each with
+the commit:
+
+```
+500 in 0.075369s
+500 in 0.015500s
+receiver on http://127.0.0.1:3199/api/v1/errors
+request 1 auth=yes class=Error origin=handled commit=0123456789abcdef0123456789abcdef01234567 count=1 frame=.next/server/chunks/ssr/[root-of-the-server]__1xjunwln82_lg._.js:1:1578 unmapped
+request 2 auth=yes class=Error origin=handled commit=0123456789abcdef0123456789abcdef01234567 count=1 frame=.next/server/chunks/[root-of-the-server]__1-7dio1f3_-2l._.js:1:245 unmapped
+```
+
+With `VERCEL_ENV=preview` and no `PHARGUS_PHARN_PREVIEW_KEY`, the receiver gets nothing.
+
+`next start` has no `waitUntil`, so here each report runs on its own. The `waitUntil` hand-off, the
+2 s receiver against the route handler's 500, one request per error and the no-key case are also
+checked on every CI run by `src/pharn/next-reporter.integration.test.ts`, which calls
+`reportNextError` with the arguments Next passes.

@@ -141,8 +141,11 @@ Status legend:
   `docs/schema/production-errors.v1.json`. Never messages, stack text, request paths or absolute
   paths. HTTPS only, no redirects, a bounded queue with retries and backoff, a 5-minute pause after
   a 401, and `pharn.dropped` on the `counts:` line. The payload builder and a one-request sender are
-  exported for an in-process reporter; a Next.js serverless reporter (`waitUntil`) is not built
-  yet.
+  exported for an in-process reporter, and `reportNextError` is that reporter for Next.js
+  `onRequestError` on a serverless function: one request per error, handed to the platform's
+  `waitUntil` (`@vercel/request-context`) and never awaited by the hook, the commit from
+  `VERCEL_GIT_COMMIT_SHA`, frames at their built position flagged `unmapped`, nothing sent from a
+  non-production `VERCEL_ENV` without its own preview key; it starts neither sampler nor tracing.
 
 ## 5. Dashboard
 

@@ -133,7 +133,10 @@ with an alert rule.
    memory, and sends one allow-listed request per interval to pharn.dev, one at a time, through a
    bounded drop-oldest queue. It runs in the collector's process, never the app's. The same payload
    builder and one-request sender are exported for an in-process reporter where there is no pipe
-   (a serverless function). `@pharn-dev/phargus/plugin-runner` does not
+   (a serverless function), and `reportNextError` is that reporter for Next.js `onRequestError`:
+   in the app's process, one request per error, handed to the platform's `waitUntil` and never
+   awaited by the hook. It imports agent files (the error record and commit readers) but not the
+   agent entry, so it starts no sampler and no request tracing. `@pharn-dev/phargus/plugin-runner` does not
    subscribe: your code calls `runner.run(source, windows)` or `runRules(runner, rules, windows)`
    with windows it chose (for example `collector.windows.snapshot()`), the rules run in a sandboxed
    child process, and the results come back to that caller. Nothing schedules rules, and a finding

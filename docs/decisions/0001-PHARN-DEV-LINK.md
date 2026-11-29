@@ -22,7 +22,9 @@ sends **error locations only**.
    connection; a test on the built files proves that.
 5. **One payload, two places to send it from:** a collector listener for `phargus serve`, and inside
    the application's process for platforms with no pipe. Both use one payload builder and one
-   allow-list. Which one serverless needs is answered by spike CORE-525.
+   allow-list. Which one serverless needs is answered by spike CORE-525: the in-process one,
+   built as `reportNextError` (CORE-548) for Next.js `onRequestError`, which hands its request to
+   the platform's `waitUntil`.
 6. **The README's first screen does not change.** No account is needed, and none is used unless you
    add a key. The README says nothing about the link until it exists.
 
@@ -80,6 +82,7 @@ without changing the payload.
   every level; pharn-app (CORE-501) validates against a copy of it.
 - The guarantees above are enforced by tests:
   - no key, no connection: `src/pharn/pharn-exporter.integration.test.ts` ("without a key"),
+    `src/pharn/next-reporter.integration.test.ts` ("with no key configured"),
     `src/cli/serve-pharn.integration.test.ts` and `src/cli/serve-pharn-e2e.integration.test.ts`;
   - the agent entry holds no connection code: `src/release/agent-no-connection.integration.test.ts`;
   - the allow-list, and a message, request path and local variable never sent:

@@ -5,6 +5,8 @@ pharn/**
 pharn.config.json
 pharn.records.json
 node_modules/
+.next/
+next-env.d.ts
 dist/
 coverage/
 runs/
