@@ -98,7 +98,7 @@ describe('error monitor', () => {
     expect(failures).toHaveLength(1);
   });
 
-  it('on stdout, queues the line behind the writer when the writer still holds bytes', () => {
+  it('on stdout, queues the line behind a writer without writeNow (process.stdout) that still holds bytes', () => {
     const stdout = new PassThrough({ highWaterMark: 1 });
     stdout.write('pending\n');
     expect(stdout.writableLength).toBeGreaterThan(0);

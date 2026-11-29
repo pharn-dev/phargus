@@ -117,6 +117,13 @@ context)` from `@pharn-dev/phargus/pharn`, called in `onRequestError` in `instru
   read that ran before that timer had recorded the stall dropped it. Above a 20 ms interval a tick
   now reads its samplers only once the histogram's timer has recorded after it (or after a stall
   that made the read late), checking every 20 ms for at most 200 ms.
+- On Windows with stdout a pipe, an uncaught exception that came while the agent's own stdout
+  writer had a sample line in flight lost its `error` line: the line was queued behind the sample
+  and the process exited first. Since the sampler change above, samples are written at the moment
+  an app's timer is likely to throw, so this happened often. The error line is now written at once
+  and lands whole before or after the line in flight; it is still queued behind a line only
+  part-written. See `docs/LIMITS.md` §1 and §3 for what remains (`process.stdout` with bytes queued by a
+  slow reader, and a Windows pipe whose reader has stopped).
 
 ## [0.3.0] - 2026-11-24
 

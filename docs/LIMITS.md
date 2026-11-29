@@ -28,6 +28,10 @@ implemented. These are the design's inherent limits and the known gaps in what i
   `uncaughtException` handler keeps it running through a burst of errors pays one write per error.
   On stdout a full pipe is retried for about 100 ms (100 times, 1 ms apart), then the line is
   dropped, possibly part-written, with one `[phargus] error not recorded: ...` line on stderr.
+  That bound holds where stdout is non-blocking. A Windows stdout pipe is blocking: a write there
+  waits for the reader instead of failing, so if the reader has stopped reading when the app
+  crashes, the exit waits until it reads again or closes the pipe, as the app's own writes to
+  `process.stdout` do there.
 - **A handled error costs only when `captureError` is called, and at most 10 lines a second.**
   Nothing is patched for it. A call builds one `error` line (the same bounds as above) and queues it
   in the agent's sample lane, without waiting on the output. Past 10 calls in one second a call only
@@ -253,9 +257,18 @@ implemented. These are the design's inherent limits and the known gaps in what i
   evaluates the module as a promise. The line is written before the process exits except in three
   cases: before the config file is read, an error goes to the output the environment names or
   stdout, and is not recorded at all when a config file exists or `PHARGUS_CONFIG` is set (that
-  file may name another output); on stdout, when the agent's own writer still holds queued bytes
-  (a slow reader), the line is queued behind them so it cannot cut into a half-written line, and is
-  lost if the process exits first; and when the agent is disabled. A collector window counts every
+  file may name another output); on stdout through `process.stdout` (Linux, macOS, a Windows
+  console), when Node still holds queued bytes for it (a slow reader let the pipe fill), the line is
+  queued behind them and lost if the process exits first: those bytes, the app's own output among
+  them, may end in a line libuv has half written, and a direct write would cut into it; and when
+  the agent is disabled. On a Windows stdout pipe the agent's own writer does not hold the line back:
+  while a sample or span line is in flight there (a thread-pool `fs.write`, which CORE-549's sample
+  timing makes likely at the moment an app's timer throws), the error line is written at once and
+  lands whole before or after it, since Windows runs writes on that pipe one at a time; lines still
+  queued behind the one in flight follow if the process lives on and are lost if it exits. Only
+  after a short write left a line part-written, which a blocking Windows pipe does not do, is the
+  error line queued behind it. `error-monitor.queued.test.ts` checks both on every OS with a file
+  descriptor in place of the pipe. A collector window counts every
   error line it receives but lists only the first 10, with at most 10 frames each and strings cut to
   512 characters. An error goes to the window that is open when it arrives, so a crash lands in the
   window of the last samples, not the window its timestamp falls in. The error line is written at once and the header line

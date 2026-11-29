@@ -9,8 +9,8 @@ import { createHandledErrorRecorder, setCaptureErrorSink } from './capture-error
 import { readCommit, type CommitReading } from './commit.js';
 import { loadAgentConfig, readConfigEnv } from './config.js';
 import type { AgentConfig } from './config.js';
-import { createErrorMonitor } from './error-monitor.js';
-import type { ErrorMonitor, ErrorTarget } from './error-monitor.js';
+import { createErrorMonitor, writeFdSync } from './error-monitor.js';
+import type { ErrorMonitor, ErrorTarget, StdoutWriter } from './error-monitor.js';
 import {
   DEFAULT_SPAN_BUFFER_SIZE,
   enable as enableTracing,
@@ -140,10 +140,29 @@ class BoundedFileOutput extends Writable {
  */
 class FdOutput extends Writable {
   readonly #fd: number;
+  /** A short write left the chunk in flight part-written; the rest is in flight now. */
+  #partWritten = false;
 
   constructor(fd: number) {
     super();
     this.#fd = fd;
+  }
+
+  /**
+   * Write `data` to the descriptor before returning, for an uncaught error's line: the process may
+   * exit right after, and lines still queued here would then be lost with it. The chunk in flight
+   * is one `fs.write` on a pool thread, and a write on a Windows pipe, which is synchronous there,
+   * waits for the one already in progress: `data` lands whole before or after that chunk, never
+   * inside it. Chunks still in the stream's buffer follow later. Only when a short write has left
+   * the chunk in flight part-written would `data` cut into it: then nothing is written and false
+   * is returned. A full non-blocking descriptor is retried as `writeFdSync` does.
+   */
+  writeNow(data: Buffer): boolean {
+    if (this.#partWritten) {
+      return false;
+    }
+    writeFdSync(this.#fd, data);
+    return true;
   }
 
   override _write(
@@ -162,9 +181,11 @@ class FdOutput extends Writable {
       }
       const next = offset + bytesWritten;
       if (next < chunk.length && bytesWritten > 0) {
+        this.#partWritten = true;
         this.#writeFrom(chunk, next, callback);
         return;
       }
+      this.#partWritten = false;
       callback(
         next < chunk.length ? new Error(`write to fd ${String(this.#fd)} made no progress`) : null,
       );
@@ -172,8 +193,11 @@ class FdOutput extends Writable {
   }
 }
 
-/** A Writable over the open descriptor `fd` that writes with asynchronous `fs.write`. */
-export function createFdOutput(fd: number): Writable {
+/**
+ * A Writable over the open descriptor `fd` that writes with asynchronous `fs.write`, and whose
+ * `writeNow` writes an uncaught error's line synchronously between two of its lines.
+ */
+export function createFdOutput(fd: number): StdoutWriter {
   return new FdOutput(fd);
 }
 
@@ -214,7 +238,7 @@ function stdoutMode(): number {
  * `fs.write` grant, and with a bound also `fs.write` on `<file>.1` and `fs.read` on `<file>` (which
  * `rename` checks); a missing grant throws `PhargusPermissionError` before any file is opened.
  */
-export function openAgentOutput(output: string, maxBytes: number): Writable {
+export function openAgentOutput(output: string, maxBytes: number): StdoutWriter {
   if (output === 'stdout') {
     return writesStdoutItself(process.platform, isMainThread, stdoutMode)
       ? createFdOutput(1)
