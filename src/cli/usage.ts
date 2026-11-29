@@ -52,6 +52,11 @@ Options:
 Environment:
   PHARGUS_TOKEN          Token, used when --token is not given.
   PHARGUS_REPO_ROOT      Repository root, used when --repo-root is not given.
+  PHARGUS_PHARN_KEY      A key from pharn.dev: turns on the optional link that sends error
+                         groups (class, code, origin, frames, commit, counts; never messages)
+                         to your pharn.dev workspace. Off when unset.
+  PHARGUS_PHARN_URL      Intake address for the link (default https://pharn.dev/api/v1/errors);
+                         https:, or http: to a loopback host.
   PHARGUS_DEBUG          Any non-empty value prints stack traces with errors.
                          The agent ignores these variables, so an environment shared with
                          the monitored app is fine.
@@ -60,12 +65,14 @@ Exit codes:
   0  help, version, or a graceful shutdown on SIGINT/SIGTERM
   1  runtime error (unreadable input file, port in use, --repo-root not a directory,
      failed shutdown)
-  2  usage error (unknown flag, bad value or --alert rule, non-loopback host without a token)
+  2  usage error (unknown flag, bad value or --alert rule, non-loopback host without a token,
+     bad PHARGUS_PHARN_KEY or PHARGUS_PHARN_URL)
 
 Diagnostics go to stderr. The counts: line names decoder.invalid (text lines),
 decoder.oversized, decoder.foreign (JSON objects that are not agent records),
 collector.ignored (agent-shaped records that could not be used), dashboard.droppedEvents
 and passthrough.dropped (lines not echoed because 1 MiB was already waiting); with
---repo-root, collector.symbolizeFailed (errors kept with the frames the agent wrote).
+--repo-root, collector.symbolizeFailed (errors kept with the frames the agent wrote); with
+PHARGUS_PHARN_KEY, pharn.dropped (errors the pharn.dev link did not deliver).
 Stdout carries --help, --version and the passed-through lines.
 `;

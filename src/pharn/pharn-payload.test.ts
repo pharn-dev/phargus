@@ -1,0 +1,246 @@
+import { describe, expect, it } from 'vitest';
+import { buildErrorRecord, type ErrorFrame, type ErrorRecord } from '../agent/error-record.js';
+import { errorSignature } from '../collector/error-signature.js';
+import { readSchema, schemaErrors } from './fixtures/intake.js';
+import {
+  buildPharnPayload,
+  SCHEMA_PATTERNS,
+  SENT_ERROR_FIELDS,
+  SENT_FRAME_FIELDS,
+  toPayloadFrame,
+} from './payload.js';
+
+// CORE-524: the payload is built from an allow-list (decision 0001, point 3), and it is the schema
+// docs/schema/production-errors.v1.json, which pharn-app validates against (CORE-501).
+
+const COMMIT = '0123456789abcdef0123456789abcdef01234567';
+
+/** Error-record fields the decision lists as never sent. */
+const NEVER_SENT_ERROR_FIELDS = ['type', 'pid', 'timestamp', 'message', 'traceId'];
+/** Frame fields never sent: `file` is absolute. */
+const NEVER_SENT_FRAME_FIELDS = ['file'];
+/** The fields a group adds to the allow-listed error fields. */
+const GROUP_FIELDS = ['signature', 'count', 'firstSeen', 'lastSeen'];
+
+const IN_APP_FRAME = {
+  file: '/srv/app/src/routes/users.ts',
+  line: 12,
+  column: 7,
+  function: 'loadUser',
+  inApp: true,
+  path: 'src/routes/users.ts',
+  unmapped: true,
+} satisfies Required<ErrorFrame>;
+
+/** Every field of an error record, plus one the type does not have. */
+const EVERY_FIELD = {
+  type: 'error',
+  pid: 4242,
+  timestamp: 1_800_000_000_000,
+  origin: 'handled',
+  class: 'TypeError',
+  code: 'ERR_USER',
+  message: 'user alice@example.com not found',
+  traceId: '0123456789abcdef0123456789abcdef',
+  frames: [{ ...IN_APP_FRAME, extra: 'not on the type' } as ErrorFrame],
+  commit: COMMIT,
+  extra: 'not on the type',
+} satisfies Required<ErrorRecord> & { extra: string };
+
+function group(error: ErrorRecord, count = 1) {
+  return { error, count, firstSeen: error.timestamp, lastSeen: error.timestamp + count };
+}
+
+describe('the pharn.dev payload is built from an allow-list', () => {
+  it('classifies every field of the error record and its frames as sent or never sent', () => {
+    // A field added to ErrorRecord or ErrorFrame fails the `satisfies Required<…>` above until it
+    // is added to the fixture, and then fails here until it is classified.
+    const recordKeys = Object.keys(EVERY_FIELD).filter((key) => key !== 'extra');
+    expect([...recordKeys].sort()).toEqual(
+      [...SENT_ERROR_FIELDS, ...NEVER_SENT_ERROR_FIELDS].sort(),
+    );
+    expect(Object.keys(IN_APP_FRAME).sort()).toEqual(
+      [...SENT_FRAME_FIELDS, ...NEVER_SENT_FRAME_FIELDS].sort(),
+    );
+  });
+
+  it("a group's keys are exactly the allow-list, whatever else the record holds", () => {
+    const payload = buildPharnPayload([group(EVERY_FIELD as unknown as ErrorRecord, 3)], {
+      name: 'node',
+      version: '22.18.0',
+    });
+    expect(Object.keys(payload ?? {}).sort()).toEqual(['groups', 'runtime', 'schemaVersion']);
+    const sent = payload?.groups[0];
+    expect(Object.keys(sent ?? {}).sort()).toEqual([...SENT_ERROR_FIELDS, ...GROUP_FIELDS].sort());
+    expect(Object.keys(sent?.frames[0] ?? {}).sort()).toEqual([...SENT_FRAME_FIELDS].sort());
+    expect(sent).toEqual({
+      signature: errorSignature(EVERY_FIELD).signature,
+      class: 'TypeError',
+      code: 'ERR_USER',
+      origin: 'handled',
+      frames: [
+        {
+          inApp: true,
+          path: 'src/routes/users.ts',
+          line: 12,
+          column: 7,
+          function: 'loadUser',
+          unmapped: true,
+        },
+      ],
+      commit: COMMIT,
+      count: 3,
+      firstSeen: 1_800_000_000_000,
+      lastSeen: 1_800_000_000_003,
+    });
+    expect(schemaErrors(payload)).toEqual([]);
+  });
+
+  it('sends a frame that is not in-app with its function name only, never a file or path', () => {
+    expect(
+      toPayloadFrame({
+        file: '/srv/app/node_modules/pg/lib/client.js',
+        line: 1,
+        column: 2,
+        function: 'Client.query',
+        inApp: false,
+      }),
+    ).toEqual({ inApp: false, function: 'Client.query' });
+    // Not symbolized: no inApp at all.
+    expect(toPayloadFrame({ file: '/srv/app/dist/app.js', line: 3, column: 4 })).toEqual({
+      inApp: false,
+    });
+    expect(toPayloadFrame({ file: 'node:internal/timers', line: 3, column: 4 })).toEqual({
+      inApp: false,
+    });
+  });
+
+  it('a fixture error with a message, a request path and a local variable sends none of the three', () => {
+    function handleRequest(requestPath: string): Error {
+      const sessionSecret = 'hunter2-session-secret';
+      return new Error(`cannot load ${requestPath} with ${sessionSecret}`);
+    }
+    const thrown = handleRequest('/users/42?token=abc123');
+    const record = buildErrorRecord(thrown, {
+      origin: 'handled',
+      pid: 1,
+      timestamp: Date.now(),
+      traceId: '0123456789abcdef0123456789abcdef',
+      includeMessage: true,
+    });
+    // The record keeps the message locally (PHARGUS_ERROR_MESSAGES=1); the payload never does.
+    expect(record.message).toContain('/users/42');
+    const symbolized = {
+      ...record,
+      frames: record.frames.map((frame, index) =>
+        index === 0
+          ? { ...frame, inApp: true, path: 'src/pharn/pharn-payload.test.ts' }
+          : { ...frame, inApp: false },
+      ),
+    };
+    const payload = buildPharnPayload([group(symbolized)]);
+    const body = JSON.stringify(payload);
+    for (const secret of ['cannot load', '/users/42', 'token=abc123', 'hunter2-session-secret']) {
+      expect(body).not.toContain(secret);
+    }
+    expect(body).not.toContain(thrown.stack?.split('\n')[1]?.trim() ?? 'unreachable');
+    expect(body).not.toContain(process.cwd());
+    expect(payload?.groups[0]?.frames[0]).toMatchObject({
+      inApp: true,
+      path: 'src/pharn/pharn-payload.test.ts',
+      function: 'handleRequest',
+    });
+    expect(schemaErrors(payload)).toEqual([]);
+  });
+
+  it('leaves out what the schema would refuse instead of sending it', () => {
+    const payload = buildPharnPayload([
+      group({
+        ...(EVERY_FIELD as unknown as ErrorRecord),
+        code: 'has space',
+        commit: 'not-a-sha',
+        frames: [
+          { ...IN_APP_FRAME, path: '../outside.ts' },
+          { ...IN_APP_FRAME, path: '/abs/file.ts' },
+          { ...IN_APP_FRAME, path: 'C:\\app\\x.ts' },
+          { ...IN_APP_FRAME, path: 'a/./b.ts' },
+          { ...IN_APP_FRAME, path: 'mail/alice@example.com' },
+          { ...IN_APP_FRAME, function: 'see https://evil.example/x' },
+          { ...IN_APP_FRAME, path: 'app/(shop)/[id]/@modal/page.tsx' },
+        ],
+      }),
+      group({ ...(EVERY_FIELD as unknown as ErrorRecord), class: 'Ünicode' }),
+    ]);
+    const sent = payload?.groups ?? [];
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.code).toBeUndefined();
+    expect(sent[0]?.commit).toBeUndefined();
+    expect(sent[0]?.frames.slice(0, 5)).toEqual(
+      Array.from({ length: 5 }, () => ({ inApp: false, function: 'loadUser' })),
+    );
+    expect(sent[0]?.frames[5]).not.toHaveProperty('function');
+    expect(sent[0]?.frames[6]).toMatchObject({ path: 'app/(shop)/[id]/@modal/page.tsx' });
+    expect(schemaErrors(payload)).toEqual([]);
+    expect(
+      buildPharnPayload([group({ ...(EVERY_FIELD as unknown as ErrorRecord), class: '' })]),
+    ).toBe(undefined);
+  });
+});
+
+describe('docs/schema/production-errors.v1.json', () => {
+  type Node = Record<string, unknown>;
+  const schema = readSchema();
+  const defs = schema['$defs'] as Record<string, Node>;
+  const groupProps = defs['group']?.['properties'] as Record<string, Node>;
+  const [inAppFrame] = defs['frame']?.['oneOf'] as Node[];
+  const inAppProps = inAppFrame?.['properties'] as Record<string, Node>;
+  const runtime = (schema['properties'] as Record<string, Node>)['runtime'] as Node;
+
+  it("holds the builder's patterns, verbatim", () => {
+    expect({
+      runtimeVersion: (runtime['properties'] as Record<string, Node>)['version']?.['pattern'],
+      signature: groupProps['signature']?.['pattern'],
+      class: groupProps['class']?.['pattern'],
+      code: groupProps['code']?.['pattern'],
+      commit: groupProps['commit']?.['pattern'],
+      functionName: defs['functionName']?.['pattern'],
+      path: inAppProps['path']?.['pattern'],
+    }).toEqual(SCHEMA_PATTERNS);
+  });
+
+  it('is closed at every level and keeps the environment out of the body', () => {
+    const objects: Node[] = [];
+    const walk = (node: unknown): void => {
+      if (typeof node !== 'object' || node === null) return;
+      if ((node as Node)['type'] === 'object') objects.push(node as Node);
+      for (const value of Object.values(node)) walk(value);
+    };
+    walk(schema);
+    expect(objects.length).toBeGreaterThanOrEqual(4);
+    for (const node of objects) expect(node['additionalProperties']).toBe(false);
+    expect(JSON.stringify(schema)).not.toMatch(/"environment"/);
+  });
+
+  it('refuses a path with .., an absolute path, an unknown field, an e-mail address and a URL', () => {
+    const valid = buildPharnPayload([group(EVERY_FIELD as unknown as ErrorRecord)]);
+    const withFrame = (frame: unknown) => ({
+      ...valid,
+      groups: [{ ...valid?.groups[0], frames: [frame] }],
+    });
+    const frame = { inApp: true, path: 'src/a.ts', line: 1, column: 1 };
+    expect(schemaErrors(withFrame(frame))).toEqual([]);
+    for (const path of ['../a.ts', 'src/../a.ts', '/src/a.ts', 'a\\b.ts', 'x/alice@example.com']) {
+      expect(schemaErrors(withFrame({ ...frame, path })), path).not.toEqual([]);
+    }
+    expect(schemaErrors(withFrame({ ...frame, file: '/srv/a.ts' }))).not.toEqual([]);
+    expect(schemaErrors(withFrame({ inApp: false, path: 'src/a.ts' }))).not.toEqual([]);
+    expect(schemaErrors(withFrame({ ...frame, function: 'https://x.example' }))).not.toEqual([]);
+    expect(schemaErrors({ ...valid, environment: 'production' })).not.toEqual([]);
+    expect(
+      schemaErrors({ ...valid, groups: [{ ...valid?.groups[0], message: 'boom' }] }),
+    ).not.toEqual([]);
+    expect(
+      schemaErrors({ ...valid, groups: [{ ...valid?.groups[0], class: 'alice@example.com' }] }),
+    ).not.toEqual([]);
+  });
+});

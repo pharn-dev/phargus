@@ -1,7 +1,7 @@
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { SpanRecord } from '../agent/index.js';
-import { isErrorRecord } from '../agent/error-record.js';
+import { isErrorRecord, type ErrorRecord } from '../agent/error-record.js';
 import { createRecordGuard, type IgnoredRecordHandler } from './record-guard.js';
 import { createAlertEvaluatorState, evaluateAlerts, type Alert } from './alert-evaluator.js';
 import { validateAlertRules, type AlertRule } from './alert-rules.js';
@@ -76,11 +76,17 @@ export type Collector = {
   close(): Promise<void>;
 };
 
-/** A live observer of the collector's recorded windows, alerts and spans. */
+/** A live observer of the collector's recorded windows, alerts, spans and errors. */
 export type CollectorListener = {
   window?(window: AggregatedWindow): void;
   alert?(alert: Alert): void;
   span?(span: SpanRecord): void;
+  /**
+   * Every error line the collector keeps, one call each, before it goes into a window: with the
+   * run's commit and, with `symbolizeErrorFrames`, its symbolized frames. A window lists only its
+   * first 10 errors; this sees all of them.
+   */
+  error?(error: ErrorRecord): void;
 };
 
 /**
@@ -272,6 +278,14 @@ export function createCollector(options: CollectorOptions): Collector {
                 process.emitWarning(symbolizationWarning(error));
               }
             });
+      // Every error, after symbolization, to the listeners: an exporter counts all of them.
+      const emitErrors = new Transform({
+        objectMode: true,
+        transform(record: unknown, _encoding, callback): void {
+          if (isErrorRecord(record)) emit('error', record);
+          callback(null, record);
+        },
+      });
       const aggregator = createWindowAggregator({ windowMs });
       const recordWindows = new Transform({
         objectMode: true,
@@ -296,6 +310,7 @@ export function createCollector(options: CollectorOptions): Collector {
           guard,
           stampErrors,
           ...head,
+          emitErrors,
           aggregator,
           recordWindows,
           evaluateAlerts(rules, alertState),

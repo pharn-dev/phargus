@@ -181,7 +181,10 @@ way the framework calls it.
 - `AlertSink` — a destination for alerts
 - `AlertState` — whether an alert is firing or resolved
 - `Collector` — the collector
-- `CollectorListener` — a callback for collector events
+- `CollectorListener` — callbacks for collector events, given to `collector.subscribe()`:
+  `window`, `alert`, `span`, and `error`, called once for every error line the collector keeps (with
+  the run's commit and, with `symbolizeErrorFrames`, its symbolized frames), before it goes into a
+  window. A window lists only its first 10 errors; `error` sees all of them
 - `CollectorOptions` — options for `createCollector`
 - `ErrorFrame` — one frame of an error line, with the symbolization fields (`inApp`, `path`,
   `unmapped`) a symbolizing collector sets
@@ -359,7 +362,8 @@ groups never mix.
 records) and returns one `ErrorGroup` per signature, in the order each first appears:
 `{ signature, class, count, firstSeen, lastSeen, signatureFlags, unstable }`, with `firstSeen` and
 `lastSeen` the earliest and latest `timestamp`. A window lists only its first 10 errors, so grouping
-`window.errors.items` counts those 10, not `window.errors.count`.
+`window.errors.items` counts those 10, not `window.errors.count`; to count every error, subscribe a
+listener with an `error` callback, as the pharn.dev exporter does.
 
 Example, from `src/collector/collector-alert-sinks.ac3.integration.test.ts` (here `stream` is any
 `Writable` and `server.url` a local HTTP endpoint):
@@ -566,3 +570,132 @@ await runner.close();
 - `OtlpTraceExporter` — the trace exporter
 - `OtlpTraceExporterOptions` — options for `createOtlpTraceExporter`
 - `OtlpTracesRequest` — an OTLP traces request body
+
+## `@pharn-dev/phargus/pharn`
+
+The optional link to pharn.dev: it sends error groups to your pharn.dev workspace, and nothing is
+sent unless you create it with a key. The rules (off by default, what may and may not be sent) are
+[`decisions/0001-PHARN-DEV-LINK.md`](./decisions/0001-PHARN-DEV-LINK.md); the body is
+[`schema/production-errors.v1.json`](./schema/production-errors.v1.json). This entry point is
+separate from the agent's: `@pharn-dev/phargus/agent` holds no code that opens a connection (a test
+reads the built agent files to prove it).
+
+**Runtime exports**
+
+- `DEFAULT_PHARN_URL` — `https://pharn.dev/api/v1/errors`, the intake used when no `url` is given
+- `buildPharnPayload` — builds the request body for error groups, from an allow-list of fields
+- `createPharnExporter` — creates the collector listener that sends each interval's error groups
+- `createPharnSender` — creates a sender that POSTs one body, for use inside the app's own process
+
+**Types**
+
+- `PharnError` — what a group sends from an error: `class`, `code`, `origin`, `frames`, `commit`
+- `PharnExporter` — the exporter: `listener`, `origin`, `sent`, `dropped`, `flush()`, `close()`
+- `PharnExporterOptions` — options for `createPharnExporter`
+- `PharnGroupInput` — one group for `buildPharnPayload`: `{ error, count, firstSeen, lastSeen }`
+- `PharnPayload` — the request body: `{ schemaVersion: 1, runtime, groups }`
+- `PharnPayloadFrame` — one frame as sent
+- `PharnPayloadGroup` — one group as sent
+- `PharnSendResult` — how one request ended
+- `PharnSender` — the sender: `origin` and `send(payload, signal?)`
+- `PharnSenderOptions` — options for `createPharnSender`
+
+**With `phargus serve`.** Set `PHARGUS_PHARN_KEY` (a non-empty key turns the link on) and, for a
+test intake, `PHARGUS_PHARN_URL`. Both are read from the environment only, never a flag, so the key
+does not show in the process list; the agent ignores both, so an environment shared with the app is
+fine, though only `phargus serve` needs the key. With a key, `phargus serve` prints the intake's
+origin once, adds `pharn.dropped` to its `counts:` line, reports the first failure of a streak on
+stderr, and sends what is left when it shuts down. A bad key or address exits 2 before any input is
+read; the message names the variable, never its value.
+
+**`createPharnExporter(options)`** returns a `PharnExporter`; subscribe its `listener` to a
+collector (`collector.subscribe(exporter.listener)`) and `close()` it after the collector:
+
+- `key` (required) — the key from pharn.dev: 1 to 512 visible ASCII characters. Sent as
+  `Authorization: Bearer <key>`, never in the URL, a log line or an error message.
+- `url` — the intake (default `DEFAULT_PHARN_URL`): `https:`, or `http:` to `localhost`,
+  `127.0.0.1` or `[::1]` for tests. A URL with a username or password is refused.
+- `intervalMs` — how often the errors seen so far are sent, as one request (default 10000).
+- `maxQueue` — requests waiting to be sent (default 10); when full, the oldest is dropped.
+- `retries` — extra attempts after a network error, a timeout, a 5xx, a 408 or a 429 (default 3).
+- `backoffMs` — wait before the first retry, doubled for each later one (default 1000).
+- `unauthorizedBackoffMs` — after a 401 or 403, how long no request is sent (default 300000).
+- `timeoutMs` — per-request timeout (default 10000).
+- `closeTimeoutMs` — how long `close()` waits for the last requests before it aborts them
+  (default 2000).
+- `runtime` — the runtime sent (default this process's: `{ name: 'node', version }`).
+- `onError(error)` — called with the first failure after a success, and not again until a request
+  succeeds; the message names the intake's origin, never the key or the path. Default: a process
+  warning.
+
+Each interval's errors are grouped by signature (as `errorSignature` computes it), origin, code and
+commit, so every field a group sends is exact; the frames are those of the group's first error.
+`listener.error` is synchronous: it hashes the error into a group and returns, and never waits on
+the network. At most 100 groups are kept per interval; requests go out one at a time. `sent` counts
+the errors the intake accepted. `dropped` counts every error not delivered: a new group past 100
+in one interval, a group the payload cannot carry, a request dropped from a full queue, refused
+(a 4xx, a redirect, which is never followed) or still failing after its retries, and errors still
+waiting at `close()`. Memory is bounded by 100 groups plus `maxQueue` requests and the one in
+flight.
+
+**The payload.** `buildPharnPayload(groups, runtime?)` returns the body, or `undefined` when no
+group can be sent. Each field is copied by name; nothing is built by removing fields from a larger
+object:
+
+```json
+{
+  "schemaVersion": 1,
+  "runtime": { "name": "node", "version": "22.18.0" },
+  "groups": [
+    {
+      "signature": "v1:…64 hex digits…",
+      "class": "TypeError",
+      "code": "ERR_INVALID_ARG_TYPE",
+      "origin": "uncaught",
+      "frames": [
+        {
+          "inApp": true,
+          "path": "src/routes/users.ts",
+          "line": 12,
+          "column": 7,
+          "function": "loadUser"
+        },
+        { "inApp": false, "function": "Client.query" }
+      ],
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "count": 3,
+      "firstSeen": 1795000000000,
+      "lastSeen": 1795000004000
+    }
+  ]
+}
+```
+
+- An in-app frame (`inApp: true`, with a `path`) sends its repository-relative `path`, `line`,
+  `column`, `function` and `unmapped: true` when no source map mapped it (a receiver must not match
+  that line against the source). Every other frame (a dependency, Node's own code, a frame that was
+  not symbolized because `phargus serve` ran without `--repo-root`) sends `inApp: false` and its
+  function name only. `file`, which is absolute, is never sent.
+- Every string is checked against the schema's grammar first. A `code` or `commit` outside it is
+  left out, a function name outside it is left out of its frame, and an in-app frame whose path is
+  outside it (a `..` segment, a leading `/`, a `\`, a `:`) is sent as `inApp: false`. A group whose
+  class is outside the class grammar is not sent (and counted in `dropped`).
+- The message, the stack text, `traceId`, `pid`, request paths, variable values and an environment
+  name are never sent: they are not on the allow-list, whatever `PHARGUS_ERROR_MESSAGES` says.
+  The signature's `flags` are not sent either; a receiver can tell an `unmapped` frame from the
+  frame itself.
+
+**`createPharnSender({ key, url?, timeoutMs? })`** sends one body with `send(payload, signal?)`:
+one POST, no retry, no redirect followed, and a promise that never rejects and resolves with
+`{ ok: true, status }` or `{ ok: false, status?, retry, unauthorized, reason }`. It is the piece an
+in-process reporter uses where there is no pipe into `phargus serve` (a serverless function): build
+the body with `buildPharnPayload`, call `send`, and hand the promise to the platform's `waitUntil`
+so the instance is not frozen mid-request.
+
+**The schema.** [`schema/production-errors.v1.json`](./schema/production-errors.v1.json) is the
+first copy of the schema pharn-app validates against (pharn-app CORE-501 copies it to
+`docs/product/schema/production-errors.v1.json`). It is closed at every level, and every string is
+capped and pattern-checked. Phargus's tests validate payloads against it with ajv and check that its
+patterns equal the builder's (`src/pharn/pharn-payload.test.ts`). To change it, change this file
+and the builder together, then copy the file to pharn-app; a breaking change is a new file,
+`production-errors.v2.json`.

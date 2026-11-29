@@ -9,6 +9,21 @@ All notable changes to Phargus are recorded here. The format follows
 
 ### Added
 
+- An optional link sends error groups to pharn.dev. It is off until a key is set: `phargus serve`
+  reads `PHARGUS_PHARN_KEY` (and `PHARGUS_PHARN_URL` for a test intake) from the environment, and
+  the agent ignores both. Every 10 seconds it sends one request with the errors seen since the last,
+  grouped by signature: per group the class, code, origin, frames (repository-relative path, line,
+  column, function, and `unmapped`; a frame that is not in-app is sent with its function name
+  only), commit, count, first and last seen, and once the Node.js version. Never the message, stack
+  text, request paths or absolute paths: the payload is built from an allow-list and matches
+  `docs/schema/production-errors.v1.json`, the schema pharn.dev validates. HTTPS only (`http:` to
+  loopback for tests), no redirects, the key only in an `Authorization` header, a bounded queue with
+  retries and backoff, a 5-minute pause after a 401 or 403 (reported once), and `pharn.dropped` on
+  the `counts:` line. New entry point `@pharn-dev/phargus/pharn`: `createPharnExporter` (the
+  collector listener), `createPharnSender` and `buildPharnPayload` (for an in-process reporter),
+  `DEFAULT_PHARN_URL`. A collector listener can now take an `error` callback, called for every error
+  the collector keeps, not only the 10 a window lists. A test reads the built agent and fails if it
+  holds code that opens a connection.
 - An error has a signature that survives a deploy. Every error a collector window lists carries
   `signature`: `v1:` and the SHA-256 of its class and the repository path and function name of its
   3 innermost in-app frames, with no line, column, message or `code`, so an edit above a frame keeps

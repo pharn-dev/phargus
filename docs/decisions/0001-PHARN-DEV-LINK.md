@@ -1,9 +1,8 @@
 # 0001 — The link to pharn.dev
 
-> **Status: decided, not built.** Nothing in this package sends anything to pharn.dev today. This
-> record fixes what the link may and may not do before the exporter is written (CORE-524); the
-> exporter's tests hold it to this record. Epic CORE-488: Phargus reports a production error with
-> its frames and the commit.
+> **Status: built** (CORE-524). The link ships as `@pharn-dev/phargus/pharn` and `phargus serve`
+> turns it on when `PHARGUS_PHARN_KEY` is set; its tests hold it to this record (listed under
+> "Consequences"). Epic CORE-488: Phargus reports a production error with its frames and the commit.
 
 ## Decision
 
@@ -33,8 +32,13 @@ sends **error locations only**.
 - The error code, when the error has one (letters, digits and `_` only).
 - The origin: one of `uncaught`, `rejection`, `handled`.
 - The frames: repository-relative path, line, column, function name, and whether the frame is
-  application code.
+  application code. Clarified when built (CORE-524): a frame that is not application code is sent
+  with its function name only, no path, line or column; an application frame also says when no
+  source map mapped it (`unmapped`), so the receiver does not match a built line against the source.
+  The signature's own weakness flags are not sent.
 - The commit sha.
+- The signature the errors are grouped by (`docs/API.md`, "Error signature"), which is computed
+  from the class and frames above and carries nothing else.
 - A count, first seen, last seen.
 - The runtime's name and version.
 
@@ -60,14 +64,24 @@ the application itself places in an error's class name, code or a function name 
 ## Why one package, not two
 
 A second package would leave one maintainer with two packages whose versions must match, for a
-guarantee that a test on the built agent entry can give instead. That test does not exist yet: it
-comes with the exporter (CORE-524), and the link does not ship without it. The link can move to its
-own package later without changing the payload.
+guarantee that a test on the built agent entry can give instead:
+`src/release/agent-no-connection.integration.test.ts` reads every built agent file and fails on
+`fetch(`, `undici`, `WebSocket`, `node:net`, `node:tls`, `node:dgram` or `node:http2`. The agent does
+import `node:http` and `node:https`, for the `Server` class (request tracing wraps its `emit`) and
+`OutgoingMessage` (backpressure probes wrap its `write`); the test allows exactly those two names
+from them, so a `request`, `get` or `Agent` fails it. The link can move to its own package later
+without changing the payload.
 
 ## Consequences
 
 - [`THREAT-MODEL.md`](../THREAT-MODEL.md) row F3 covers the outbound path and its key.
 - [`LIMITS.md`](../LIMITS.md) section 6 says what the link cannot tell.
-- The exporter (CORE-524) ships with the no-key test, the allow-list test on the payload builder
-  and the built-files test on the agent entry; until then the guarantees above are design, not
-  enforced code.
+- The body is [`schema/production-errors.v1.json`](../schema/production-errors.v1.json), closed at
+  every level; pharn-app (CORE-501) validates against a copy of it.
+- The guarantees above are enforced by tests:
+  - no key, no connection: `src/pharn/pharn-exporter.integration.test.ts` ("without a key"),
+    `src/cli/serve-pharn.integration.test.ts` and `src/cli/serve-pharn-e2e.integration.test.ts`;
+  - the agent entry holds no connection code: `src/release/agent-no-connection.integration.test.ts`;
+  - the allow-list, and a message, request path and local variable never sent:
+    `src/pharn/pharn-payload.test.ts` and `src/cli/serve-pharn-e2e.integration.test.ts`;
+  - HTTPS only, no redirect, the key in a header only: `src/pharn/pharn-sender.test.ts`.

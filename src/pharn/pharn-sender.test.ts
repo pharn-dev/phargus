@@ -1,0 +1,109 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { startIntake, type Intake } from './fixtures/intake.js';
+import { buildPharnPayload, type PharnPayload } from './payload.js';
+import { createPharnSender, DEFAULT_PHARN_URL } from './sender.js';
+
+// CORE-524: HTTPS only, except loopback for tests; a redirect is not followed; the key goes in a
+// header and never in the URL, a log line or an error; a URL with userinfo is refused.
+
+const KEY = 'phk_test_0123456789abcdef';
+
+const PAYLOAD = buildPharnPayload([
+  {
+    error: { class: 'Error', origin: 'uncaught', frames: [] },
+    count: 1,
+    firstSeen: 1,
+    lastSeen: 1,
+  },
+]) as PharnPayload;
+
+let intake: Intake;
+beforeEach(async () => {
+  intake = await startIntake();
+});
+afterEach(async () => {
+  await intake.close();
+});
+
+describe('createPharnSender', () => {
+  it('defaults to the pharn.dev intake over https', () => {
+    expect(DEFAULT_PHARN_URL).toBe('https://pharn.dev/api/v1/errors');
+    expect(createPharnSender({ key: KEY }).origin).toBe('https://pharn.dev');
+  });
+
+  it('refuses http to a host that is not loopback, and accepts loopback', () => {
+    expect(() => createPharnSender({ key: KEY, url: 'http://pharn.dev/api/v1/errors' })).toThrow(
+      /https/,
+    );
+    expect(() => createPharnSender({ key: KEY, url: 'ftp://127.0.0.1/' })).toThrow(/https/);
+    for (const host of ['127.0.0.1', 'localhost', '[::1]']) {
+      expect(createPharnSender({ key: KEY, url: `http://${host}:9/x` }).origin).toContain(host);
+    }
+  });
+
+  it('refuses a URL with a username or password, without quoting it', () => {
+    let message = '';
+    try {
+      createPharnSender({ key: KEY, url: 'https://user:s3cret@pharn.dev/api/v1/errors' });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/credentials/);
+    expect(message).not.toContain('s3cret');
+  });
+
+  it('refuses an empty key or one that cannot be a header, without quoting it', () => {
+    expect(() => createPharnSender({ key: '' })).toThrow(/key/);
+    let message = '';
+    try {
+      createPharnSender({ key: 'bad key\nInjected: 1' });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/key/);
+    expect(message).not.toContain('Injected');
+  });
+
+  it('sends the key as a Bearer header, never in the URL, and the body as JSON', async () => {
+    const result = await createPharnSender({ key: KEY, url: intake.url }).send(PAYLOAD);
+    expect(result).toEqual({ ok: true, status: 202 });
+    const [request] = intake.requests;
+    expect(request?.method).toBe('POST');
+    expect(request?.url).toBe('/api/v1/errors');
+    expect(request?.url).not.toContain(KEY);
+    expect(request?.headers['authorization']).toBe(`Bearer ${KEY}`);
+    expect(request?.headers['content-type']).toBe('application/json');
+    expect(JSON.parse(request?.body ?? '')).toEqual(PAYLOAD);
+  });
+
+  it('does not follow a redirect and does not retry it', async () => {
+    intake.respond((res) => {
+      res.writeHead(307, { location: `${intake.url}/elsewhere` }).end();
+    });
+    const result = await createPharnSender({ key: KEY, url: intake.url }).send(PAYLOAD);
+    expect(result).toMatchObject({ ok: false, status: 307, retry: false, unauthorized: false });
+    expect(intake.requests).toHaveLength(1);
+  });
+
+  it('reports a 401 as unauthorized, a 5xx and a network failure as worth a retry, never quoting the key', async () => {
+    intake.respond((res) => res.writeHead(401).end());
+    const sender = createPharnSender({ key: KEY, url: intake.url });
+    const unauthorized = await sender.send(PAYLOAD);
+    expect(unauthorized).toMatchObject({
+      ok: false,
+      status: 401,
+      retry: false,
+      unauthorized: true,
+    });
+    intake.respond((res) => res.writeHead(503).end());
+    expect(await sender.send(PAYLOAD)).toMatchObject({ ok: false, status: 503, retry: true });
+    await intake.close();
+    const down = await sender.send(PAYLOAD);
+    expect(down).toMatchObject({ ok: false, retry: true, unauthorized: false });
+    for (const result of [unauthorized, down]) {
+      expect(JSON.stringify(result)).not.toContain(KEY);
+      expect(JSON.stringify(result)).not.toContain('/api/v1/errors');
+    }
+    intake = await startIntake();
+  });
+});

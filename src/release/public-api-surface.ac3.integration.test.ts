@@ -8,7 +8,15 @@ import { cliEnv, repoRoot } from '../../test/support.js';
 // AC-3: docs/API.md names every runtime export and declared type of each built subpath and says the
 // rest is internal; the README Documentation table links it; CHANGELOG [Unreleased] records the cut.
 
-const SUBPATHS = ['agent', 'collector', 'analyzer', 'dashboard', 'plugin-runner', 'otel'] as const;
+const SUBPATHS = [
+  'agent',
+  'collector',
+  'analyzer',
+  'dashboard',
+  'plugin-runner',
+  'otel',
+  'pharn',
+] as const;
 type Subpath = (typeof SUBPATHS)[number];
 const FORMATS = ['import', 'require'] as const;
 type Format = (typeof FORMATS)[number];

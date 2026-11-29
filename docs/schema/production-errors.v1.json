@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pharn.dev/schemas/errors/production-errors.v1.json",
+  "title": "Production error groups, version 1",
+  "description": "The body Phargus sends to POST /api/v1/errors on pharn.dev: the error groups of one interval, each with its signature, class, code, origin, frames, commit, count, first and last seen, and once per request the runtime name and version. Shared by phargus (the sender, docs/schema/production-errors.v1.json) and pharn-app (the receiver). Every object is closed and every string is capped and pattern-checked, so no field can carry a sentence, a URL or an e-mail address. The environment comes from the key, never from the body. Decided in phargus docs/decisions/0001-PHARN-DEV-LINK.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "runtime", "groups"],
+  "properties": {
+    "schemaVersion": {
+      "description": "The version of this document; the number 1.",
+      "type": "integer",
+      "const": 1
+    },
+    "runtime": {
+      "description": "The runtime that sent the request.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "const": "node" },
+        "version": {
+          "description": "major.minor.patch, without a leading v.",
+          "type": "string",
+          "maxLength": 14,
+          "pattern": "^[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}$"
+        }
+      }
+    },
+    "groups": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/group" }
+    }
+  },
+  "$defs": {
+    "group": {
+      "description": "The errors of one interval that share signature, origin, code and commit.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signature", "class", "origin", "frames", "count", "firstSeen", "lastSeen"],
+      "properties": {
+        "signature": {
+          "description": "The error signature (phargus docs/API.md, \"Error signature\"): v1, a colon and a SHA-256 in lowercase hex.",
+          "type": "string",
+          "maxLength": 67,
+          "pattern": "^v1:[0-9a-f]{64}$"
+        },
+        "class": {
+          "description": "The error's constructor name.",
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[A-Za-z_$][A-Za-z0-9_$]{0,127}$"
+        },
+        "code": {
+          "description": "The error's own code, when it has one.",
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_]{1,64}$"
+        },
+        "origin": { "enum": ["uncaught", "rejection", "handled"] },
+        "frames": {
+          "description": "Innermost first.",
+          "type": "array",
+          "maxItems": 10,
+          "items": { "$ref": "#/$defs/frame" }
+        },
+        "commit": {
+          "description": "The commit the process ran, lowercase hex.",
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[0-9a-f]{7,40}$"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "firstSeen": {
+          "description": "The earliest error of the group, epoch milliseconds.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "lastSeen": {
+          "description": "The latest error of the group, epoch milliseconds.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "functionName": {
+      "description": "A function name as V8 prints it in a stack frame.",
+      "type": "string",
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9_$.#<>\\[\\] ]{1,256}$"
+    },
+    "frame": {
+      "oneOf": [
+        {
+          "description": "Application code: its repository-relative source path and position.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["inApp", "path", "line", "column"],
+          "properties": {
+            "inApp": { "const": true },
+            "path": {
+              "description": "Relative to the repository root, /-separated: no leading /, no . or .. segment, no :, no \\.",
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^(?!.*(?:^|\\/)\\.{1,2}(?:\\/|$))(?:@?[A-Za-z0-9_.+()\\[\\]~-]+\\/)*@?[A-Za-z0-9_.+()\\[\\]~-]+$"
+            },
+            "line": { "type": "integer", "minimum": 1, "maximum": 999999999 },
+            "column": { "type": "integer", "minimum": 1, "maximum": 999999999 },
+            "function": { "$ref": "#/$defs/functionName" },
+            "unmapped": {
+              "description": "No source map mapped the frame: path, line and column are the built file's, so a receiver must not match them against the source.",
+              "const": true
+            }
+          }
+        },
+        {
+          "description": "Not application code (a dependency, Node's own code, or a frame that was not symbolized): no location, the function name only.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["inApp"],
+          "properties": {
+            "inApp": { "const": false },
+            "function": { "$ref": "#/$defs/functionName" }
+          }
+        }
+      ]
+    }
+  }
+}

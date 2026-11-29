@@ -1,0 +1,126 @@
+import { spawn } from 'node:child_process';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { pathToFileURL } from 'node:url';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import {
+  cleanup,
+  cliEnv,
+  diagnostics,
+  INPUT_ENDED_LINE,
+  repoRoot,
+  startCli,
+  stopCli,
+  tempDir,
+  track,
+  waitForExit,
+  waitForStderr,
+  RUN_TIMEOUT_MS,
+} from '../../test/support.js';
+import { schemaErrors, startIntake, type Intake } from '../pharn/fixtures/intake.js';
+import type { PharnPayload } from '../pharn/index.js';
+
+// CORE-524, epic CORE-488 "done when": an application with a seeded bug, run with the built agent
+// (PHARGUS_COMMIT set) and piped into the built `phargus serve --repo-root` with a key pointing at a
+// loopback intake, makes one error group appear there with its class, frames (source file and line)
+// and commit. With no key, the same run makes no request to the intake.
+
+const AGENT = pathToFileURL(join(repoRoot, 'dist', 'esm', 'agent', 'auto.js')).href;
+const COMMIT = 'C0FFEE0123456789ABCDEF0123456789ABCDEF01';
+const KEY = 'phk_test_e2e_0123456789';
+
+afterAll(cleanup, 60_000);
+const intakes: Intake[] = [];
+afterEach(async () => {
+  await Promise.all(intakes.splice(0).map((intake) => intake.close()));
+});
+
+/**
+ * A checkout whose dist/app.js throws from handleRequest on line 2, with a source map that maps
+ * that line to src/app.ts line 8. The error's message holds a request path and a local variable.
+ */
+function writeApp(): string {
+  const root = realpathSync(tempDir('phargus-pharn-e2e-'));
+  mkdirSync(join(root, 'dist'));
+  writeFileSync(
+    join(root, 'dist', 'app.js'),
+    [
+      "'use strict';",
+      "function handleRequest(requestPath) { const sessionSecret = 'hunter2-session-secret'; throw new Error('cannot load ' + requestPath + ' with ' + sessionSecret); }",
+      "setTimeout(() => handleRequest('/users/42?token=abc123'), 100);",
+      '//# sourceMappingURL=app.js.map',
+      '',
+    ].join('\n'),
+  );
+  writeFileSync(
+    join(root, 'dist', 'app.js.map'),
+    JSON.stringify({ version: 3, sources: ['../src/app.ts'], names: [], mappings: 'AAAA;AAOA' }),
+  );
+  return root;
+}
+
+/** Runs the app with the built agent, piped into the built CLI, and stops the CLI after the input ends. */
+async function runPiped(root: string, serveEnv: Record<string, string>): Promise<string> {
+  const app = track(
+    spawn(process.execPath, ['--import', AGENT, join(root, 'dist', 'app.js')], {
+      cwd: root,
+      env: cliEnv({ PHARGUS_COMMIT: COMMIT, PHARGUS_ERROR_MESSAGES: '1' }),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }),
+    'never-read',
+  );
+  const cli = startCli(
+    ['serve', '--port', '0', '--no-passthrough', '--repo-root', root],
+    cliEnv(serveEnv),
+  );
+  await pipeline(app.child.stdout, cli.child.stdin);
+  const exit = await waitForExit(app, RUN_TIMEOUT_MS);
+  expect(exit.code, diagnostics(app)).toBe(1);
+  await waitForStderr(cli, INPUT_ENDED_LINE, RUN_TIMEOUT_MS);
+  await stopCli(cli);
+  return cli.stderr();
+}
+
+describe('a seeded bug reaches the pharn.dev intake as one error group', () => {
+  it('with a key: one group with class, source frames and commit, and nothing private', async () => {
+    const intake = await startIntake();
+    intakes.push(intake);
+    const root = writeApp();
+    const stderr = await runPiped(root, {
+      PHARGUS_PHARN_KEY: KEY,
+      PHARGUS_PHARN_URL: intake.url,
+    });
+    expect(intake.requests, stderr).toHaveLength(1);
+    const raw = intake.requests[0]?.body ?? '';
+    const body = JSON.parse(raw) as PharnPayload;
+    expect(schemaErrors(body)).toEqual([]);
+    expect(body.groups).toHaveLength(1);
+    const [group] = body.groups;
+    expect(group).toMatchObject({
+      class: 'Error',
+      origin: 'uncaught',
+      commit: COMMIT.toLowerCase(),
+      count: 1,
+    });
+    expect(group?.frames[0]).toMatchObject({
+      inApp: true,
+      path: 'src/app.ts',
+      line: 8,
+      function: 'handleRequest',
+    });
+    for (const secret of ['cannot load', '/users/42', 'token=abc123', 'hunter2', root]) {
+      expect(raw).not.toContain(secret);
+    }
+    expect(stderr).toMatch(/ pharn\.dropped=0\n/);
+    expect(stderr).not.toContain(KEY);
+  }, 90_000);
+
+  it('with no key: the same run makes no request to the intake', async () => {
+    const intake = await startIntake();
+    intakes.push(intake);
+    const stderr = await runPiped(writeApp(), { PHARGUS_PHARN_URL: intake.url });
+    expect(intake.requests).toHaveLength(0);
+    expect(stderr).not.toMatch(/pharn/);
+  }, 90_000);
+});

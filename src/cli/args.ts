@@ -33,6 +33,13 @@ export type ServeOptions = {
    * are symbolized relative to it. Undefined (symbolization off) without either.
    */
   repoRoot: string | undefined;
+  /**
+   * The pharn.dev link (opt-in): a non-empty `PHARGUS_PHARN_KEY` turns it on, and a non-empty
+   * `PHARGUS_PHARN_URL` overrides the intake address. Environment only: a key on the command line
+   * would show in the process list.
+   */
+  pharnKey: string | undefined;
+  pharnUrl: string | undefined;
 };
 
 export type ParsedArgs =
@@ -175,7 +182,8 @@ function parseAlertFlag(value: string): AlertRule {
 /**
  * Parses `argv` (without the node and script entries). `--help` and `--version` win over
  * everything else. The token comes from `--token`, else a non-empty `PHARGUS_TOKEN`, and the
- * repository root from `--repo-root`, else a non-empty `PHARGUS_REPO_ROOT`; a host or an
+ * repository root from `--repo-root`, else a non-empty `PHARGUS_REPO_ROOT`; the pharn.dev key and
+ * address from a non-empty `PHARGUS_PHARN_KEY` and `PHARGUS_PHARN_URL`; a host or an
  * `--allowed-host` that is not loopback without a token is refused here, before anything binds.
  */
 export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv): ParsedArgs {
@@ -286,6 +294,11 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
   const repoRootValue =
     repoRootFlag ?? (envRepoRoot === undefined || envRepoRoot === '' ? undefined : envRepoRoot);
 
+  const nonEmpty = (name: string): string | undefined => {
+    const value = env[name];
+    return value === undefined || value === '' ? undefined : value;
+  };
+
   const alertValues = values.alert ?? [];
   const repeated = alertValues.find((value, index) => alertValues.indexOf(value) !== index);
   if (repeated !== undefined) {
@@ -310,6 +323,8 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
       passthrough: input.kind === 'stdin' && values['no-passthrough'] !== true,
       alerts,
       repoRoot: repoRootValue === undefined ? undefined : resolve(repoRootValue),
+      pharnKey: nonEmpty('PHARGUS_PHARN_KEY'),
+      pharnUrl: nonEmpty('PHARGUS_PHARN_URL'),
     },
   };
 }

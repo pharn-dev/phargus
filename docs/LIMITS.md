@@ -1,8 +1,7 @@
 # Phargus — Limits
 
 What Phargus does **not** guarantee, stated plainly. Roadmap steps S0 to S7 are
-implemented. These are the design's inherent limits and the known gaps in what is built; section 6
-covers a planned feature that is not built yet. For the security design see [`THREAT-MODEL.md`](./THREAT-MODEL.md).
+implemented. These are the design's inherent limits and the known gaps in what is built. For the security design see [`THREAT-MODEL.md`](./THREAT-MODEL.md).
 
 ## 1. Cost and overhead
 
@@ -396,12 +395,11 @@ covers a planned feature that is not built yet. For the security design see [`TH
   writable on Windows, so the test that a heap snapshot into a non-writable directory is refused is
   skipped there.
 
-## 6. The pharn.dev link (planned)
+## 6. The pharn.dev link
 
-**Not built yet.** The link to pharn.dev is decided in
-[`decisions/0001-PHARN-DEV-LINK.md`](./decisions/0001-PHARN-DEV-LINK.md) and ships with the
-exporter (CORE-524). It is off until a key is set, and it sends error locations only, so by design
-it cannot tell some things:
+The link to pharn.dev (`@pharn-dev/phargus/pharn`, or `phargus serve` with `PHARGUS_PHARN_KEY`) is
+decided in [`decisions/0001-PHARN-DEV-LINK.md`](./decisions/0001-PHARN-DEV-LINK.md). It is off
+until a key is set, and it sends error locations only, so by design it cannot tell some things:
 
 - **Errors that differ only by message look like one error.** The message is never sent, so two
   errors with the same class, code and frames are the same error to the receiver.
@@ -418,6 +416,21 @@ it cannot tell some things:
   error's class name, code (letters, digits and `_` pass the check) or a function name is sent.
 - **The environment comes from the key.** No environment name is sent; one key used in two
   environments merges their errors.
+- **The runtime version is the sender's.** Under `phargus serve` the Node.js version sent is the
+  one running `phargus serve`, which is usually, but not necessarily, the app's; the agent's output
+  does not carry the app's version.
+- **Frames come from a group's first error.** Errors are grouped by signature, origin, code and
+  commit within one interval (10 s under `phargus serve`); the frames sent are the first error's,
+  so another error of the group that differs only in a line number inside the same functions is
+  counted, not shown.
+- **Without `--repo-root`, no frame has a location.** A frame is sent with a path only when the
+  collector marked it in-app; without a repository root every frame is sent with its function name
+  alone, and the signature falls back to file basenames (section 3).
+- **Delivery is best-effort and bounded.** The exporter keeps at most 100 groups per interval and
+  10 requests; past that, errors are dropped and counted in `pharn.dropped`, as are errors still
+  failing after 3 retries, refused by the intake, or waiting when `phargus serve` stops (it tries
+  for 2 seconds at shutdown). A process killed without a signal loses what it had queued. After a
+  401 or 403 nothing is sent for 5 minutes.
 - **Per-commit request counts are counts, not traces** (from phase 3). Requests the agent could
   not count are sent as their own count, so an error rate per commit is a bound, not an exact
   figure, whenever that count is above 0.

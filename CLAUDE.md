@@ -62,7 +62,7 @@ the agent" constraint is the killer adoption feature — never compromise it.**
 
 ## Architecture
 
-One npm package (`@pharn-dev/phargus`) with six modules under `src/`, each exposed as a subpath
+One npm package (`@pharn-dev/phargus`) with seven modules under `src/`, each exposed as a subpath
 export (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`, …), plus the CLI (`src/cli`, the
 `phargus` executable via `package.json` `bin`, ESM-only and not an `exports` subpath):
 
@@ -75,15 +75,18 @@ phargus/
 │   ├── dashboard/      # @pharn-dev/phargus/dashboard — lightweight UI (SSE + vanilla JS)
 │   ├── plugin-runner/  # @pharn-dev/phargus/plugin-runner — isolated-vm sandbox for user rules
 │   ├── otel/           # @pharn-dev/phargus/otel — opt-in OTLP/HTTP JSON export (Node core only)
-│   ├── cli/            # `phargus serve`: collector + dashboard reading the agent's stdout
+│   ├── pharn/          # @pharn-dev/phargus/pharn — opt-in link sending error groups to pharn.dev
+│   ├── cli/            # `phargus serve`: collector + dashboard (+ pharn link) on the agent's stdout
 │   ├── shared/         # Node-core helpers for more than one module (not an exports subpath)
 │   └── release/        # release-pipeline tests (public API surface, publish workflow)
 ├── test/               # Vitest global setup (builds dist/ once when stale), test/support.ts helpers
 ├── scripts/            # dual ESM + CJS build, exports/package/install checks, release tooling
 ├── bench/              # overhead benchmark and soak test (run nightly)
-├── docs/               # LIMITS, THREAT-MODEL, RELEASING and other docs
+├── docs/               # LIMITS, THREAT-MODEL, RELEASING, decisions/, schema/ and other docs
 ├── examples/
 │   ├── express-app/    # a node:http app with the agent, wired to collector, dashboard, alert
+│   ├── fastify-app/    # a Fastify-style onError hook reporting handled errors with captureError
+│   ├── nextjs-app/     # a Next.js-style onRequestError hook reporting handled errors
 │   └── worker-pool/    # Worker Threads, a heap snapshot analysed on the analyzer pool
 ```
 
@@ -105,6 +108,10 @@ phargus/
   hard memory limit and timeout.
 - **otel** — optional. OTLP/HTTP JSON export of collector windows (metrics) and
   spans (traces), Node core only, outside the agent.
+- **pharn** — optional. The link to pharn.dev (`docs/decisions/0001-PHARN-DEV-LINK.md`): off until
+  a key is set; a collector listener that sends allow-listed error groups
+  (`docs/schema/production-errors.v1.json`), plus the payload builder and sender for in-process use.
+  Node core only, outside the agent.
 
 ### Dependency boundaries
 
@@ -116,9 +123,11 @@ phargus/
 - `src/collector` consumes agent output. `src/dashboard` reads collector
   output. `src/plugin-runner` reads aggregated data only.
 - `src/analyzer` is pure CPU work in Worker Threads with no app coupling.
-- OTel export lives in an opt-in adapter outside the agent core.
-- `src/cli` imports Node core plus the collector, dashboard and analyzer entrypoints only (the
-  analyzer for error frame symbolization, which the collector takes as a function); nothing imports it.
+- OTel export lives in an opt-in adapter outside the agent core; so does the pharn.dev link
+  (`src/pharn`). The built agent holds no code that opens a connection (a test reads it).
+- `src/cli` imports Node core plus the collector, dashboard, analyzer and pharn entrypoints only
+  (the analyzer for error frame symbolization, which the collector takes as a function; pharn for
+  the opt-in link, created only when `PHARGUS_PHARN_KEY` is set); nothing imports it.
 
 ---
 

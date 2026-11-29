@@ -4,6 +4,7 @@ import type { Readable, Writable } from 'node:stream';
 import { createErrorFrameSymbolizer, type ErrorFrameSymbolizer } from '../analyzer/index.js';
 import { createCollector, createNdjsonDecoder } from '../collector/index.js';
 import { createDashboardServer, type DashboardServer } from '../dashboard/index.js';
+import { createPharnExporter, type PharnExporter } from '../pharn/index.js';
 import type { ServeOptions } from './args.js';
 import { openInput, type OpenedInput } from './input.js';
 import { createPassthrough } from './passthrough.js';
@@ -74,11 +75,28 @@ export async function runServe(
     }
   }
 
+  // The pharn.dev link exists only when a key is set: without one, nothing here can send.
+  let pharn: PharnExporter | undefined;
+  if (options.pharnKey !== undefined) {
+    try {
+      pharn = createPharnExporter({
+        key: options.pharnKey,
+        ...(options.pharnUrl === undefined ? {} : { url: options.pharnUrl }),
+        onError: (error) => write(error.message),
+      });
+    } catch (error) {
+      // The message names the option, never the key or the address.
+      write(`cannot use PHARGUS_PHARN_KEY or PHARGUS_PHARN_URL: ${describeError(error, false)}`);
+      return 2;
+    }
+  }
+
   let input: OpenedInput;
   try {
     input = await openInput(options.input, io.stdin);
   } catch (error) {
     write(describeError(error, debug));
+    await pharn?.close();
     return 1;
   }
 
@@ -94,6 +112,9 @@ export async function runServe(
     ...(symbolizer === undefined ? {} : { symbolizeErrorFrames: symbolizer.symbolize }),
   });
   collector.subscribe({ alert: (alert) => write(formatAlert(alert)) });
+  if (pharn !== undefined) {
+    collector.subscribe(pharn.listener);
+  }
   const passthrough = createPassthrough(io.output, write);
   const decoder = createNdjsonDecoder({
     maxLineBytes: options.maxLineBytes,
@@ -117,7 +138,12 @@ export async function runServe(
     write(
       `cannot start the dashboard on ${options.host}:${String(options.port)}: ${describeError(error, debug)}`,
     );
-    await Promise.allSettled([input.close(), collector.close(), symbolizer?.close()]);
+    await Promise.allSettled([
+      input.close(),
+      collector.close(),
+      symbolizer?.close(),
+      pharn?.close(),
+    ]);
     return 1;
   }
 
@@ -136,10 +162,16 @@ export async function runServe(
       ...(collector.symbolization === undefined
         ? {}
         : { symbolizeFailed: collector.symbolization.failed }),
+      ...(pharn === undefined ? {} : { pharnDropped: pharn.dropped }),
     });
   };
 
   write(`dashboard at ${dashboard.url}`);
+  if (pharn !== undefined) {
+    write(
+      `sending error groups to ${pharn.origin} (PHARGUS_PHARN_KEY is set): class, code, origin, frames, commit and counts, never messages`,
+    );
+  }
   if (options.token !== undefined) {
     write(
       `a token is required: open ${dashboard.url}/login#token=<token> once, or send Authorization: Bearer <token>`,
@@ -169,6 +201,8 @@ export async function runServe(
       ['dashboard', () => dashboard.close()],
       ['collector', () => collector.close()],
       ['symbolizer', () => symbolizer?.close() ?? Promise.resolve()],
+      // Last: the collector has emitted every error, so the final interval is sent.
+      ['pharn.dev link', () => pharn?.close() ?? Promise.resolve()],
     ];
     for (const [name, close] of steps) {
       try {
