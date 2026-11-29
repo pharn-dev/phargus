@@ -81,8 +81,13 @@ Status legend:
   progress, a timestamp), synchronously, before the process exits. The agent listens on
   `uncaughtExceptionMonitor` only, so whether the process dies, its exit code and its stderr are
   what they are without the agent. No message unless `PHARGUS_ERROR_MESSAGES=1`. Collector windows
-  count the error lines they receive and list the first 10; the dashboard lists them. Errors are not
-  grouped by signature yet.
+  count the error lines they receive and list the first 10; the dashboard lists them.
+- ✅ Error signatures that survive a deploy: each error a window lists, uncaught or handled, carries a versioned
+  `signature` (`v1:` + SHA-256) of its class and the source file and function of its 3 innermost
+  in-app frames, never a line, a column or the message, so an edit above a frame keeps the group.
+  Weak signatures carry `signatureFlags` (`anonymous`, `unmapped`, `no-in-app-frames`); without
+  in-app frames it falls back to file basenames. `errorSignature` and `groupErrors` (count,
+  first and last seen per signature) are collector exports. The dashboard does not show it yet.
 - ✅ Error frames name the source file and line: a collector with a repository root
   (`phargus serve --repo-root`, or `symbolizeErrorFrames` with the analyzer's
   `createErrorFrameSymbolizer`) maps every frame through source maps on a Worker Thread, off its

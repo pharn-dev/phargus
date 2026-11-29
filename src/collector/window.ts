@@ -5,12 +5,20 @@ import type {
   ErrorRecord,
 } from '../agent/index.js';
 import { truncToNonNegativeInt } from '../agent/int.js';
+import { errorSignature, type ErrorSignatureFlag } from './error-signature.js';
 
 /** Errors a closed window lists: the first ones it received. Every error still counts in `count`. */
 export const MAX_WINDOW_ERRORS = 10;
 
-/** An error a window lists: the error line without its `type` and `pid`. */
-export type WindowError = Omit<ErrorRecord, 'type' | 'pid'>;
+/**
+ * An error a window lists: the error line without its `type` and `pid`, plus its signature
+ * (`errorSignature`, computed from the frames as the window received them) and, only when the
+ * signature is unstable, its non-empty `signatureFlags`.
+ */
+export type WindowError = Omit<ErrorRecord, 'type' | 'pid'> & {
+  signature: string;
+  signatureFlags?: ErrorSignatureFlag[];
+};
 
 /** The errors a window received: how many, and the first MAX_WINDOW_ERRORS of them. */
 export type WindowErrors = { count: number; items: WindowError[] };
@@ -111,12 +119,17 @@ export function openWindow(start: number): WindowAccumulator {
   };
 }
 
-/** An error line as a window lists it: every field but `type` and `pid`. */
+/** An error line as a window lists it: every field but `type` and `pid`, plus its signature. */
 export function windowErrorOf(record: ErrorRecord): WindowError {
-  const error: Partial<ErrorRecord> = { ...record };
-  delete error.type;
-  delete error.pid;
-  return error as WindowError;
+  const rest: Partial<ErrorRecord> = { ...record };
+  delete rest.type;
+  delete rest.pid;
+  const { signature, flags } = errorSignature(record);
+  return {
+    ...(rest as Omit<ErrorRecord, 'type' | 'pid'>),
+    signature,
+    ...(flags.length === 0 ? {} : { signatureFlags: flags }),
+  };
 }
 
 /**
