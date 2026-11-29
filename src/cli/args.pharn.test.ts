@@ -19,10 +19,10 @@ describe('phargus serve: the pharn.dev link settings', () => {
 
   it('reads the key and the address from the environment', () => {
     const options = serveOptions(['serve'], {
-      PHARGUS_PHARN_KEY: 'phk_test_1',
+      PHARGUS_PHARN_KEY: 'test-key',
       PHARGUS_PHARN_URL: 'http://127.0.0.1:9/api/v1/errors',
     });
-    expect(options.pharnKey).toBe('phk_test_1');
+    expect(options.pharnKey).toBe('test-key');
     expect(options.pharnUrl).toBe('http://127.0.0.1:9/api/v1/errors');
     expect(serveOptions(['serve'], { PHARGUS_PHARN_URL: '' }).pharnUrl).toBeUndefined();
   });

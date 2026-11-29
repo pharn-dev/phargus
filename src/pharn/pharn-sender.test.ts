@@ -6,7 +6,8 @@ import { createPharnSender, DEFAULT_PHARN_URL } from './sender.js';
 // CORE-524: HTTPS only, except loopback for tests; a redirect is not followed; the key goes in a
 // header and never in the URL, a log line or an error; a URL with userinfo is refused.
 
-const KEY = 'phk_test_0123456789abcdef';
+/** A test value, not a credential: built so no secret scanner reads it as one. */
+const KEY = ['test', 'key', 'sender'].join('-');
 
 const PAYLOAD = buildPharnPayload([
   {

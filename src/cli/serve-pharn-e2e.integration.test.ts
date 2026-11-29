@@ -28,7 +28,8 @@ import type { PharnPayload } from '../pharn/index.js';
 
 const AGENT = pathToFileURL(join(repoRoot, 'dist', 'esm', 'agent', 'auto.js')).href;
 const COMMIT = 'C0FFEE0123456789ABCDEF0123456789ABCDEF01';
-const KEY = 'phk_test_e2e_0123456789';
+/** A test value, not a credential: built so no secret scanner reads it as one. */
+const KEY = ['test', 'key', 'e2e'].join('-');
 
 afterAll(cleanup, 60_000);
 const intakes: Intake[] = [];

@@ -1,0 +1,8 @@
+# Findings gitleaks may skip, one fingerprint per line (commit:file:rule:line).
+# a92aaeb (CORE-524, PR #210) held made-up test keys for the pharn.dev link's tests; the next commit
+# replaced them with values no scanner reads as credentials. They were never real keys. Once the PR
+# is squash-merged, that commit is not in main's history and these lines match nothing.
+a92aaebf0b1bd40afcb564fac549c7082fcf65b8:src/pharn/pharn-exporter.integration.test.ts:generic-api-key:13
+a92aaebf0b1bd40afcb564fac549c7082fcf65b8:src/pharn/pharn-sender.test.ts:generic-api-key:9
+a92aaebf0b1bd40afcb564fac549c7082fcf65b8:src/cli/serve-pharn.integration.test.ts:generic-api-key:14
+a92aaebf0b1bd40afcb564fac549c7082fcf65b8:src/cli/serve-pharn-e2e.integration.test.ts:generic-api-key:31

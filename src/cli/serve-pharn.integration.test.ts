@@ -11,7 +11,8 @@ import { main, type MainIo } from './main.js';
 // CORE-524: `phargus serve` sends error groups to pharn.dev only when PHARGUS_PHARN_KEY is set,
 // shows the link's drop counter on its `counts:` line, and never prints the key.
 
-const KEY = 'phk_test_serve_0123456789';
+/** A test value, not a credential: built so no secret scanner reads it as one. */
+const KEY = ['test', 'key', 'serve'].join('-');
 const INPUT_ENDED = 'input ended; still serving the collected data (Ctrl-C to stop)';
 const TIMEOUT_MS = 20_000;
 
