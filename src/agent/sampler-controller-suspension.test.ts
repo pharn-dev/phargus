@@ -3,7 +3,8 @@ import { createSamplerController, type AgentSample } from './sampler-controller.
 
 // The controller reads its clocks through options here, so a freeze can be simulated in-process:
 // the monotonic clock jumps between two ticks, and the event loop's idle time jumps with it (a
-// process stopped while waiting for I/O) or stands still (a callback that ran all along).
+// process stopped while waiting for I/O) or stands still (a callback that ran all along), and so
+// does the CPU time (a callback spinning on the CPU) or not (a stopped process).
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -55,6 +56,26 @@ describe('sampler controller — suspensions', () => {
     const controller = createSamplerController((sample) => samples.push(sample), {
       monotonicMs: () => Math.floor(performance.now()) + offsetMs,
       idleMs: () => performance.eventLoopUtilization().idle,
+    });
+    try {
+      controller.start(20);
+      await waitForSamples(samples, 1);
+      offsetMs = 4000;
+      const before = samples.length;
+      await waitForSamples(samples, before + 1);
+      expect(samples[before]?.suspendedMs).toBeUndefined();
+    } finally {
+      controller.stop();
+    }
+  });
+
+  it('a late tick the process spent on CPU is event-loop delay even when the idle time jumped', async () => {
+    const samples: AgentSample[] = [];
+    let offsetMs = 0;
+    const controller = createSamplerController((sample) => samples.push(sample), {
+      monotonicMs: () => Math.floor(performance.now()) + offsetMs,
+      idleMs: () => performance.eventLoopUtilization().idle + offsetMs,
+      cpuMs: () => offsetMs,
     });
     try {
       controller.start(20);

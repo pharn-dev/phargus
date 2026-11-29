@@ -467,18 +467,21 @@ Nothing was run on Vercel itself.
   is late by the whole stop, so the first sample after a resume would report the stop as a stall (a
   10 s stop read as a 10 s p99). The agent compares the monotonic time since its previous tick with
   the interval instead. When the gap is longer than `max(5 × PHARGUS_INTERVAL_MS, 1 s)` (5 s at the
-  default interval) and the event loop spent more than half of it idle, that sample carries
+  default interval), the event loop spent more than half of it idle and the process used less CPU
+  time than half of it, that sample carries
   `suspendedMs` (the gap minus the interval, integer milliseconds) and its `eventLoop` figures are
   all 0. The collector leaves such a sample out of the window's event-loop figures, so no
   event-loop alert fires on a resume, and counts it in the window's `suspended: { count, totalMs }`.
   The gap is read on the clock the histogram uses (`process.hrtime`); where that clock stops while
   the machine sleeps, neither sees the sleep.
-- **Why idle time and not CPU time.** A busy loop makes the tick late too, and must stay event-loop
-  delay. libuv counts a loop waiting for I/O as idle and a running callback as busy, on the wall
-  clock: a process stopped while it waits is idle all through the stop, while a busy loop, a
-  blocking synchronous call (`execSync`, `Atomics.wait`, a slow `readFileSync`) or a loop starved of
-  CPU on a crowded or throttled host is busy. CPU time cannot tell a stop from the last two: a busy
-  loop under a container CPU limit uses little CPU as well.
+- **Why idle time, and CPU time only as a second check.** A busy loop makes the tick late too, and
+  must stay event-loop delay. libuv counts a loop waiting for I/O as idle and a running callback as
+  busy, on the wall clock: a process stopped while it waits is idle all through the stop, while a
+  busy loop, a blocking synchronous call (`execSync`, `Atomics.wait`, a slow `readFileSync`) or a
+  loop starved of CPU on a crowded or throttled host is busy. CPU time alone cannot tell a stop from
+  the last two: a busy loop under a container CPU limit uses little CPU as well. On Windows,
+  though, libuv's idle time counted a busy callback as idle, so the CPU check is what keeps a busy
+  loop there from reading as a suspension, unless that loop was also starved of CPU.
 - **What it misses.** A stop shorter than the bound (under 5 s at the default interval; lower
   `PHARGUS_INTERVAL_MS` to lower it, down to 1 s) still shows as event-loop delay. So does a process
   stopped while a callback runs (a debugger paused at a breakpoint, or a stop that lands in the

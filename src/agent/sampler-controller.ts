@@ -41,6 +41,8 @@ export type SamplerControllerOptions = {
    * `performance.eventLoopUtilization().idle`. Tests replace it.
    */
   idleMs?: () => number;
+  /** User plus system CPU time of the process in milliseconds; defaults to `process.cpuUsage`. */
+  cpuMs?: () => number;
 };
 
 /** The event-loop figures of a window the process spent stopped: none, like an empty histogram. */
@@ -56,6 +58,11 @@ function loopIdleMs(): number {
   return performance.eventLoopUtilization().idle;
 }
 
+function processCpuMs(): number {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+}
+
 function warn(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   process.emitWarning(`sampler tick failed: ${message}`, 'PhargusSamplerWarning');
@@ -65,7 +72,7 @@ export function createSamplerController(
   onSample: (sample: AgentSample) => void,
   options: SamplerControllerOptions = {},
 ): SamplerController {
-  const { onError, monotonicMs = hrtimeMs, idleMs = loopIdleMs } = options;
+  const { onError, monotonicMs = hrtimeMs, idleMs = loopIdleMs, cpuMs = processCpuMs } = options;
   const eventLoop = createEventLoopSampler();
   const gc = createGcSampler();
   const backpressure = createBackpressureProbe();
@@ -74,6 +81,7 @@ export function createSamplerController(
   let tickIntervalMs = 0;
   let lastTickMs = 0;
   let lastIdleMs = 0;
+  let lastCpuMs = 0;
 
   const reportFailure = (error: unknown): void => {
     let unreported = error;
@@ -96,13 +104,16 @@ export function createSamplerController(
     try {
       const nowMs = monotonicMs();
       const nowIdleMs = idleMs();
+      const nowCpuMs = cpuMs();
       const suspendedMs = suspendedMsOf(
         nowMs - lastTickMs,
         tickIntervalMs,
         Math.floor(nowIdleMs - lastIdleMs),
+        Math.floor(nowCpuMs - lastCpuMs),
       );
       lastTickMs = nowMs;
       lastIdleMs = nowIdleMs;
+      lastCpuMs = nowCpuMs;
       // Read (and so reset) the histogram either way: after a stop it holds the stop, not a stall.
       const loop = eventLoop.sample();
       onSample({
@@ -134,6 +145,7 @@ export function createSamplerController(
       tickIntervalMs = intervalMs;
       lastTickMs = monotonicMs();
       lastIdleMs = idleMs();
+      lastCpuMs = cpuMs();
       eventLoop.enable();
       gc.enable();
       backpressure.enable();
