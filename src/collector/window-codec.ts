@@ -1,6 +1,8 @@
 import type { AgentLossCounters, BackpressureHotspot } from '../agent/index.js';
 import { isCommit } from '../agent/commit.js';
+import type { ErrorRecord } from '../agent/error-record.js';
 import { parseErrorRecord } from './error-record.js';
+import { symbolizationFieldsOf } from './error-symbolization.js';
 import {
   MAX_HOTSPOT_SITE_LENGTH,
   MAX_WINDOW_ERRORS,
@@ -79,10 +81,30 @@ function droppedOf(value: unknown): AgentLossCounters | undefined {
 }
 
 /**
+ * `record` with each frame's symbolization fields (`inApp`, `path`, `unmapped`) read back from the
+ * persisted `entry`, or undefined when one is malformed. `parseErrorRecord` keeps the agent's fields
+ * only, and the frames it kept are the first ones of `entry.frames`, in order.
+ */
+function withSymbolization(record: ErrorRecord, entry: unknown): ErrorRecord | undefined {
+  const raw = (entry as { frames: unknown[] }).frames;
+  const frames: ErrorRecord['frames'] = [];
+  for (const [index, frame] of record.frames.entries()) {
+    const value = raw[index];
+    const fields = isRecord(value) ? symbolizationFieldsOf(value) : undefined;
+    if (fields === undefined) {
+      return undefined;
+    }
+    frames.push({ ...frame, ...fields });
+  }
+  return { ...record, frames };
+}
+
+/**
  * A persisted window's errors: 'absent' when the field is absent (a window without errors, or a line
  * written before windows kept them), undefined when it is present but not a count and a list of at
  * most MAX_WINDOW_ERRORS errors that `parseErrorRecord` accepts (each with an optional `commit` of 7
- * to 40 hexadecimal characters), no longer than the count.
+ * to 40 hexadecimal characters, and frames whose symbolization fields are well formed), no longer
+ * than the count.
  */
 function errorsOf(value: unknown): WindowErrors | 'absent' | undefined {
   if (value === undefined) {
@@ -97,9 +119,10 @@ function errorsOf(value: unknown): WindowErrors | 'absent' | undefined {
   }
   const items: WindowError[] = [];
   for (const entry of value.items as unknown[]) {
-    const record = isRecord(entry)
+    const parsed = isRecord(entry)
       ? parseErrorRecord({ ...entry, type: 'error', pid: 0 }, Number.MAX_SAFE_INTEGER)
       : undefined;
+    const record = parsed === undefined ? undefined : withSymbolization(parsed, entry);
     const commit = isRecord(entry) ? entry.commit : undefined;
     if (record === undefined || (commit !== undefined && !isCommit(commit))) {
       return undefined;

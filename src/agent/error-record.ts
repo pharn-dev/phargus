@@ -11,8 +11,28 @@ export const ERROR_RECORD_TYPE = 'error';
  */
 export type ErrorOrigin = 'uncaught' | 'rejection';
 
-/** One parsed stack frame. `line` and `column` are 1-based; `function` is absent when unnamed. */
-export type ErrorFrame = { file: string; line: number; column: number; function?: string };
+/**
+ * One parsed stack frame. `line` and `column` are 1-based; `function` is absent when unnamed.
+ *
+ * The agent writes `file`, `line`, `column` and `function` only. A collector that symbolizes errors
+ * (CORE-523) sets the rest, and then `file`, `line` and `column` name the source position when the
+ * frame was mapped through a source map, or the built position, kept as written, when it was not.
+ */
+export type ErrorFrame = {
+  file: string;
+  line: number;
+  column: number;
+  function?: string;
+  /**
+   * Whether the frame is the app's own code: its file lies inside the repository root and not under
+   * a `node_modules` directory. Absent when the frame was not symbolized.
+   */
+  inApp?: boolean;
+  /** `file` relative to the repository root, `/`-separated; present only when `inApp` is true. */
+  path?: string;
+  /** The frame could not be mapped to a source position: `file`, `line` and `column` are built. */
+  unmapped?: true;
+};
 
 /** An error line as the agent writes it. */
 export type ErrorRecord = {

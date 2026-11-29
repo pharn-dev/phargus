@@ -22,6 +22,12 @@ export {
   symbolizeStackFrames,
 } from './stack-symbolization.js';
 export type { OriginalPosition, StackFrame, SymbolizedFrame } from './stack-symbolization.js';
+export {
+  createErrorFrameSymbolizer,
+  DEFAULT_MAX_ERROR_MAP_BYTES,
+  type ErrorFrameSymbolizer,
+  type ErrorFrameSymbolizerOptions,
+} from './error-frames.js';
 export type {
   HeapSnapshotDiff,
   HeapSnapshotDiffEntry,

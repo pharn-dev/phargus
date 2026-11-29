@@ -74,7 +74,11 @@ const VALID_VARIABLES = [...Object.keys(VARIABLES), CONFIG_FILE_VARIABLE, COMMIT
  * that runs both sides of the pipe shares one environment, so the agent ignores these silently
  * instead of warning about them. Kept here as plain names: the agent imports nothing from the CLI.
  */
-const CLI_VARIABLES: ReadonlySet<string> = new Set(['PHARGUS_TOKEN', 'PHARGUS_DEBUG']);
+const CLI_VARIABLES: ReadonlySet<string> = new Set([
+  'PHARGUS_TOKEN',
+  'PHARGUS_DEBUG',
+  'PHARGUS_REPO_ROOT',
+]);
 
 /** The keys whose value is a boolean. */
 const BOOLEAN_KEYS: ReadonlySet<AgentConfigKey> = new Set(['enabled', 'errorMessages']);
@@ -147,8 +151,8 @@ function parseVariable(name: string, key: AgentConfigKey, text: string): unknown
 }
 
 /**
- * Map PHARGUS_* variables to config keys. Other variables, the CLI's own `PHARGUS_TOKEN` and
- * `PHARGUS_DEBUG`, the config-file pin `PHARGUS_CONFIG` and `PHARGUS_COMMIT` (read once at start,
+ * Map PHARGUS_* variables to config keys. Other variables, the CLI's own `PHARGUS_TOKEN`,
+ * `PHARGUS_DEBUG` and `PHARGUS_REPO_ROOT`, the config-file pin `PHARGUS_CONFIG` and `PHARGUS_COMMIT` (read once at start,
  * see commit.ts), are ignored. An unknown PHARGUS_ name is reported once through `warn`, with the
  * valid names, and ignored; an invalid value throws.
  */

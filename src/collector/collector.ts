@@ -12,6 +12,12 @@ import type { AggregatedWindow } from './window.js';
 import { createWindowAggregator } from './window-aggregator.js';
 import { createWindowStore, type PersistOptions } from './window-store.js';
 import { createPersistQueue, DEFAULT_PERSIST_QUEUE_SIZE } from './persist-queue.js';
+import {
+  createErrorSymbolizationStage,
+  symbolizationWarning,
+  type SymbolizeErrorFrames,
+  type ErrorSymbolization,
+} from './error-symbolization.js';
 
 export const DEFAULT_SPAN_CAPACITY = 1024;
 
@@ -30,6 +36,12 @@ export type CollectorOptions = {
    * that throws rejects `consume()` with that error.
    */
   onIgnored?: IgnoredRecordHandler;
+  /**
+   * Maps each error's frames to source positions, off the stream pipeline (CORE-523): build one
+   * with `createErrorFrameSymbolizer` from `@pharn-dev/phargus/analyzer`, which runs on a Worker
+   * Thread, and close it after the collector. Absent, frames stay as the agent wrote them.
+   */
+  symbolizeErrorFrames?: SymbolizeErrorFrames;
 };
 
 /** Live view over the window store; counters are integers. */
@@ -57,6 +69,8 @@ export type Collector = {
   readonly persistence: WindowPersistence | undefined;
   /** Records `consume()` skipped (any `IgnoredReason`), across all runs (integer, saturating). */
   readonly ignored: number;
+  /** Error symbolization counters across all runs; undefined without `symbolizeErrorFrames`. */
+  readonly symbolization: ErrorSymbolization | undefined;
   subscribe(listener: CollectorListener): () => void;
   consume(source: Readable | AsyncIterable<unknown>): Promise<void>;
   close(): Promise<void>;
@@ -105,6 +119,25 @@ export function createCollector(options: CollectorOptions): Collector {
   if (onIgnored !== undefined && typeof onIgnored !== 'function') {
     throw new TypeError('onIgnored must be a function');
   }
+  const { symbolizeErrorFrames } = options;
+  if (symbolizeErrorFrames !== undefined && typeof symbolizeErrorFrames !== 'function') {
+    throw new TypeError('symbolizeErrorFrames must be a function');
+  }
+  const symbolizationCounters = { symbolized: 0, failed: 0, skipped: 0 };
+  const symbolization: ErrorSymbolization | undefined =
+    symbolizeErrorFrames === undefined
+      ? undefined
+      : {
+          get symbolized(): number {
+            return symbolizationCounters.symbolized;
+          },
+          get failed(): number {
+            return symbolizationCounters.failed;
+          },
+          get skipped(): number {
+            return symbolizationCounters.skipped;
+          },
+        };
   let ignored = 0;
   const windows = createRingBuffer<AggregatedWindow>(capacity);
   const alerts = createRingBuffer<Alert>(capacity);
@@ -196,6 +229,7 @@ export function createCollector(options: CollectorOptions): Collector {
     get ignored(): number {
       return ignored;
     },
+    symbolization,
     subscribe(listener: CollectorListener): () => void {
       listeners.add(listener);
       return (): void => {
@@ -226,6 +260,18 @@ export function createCollector(options: CollectorOptions): Collector {
           callback(null, isErrorRecord(record) ? withCommit(record, commit) : record);
         },
       });
+      // Off the pipeline: a pending symbolization never holds back the records behind it. The first
+      // failure of a run is warned about; every failure is counted in `symbolization.failed`.
+      let warned = false;
+      const symbolizeErrors =
+        symbolizeErrorFrames === undefined
+          ? undefined
+          : createErrorSymbolizationStage(symbolizeErrorFrames, symbolizationCounters, (error) => {
+              if (!warned) {
+                warned = true;
+                process.emitWarning(symbolizationWarning(error));
+              }
+            });
       const aggregator = createWindowAggregator({ windowMs });
       const recordWindows = new Transform({
         objectMode: true,
@@ -244,10 +290,12 @@ export function createCollector(options: CollectorOptions): Collector {
       });
       try {
         await restoreOnce();
+        const head = symbolizeErrors === undefined ? [] : [symbolizeErrors];
         await pipeline(
           source,
           guard,
           stampErrors,
+          ...head,
           aggregator,
           recordWindows,
           evaluateAlerts(rules, alertState),

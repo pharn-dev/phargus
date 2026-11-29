@@ -9,6 +9,20 @@ All notable changes to Phargus are recorded here. The format follows
 
 ### Added
 
+- Error frames name the source file and line, not the built file. The collector maps each error's
+  frames through source maps, off its stream pipeline: `createCollector({ symbolizeErrorFrames })`
+  takes a function, and `createErrorFrameSymbolizer({ repoRoot })` from
+  `@pharn-dev/phargus/analyzer` builds one that runs on the symbolization worker, with its caps
+  (32 MiB per built file or map by default, `DEFAULT_MAX_ERROR_MAP_BYTES`) and reads confined to the
+  repository root. `phargus serve --repo-root <dir>` (or `PHARGUS_REPO_ROOT`) turns it on. Each
+  frame then carries `inApp`, a repository-relative `path` (in-app frames only: never a full path)
+  and, when it could not be mapped, `unmapped: true` with its built position kept. A map whose
+  source lies outside the root is refused, a malformed map costs only its own file's frames, and a
+  dependency, a file outside the root or a Node internal frame is `inApp: false`. A symbolizer
+  failure keeps the error with the agent's frames and counts it (`collector.symbolization`,
+  `collector.symbolizeFailed` on the `counts:` line). New exports: `createErrorFrameSymbolizer`,
+  `DEFAULT_MAX_ERROR_MAP_BYTES`, `ErrorFrameSymbolizer`, `ErrorFrameSymbolizerOptions` (analyzer),
+  and types `ErrorFrame`, `SymbolizeErrorFrames`, `ErrorSymbolization` (collector).
 - Every window and span names the commit its process runs. The agent reads `PHARGUS_COMMIT` once at
   start, or else the first of `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`,
   `RAILWAY_GIT_COMMIT_SHA`, `HEROKU_BUILD_COMMIT` and `HEROKU_SLUG_COMMIT` that is set, and writes it
