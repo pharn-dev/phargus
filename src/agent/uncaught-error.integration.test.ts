@@ -95,7 +95,9 @@ describe('agent — uncaught errors', () => {
       });
       expect(Number.isSafeInteger(error?.timestamp)).toBe(true);
       expect(error?.frames[0]).toMatchObject({ file: pathToFileURL(THROWS).href, line: 2 });
-      expect(withAgent.stdout).not.toContain('4111');
+      // No message by default: the line names the error, never what it said.
+      expect(error).not.toHaveProperty('message');
+      expect(withAgent.stdout).not.toContain('declined');
     },
     TEST_TIMEOUT_MS,
   );
@@ -114,7 +116,8 @@ describe('agent — uncaught errors', () => {
       expect(errors, withAgent.stdout).toHaveLength(1);
       expect(errors[0]).toMatchObject({ origin: 'rejection', class: 'RangeError' });
       expect(errors[0]?.frames[0]?.file).toBe(pathToFileURL(REJECTS).href);
-      expect(withAgent.stdout).not.toContain('order 42');
+      expect(errors[0]).not.toHaveProperty('message');
+      expect(withAgent.stdout).not.toContain('out of range');
     },
     TEST_TIMEOUT_MS,
   );
