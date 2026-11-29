@@ -166,6 +166,9 @@ way the framework calls it.
 - `createStdoutSink` — creates an alert sink that writes to stdout
 - `createWebhookSink` — creates an alert sink that posts to a URL
 - `createWindowStore` — creates the file-backed window store behind `persist` (`path` and `maxBytes` required)
+- `errorSignature` — an error's versioned signature from its class and top in-app frames; see "Error
+  signature" below
+- `groupErrors` — groups errors by signature, with count, first and last seen
 - `validateAlertRules` — checks alert rules and returns them typed
 
 **Types**
@@ -184,6 +187,10 @@ way the framework calls it.
   `unmapped`) a symbolizing collector sets
 - `SymbolizeErrorFrames` — the `symbolizeErrorFrames` function: frames in, as many frames out
 - `ErrorSymbolization` — the read-only `collector.symbolization` counters
+- `ErrorGroup` — one group `groupErrors` returns
+- `ErrorSignature` — what `errorSignature` returns: `signature`, `flags` and `unstable`
+- `ErrorSignatureFlag` — a known weakness of a signature: `anonymous`, `unmapped`, `no-in-app-frames`
+- `SignableError` — what `errorSignature` reads: `class` and `frames`
 - `FileSinkOptions` — options for `createFileSink`
 - `IgnoredReason` — why the collector ignored a record
 - `IgnoredRecordHandler` — a callback for ignored records
@@ -196,7 +203,8 @@ way the framework calls it.
 - `SpanRecord` — a trace span record, re-exported from the agent
 - `StdoutSinkOptions` — options for `createStdoutSink`
 - `WebhookSinkOptions` — options for `createWebhookSink`
-- `WindowError` — an error a window lists: an `ErrorRecord` without `type` and `pid`
+- `WindowError` — an error a window lists: an `ErrorRecord` without `type` and `pid`, plus its
+  `signature` and, when unstable, `signatureFlags`
 - `WindowErrors` — a window's `errors` field: how many error lines it received and the first 10
 - `WindowPersistence` — the read-only `collector.persistence` view: file path, size and counters
 - `WindowStore` — the window store
@@ -317,6 +325,41 @@ wrong shape) is kept with the agent's frames, counted in `collector.symbolizatio
 first failure of a run is a process warning; past 32 errors in flight in one `consume()`, an error
 passes on as written, counted in `skipped`. `collector.symbolization` is `undefined` without
 `symbolizeErrorFrames`. What a match needs is in [`LIMITS.md`](./LIMITS.md) section 3.
+
+**Error signature.** Every error a window lists carries `signature`, an identity for the same bug
+that an edit above its frames does not change, computed when the error goes into the window (after
+symbolization, when `symbolizeErrorFrames` is set) and again when a window is read back from disk.
+`errorSignature({ class, frames })` returns `{ signature, flags, unstable }`; a window error keeps
+`signature` and, only when `flags` is not empty, `signatureFlags`. Version 1, exactly, so a receiver
+(such as pharn-app) can recompute it:
+
+1. Take the frames innermost first, as the error lists them. The **in-app frames** are those with
+   `inApp: true` and a `path`. Take the first 3 of them; for each, the file is its `path`
+   (repository-relative, `/`-separated) and the name is its `function`, or `""` when it has none.
+2. **Fallback**, only when no frame is in-app (the collector had no repository root, or every frame
+   is outside the app): take the first 3 frames that do not have `inApp: false`, whose `file` does
+   not start with `node:` and contains no `/node_modules/` or `\node_modules\` segment. For each, the
+   file is the part of `file` after its last `/` or `\` (its basename) and the name is its
+   `function`, or `""`. Zero frames is allowed: the signature is then the class alone.
+3. The input is the error's `class`, then each chosen frame's file and name in order, joined by the
+   character U+0000 (`class␀file1␀name1␀file2␀name2…`), encoded as UTF-8.
+4. The signature is `v1:` followed by the input's SHA-256 digest in lowercase hex (64 digits).
+
+Nothing else is read: no line, no column, no message, and no `code` (a code often varies with
+conditions rather than the code path, so two errors of one throw site stay one group). `flags`
+holds, in this order and each at most once: `anonymous` when a chosen frame has no function name,
+`unmapped` when a chosen frame is `unmapped: true`, and `no-in-app-frames` when the fallback was used.
+`unstable` is `true` exactly when `flags` is not empty.
+
+A renamed or moved function changes the signature by design; when two bugs merge and one bug splits
+is in [`LIMITS.md`](./LIMITS.md) section 3. A later rule gets a new prefix (`v2:`), so old and new
+groups never mix.
+
+`groupErrors(errors)` takes errors with `class`, `frames` and `timestamp` (window errors or error
+records) and returns one `ErrorGroup` per signature, in the order each first appears:
+`{ signature, class, count, firstSeen, lastSeen, signatureFlags, unstable }`, with `firstSeen` and
+`lastSeen` the earliest and latest `timestamp`. A window lists only its first 10 errors, so grouping
+`window.errors.items` counts those 10, not `window.errors.count`.
 
 Example, from `src/collector/collector-alert-sinks.ac3.integration.test.ts` (here `stream` is any
 `Writable` and `server.url` a local HTTP endpoint):

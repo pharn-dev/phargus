@@ -9,6 +9,16 @@ All notable changes to Phargus are recorded here. The format follows
 
 ### Added
 
+- An error has a signature that survives a deploy. Every error a collector window lists carries
+  `signature`: `v1:` and the SHA-256 of its class and the repository path and function name of its
+  3 innermost in-app frames, with no line, column, message or `code`, so an edit above a frame keeps
+  it and a renamed function gets a new one. Without in-app frames (a collector with no repository
+  root) it falls back to file basenames. A weak signature carries `signatureFlags` (`anonymous`,
+  `unmapped`, `no-in-app-frames`); windows read back from disk get it recomputed. The algorithm is
+  specified in `docs/API.md` so a receiver can recompute it, and `docs/LIMITS.md` says when two
+  bugs merge and one splits. New collector exports: `errorSignature`, `groupErrors` (count, first
+  and last seen per signature) and types `ErrorSignature`, `ErrorSignatureFlag`, `ErrorGroup`,
+  `SignableError`.
 - Error frames name the source file and line, not the built file. The collector maps each error's
   frames through source maps, off its stream pipeline: `createCollector({ symbolizeErrorFrames })`
   takes a function, and `createErrorFrameSymbolizer({ repoRoot })` from

@@ -38,6 +38,8 @@ const EXPECTED_EXPORTS = {
     'createStdoutSink',
     'createWebhookSink',
     'createWindowStore',
+    'errorSignature',
+    'groupErrors',
     'validateAlertRules',
   ],
   './analyzer': [

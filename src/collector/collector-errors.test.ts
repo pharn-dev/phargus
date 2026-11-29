@@ -113,6 +113,8 @@ describe('collector — error lines', () => {
           code: 'ERR_X',
           traceId: 'c'.repeat(32),
           frames: [{ file: '/app/a.js', line: 3, column: 9, function: 'handler' }],
+          signature: expect.stringMatching(/^v1:[0-9a-f]{64}$/) as unknown,
+          signatureFlags: ['no-in-app-frames'],
         },
       ],
     });

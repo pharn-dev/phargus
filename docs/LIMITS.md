@@ -294,6 +294,27 @@ covers a planned feature that is not built yet. For the security design see [`TH
   whose async context the call runs: a call outside it (a framework hook that runs after the
   request's context ended) carries none. The Next.js recipe is for a long-lived server; on a
   serverless function nothing reads the agent's output.
+- **An error's signature groups by function, not by line, and can merge or split bugs.** Each error
+  a window lists carries a `signature` (`errorSignature`, docs/API.md "Error signature"): the
+  class plus the source file and function name of its 3 innermost in-app frames. An edit that moves
+  a line, a column or the message keeps it, so a bug stays one group across deploys. Where it fails:
+  - **two bugs merge** when they share the class and the top 3 in-app functions: two different
+    `throw`s in one function, two errors that differ only below the third in-app frame, or only in
+    their message or `code` (neither is read). Two anonymous functions of one file count as the same
+    function (flag `anonymous`). Without in-app frames, files with the same basename in different
+    directories count as the same file (flag `no-in-app-frames`), and an error with no usable frame
+    at all groups by class alone;
+  - **one bug splits** when its function or file is renamed or moved (a rename is a new signature by
+    design), when a frame enters or leaves the top 3 (an inlined helper, a new wrapper, a different
+    caller of a shared helper), when the class name changes, or when the same error is seen once
+    with and once without in-app frames: a collector with a repository root and one without, or an
+    error whose symbolization failed or was skipped (it keeps the agent's frames, without `inApp`).
+    A frame left `unmapped` names the built file and its function as built, so a minifier's names
+    change with every build (flag `unmapped`); a plain JavaScript app with no source maps gets the
+    flag too, although its names are stable.
+
+  A signature with any flag is `unstable`: shown as weak, never hidden. The rule is versioned (`v1:`),
+  so a later rule cannot mix its groups with these.
 
 ## 4. Security limits
 

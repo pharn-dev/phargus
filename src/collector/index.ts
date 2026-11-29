@@ -20,6 +20,14 @@ export type { IgnoredReason, IgnoredRecordHandler } from './record-guard.js';
 export type { AggregatedWindow, WindowError, WindowErrors } from './window.js';
 export type { ErrorFrame } from '../agent/error-record.js';
 export type { ErrorSymbolization, SymbolizeErrorFrames } from './error-symbolization.js';
+export {
+  errorSignature,
+  groupErrors,
+  type ErrorGroup,
+  type ErrorSignature,
+  type ErrorSignatureFlag,
+  type SignableError,
+} from './error-signature.js';
 export { createAlertEvaluator, type Alert, type AlertState } from './alert-evaluator.js';
 export {
   validateAlertRules,
