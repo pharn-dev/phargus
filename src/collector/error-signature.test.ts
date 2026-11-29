@@ -270,4 +270,14 @@ describe('collector — each listed error carries its signature', () => {
     expect(item?.signature).toBe(expectedV1('TypeError', [['total.js', 'computeTotal']]));
     expect(item?.signatureFlags).toEqual(['no-in-app-frames']);
   });
+
+  it('a handled error (captureError) gets the same signature as an uncaught one from the same place', async () => {
+    const collector = createCollector({ windowMs: 1000, capacity: 10 });
+    const handled = { ...error, origin: 'handled', timestamp: NOW + 20 };
+    await collector.consume(Readable.from([sample, error, handled]));
+    const items = collector.windows.snapshot()[0]?.errors?.items ?? [];
+    expect(items.map((item) => item.origin)).toEqual(['uncaught', 'handled']);
+    expect(items[1]?.signature).toMatch(ERROR_SIGNATURE_PATTERN);
+    expect(items[1]?.signature).toBe(items[0]?.signature);
+  });
 });
