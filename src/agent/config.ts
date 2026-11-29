@@ -1,5 +1,6 @@
 import { open, stat } from 'node:fs/promises';
 import path from 'node:path';
+import { COMMIT_VARIABLE } from './commit.js';
 
 /** Resolved agent configuration. `output` is 'stdout', 'none' (disabled) or an absolute file path. */
 export type AgentConfig = Readonly<{
@@ -60,7 +61,9 @@ const VARIABLES: Readonly<Record<string, AgentConfigKey>> = {
   PHARGUS_SPAN_BUFFER: 'spanBuffer',
 };
 
-const VALID_VARIABLES = [...Object.keys(VARIABLES), CONFIG_FILE_VARIABLE].join(', ');
+const VALID_VARIABLES = [...Object.keys(VARIABLES), CONFIG_FILE_VARIABLE, COMMIT_VARIABLE].join(
+  ', ',
+);
 
 /**
  * `PHARGUS_*` names that belong to the `phargus serve` CLI, not the agent. A shell or container
@@ -135,8 +138,9 @@ function parseVariable(name: string, key: AgentConfigKey, text: string): unknown
 
 /**
  * Map PHARGUS_* variables to config keys. Other variables, the CLI's own `PHARGUS_TOKEN` and
- * `PHARGUS_DEBUG`, and the config-file pin `PHARGUS_CONFIG`, are ignored. An unknown PHARGUS_ name
- * is reported once through `warn`, with the valid names, and ignored; an invalid value throws.
+ * `PHARGUS_DEBUG`, the config-file pin `PHARGUS_CONFIG` and `PHARGUS_COMMIT` (read once at start,
+ * see commit.ts), are ignored. An unknown PHARGUS_ name is reported once through `warn`, with the
+ * valid names, and ignored; an invalid value throws.
  */
 export function readConfigEnv(
   env: Readonly<Record<string, string | undefined>>,
@@ -149,7 +153,8 @@ export function readConfigEnv(
       !name.startsWith('PHARGUS_') ||
       text === undefined ||
       CLI_VARIABLES.has(name) ||
-      name === CONFIG_FILE_VARIABLE
+      name === CONFIG_FILE_VARIABLE ||
+      name === COMMIT_VARIABLE
     ) {
       continue;
     }

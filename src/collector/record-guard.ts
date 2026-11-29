@@ -1,5 +1,11 @@
 import { Transform } from 'node:stream';
-import { isSpanRecord, type SpanRecord } from '../agent/span-record.js';
+import { isCommit } from '../agent/commit.js';
+import {
+  HEADER_RECORD_TYPE,
+  isSpanRecord,
+  type HeaderRecord,
+  type SpanRecord,
+} from '../agent/span-record.js';
 
 /**
  * Why a record was skipped: not agent data at all, agent-shaped but unusable, or a sample from a
@@ -130,17 +136,50 @@ export function parseSpanRecord(value: unknown): SpanRecord | undefined {
 }
 
 /**
+ * Rebuild a header line as a fresh object holding only the agent's header fields, the commit in
+ * lowercase. Returns undefined unless `type` is `"header"`, `pid` is a safe integer, and the
+ * optional `commit` (7 to 40 hexadecimal characters) and `commitIgnored` (a non-negative safe
+ * integer) are well-formed.
+ */
+export function parseHeaderRecord(value: unknown): HeaderRecord | undefined {
+  if (!isPlainObject(value) || value['type'] !== HEADER_RECORD_TYPE) {
+    return undefined;
+  }
+  const { pid, commit } = value;
+  const commitIgnored = nonNegativeInt(value['commitIgnored']);
+  if (
+    !Number.isSafeInteger(pid) ||
+    (commit !== undefined && !isCommit(commit)) ||
+    (value['commitIgnored'] !== undefined && commitIgnored === undefined)
+  ) {
+    return undefined;
+  }
+  const header: HeaderRecord = { type: HEADER_RECORD_TYPE, pid: pid as number };
+  if (commit !== undefined) {
+    header.commit = commit.toLowerCase();
+  }
+  if (commitIgnored !== undefined) {
+    header.commitIgnored = commitIgnored;
+  }
+  return header;
+}
+
+/**
  * Deterministic key-membership classification of one parsed record.
- * `span` and `sample` are forwarded; `foreign` and `malformed` are skipped. A sample whose
+ * `span`, `header` and `sample` are used; `foreign` and `malformed` are skipped. A record with
+ * `type: "header"` is a `header` only when `parseHeaderRecord` accepts it, else `malformed`. A sample whose
  * `timestamp` is not a safe integer, or is more than 24 hours ahead of `now`, is `malformed`. A
  * record with `type: "span"` is a `span` only when `parseSpanRecord` accepts it, else `malformed`.
  */
 export function classifyRecord(
   value: unknown,
   now: number = Date.now(),
-): 'sample' | 'span' | 'foreign' | 'malformed' {
+): 'sample' | 'span' | 'header' | 'foreign' | 'malformed' {
   if (isSpanRecord(value)) {
     return parseSpanRecord(value) === undefined ? 'malformed' : 'span';
+  }
+  if (isPlainObject(value) && value['type'] === HEADER_RECORD_TYPE) {
+    return parseHeaderRecord(value) === undefined ? 'malformed' : 'header';
   }
   if (!isPlainObject(value) || value['type'] !== undefined) {
     return 'foreign';
@@ -174,17 +213,19 @@ function warnOtherProcesses(followed: number | undefined, others: number): void 
 
 /**
  * Object-mode Transform that forwards sample records unchanged, hands each well-formed span to
- * `onSpan` as the fresh object `parseSpanRecord` builds (spans are not forwarded), and hands every
- * other record to `onSkip`. A throw from either errors the Transform, so the pipeline rejects.
+ * `onSpan` as the fresh object `parseSpanRecord` builds and each well-formed header to `onHeader`
+ * (spans and headers are not forwarded), and hands every other record to `onSkip`. A throw from
+ * any of them errors the Transform, so the pipeline rejects.
  *
- * One guard serves one `consume()` run and follows one process: the first sample `pid` it sees.
- * A sample with another `pid` is skipped as `other-process`; samples without a `pid` (an older
- * agent) and all spans are forwarded. When the guard is destroyed (its run ended, failed or was
+ * One guard serves one `consume()` run and follows one process: the first sample or header `pid`
+ * it sees. A sample or header with another `pid` is skipped as `other-process`; samples without a
+ * `pid` (an older agent) and all spans are forwarded. When the guard is destroyed (its run ended, failed or was
  * aborted) it emits one process warning saying how many other processes it skipped, if any.
  */
 export function createRecordGuard(
   onSkip: (record: unknown, reason: IgnoredReason) => void,
   onSpan: (span: SpanRecord) => void,
+  onHeader: (header: HeaderRecord) => void = () => {},
 ): Transform {
   let followed: number | undefined;
   const others = new Set<number>();
@@ -192,10 +233,11 @@ export function createRecordGuard(
     objectMode: true,
     transform(chunk: unknown, _encoding, callback): void {
       const span = parseSpanRecord(chunk);
+      const header = span === undefined ? parseHeaderRecord(chunk) : undefined;
       let kind: ReturnType<typeof classifyRecord> | 'other-process' =
-        span === undefined ? classifyRecord(chunk) : 'span';
-      if (kind === 'sample') {
-        const pid = samplePid(chunk as Record<string, unknown>);
+        span !== undefined ? 'span' : header !== undefined ? 'header' : classifyRecord(chunk);
+      if (kind === 'sample' || kind === 'header') {
+        const pid = header?.pid ?? samplePid(chunk as Record<string, unknown>);
         followed ??= pid;
         if (pid !== undefined && pid !== followed) {
           kind = 'other-process';
@@ -211,6 +253,8 @@ export function createRecordGuard(
       try {
         if (kind === 'span') {
           onSpan(span as SpanRecord);
+        } else if (kind === 'header') {
+          onHeader(header as HeaderRecord);
         } else {
           onSkip(chunk, kind);
         }

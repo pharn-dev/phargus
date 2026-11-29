@@ -7,6 +7,17 @@ All notable changes to Phargus are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Every window and span names the commit its process runs. The agent reads `PHARGUS_COMMIT` once at
+  start, or else the first of `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`,
+  `RAILWAY_GIT_COMMIT_SHA`, `HEROKU_BUILD_COMMIT` and `HEROKU_SLUG_COMMIT` that is set, and writes it
+  in one header line (`{"type":"header","pid":…,"commit":"…"}`) before any other line. A value that
+  is not 7 to 40 hexadecimal characters is ignored, counted (`commitIgnored`) and warned about on
+  stderr; the agent never runs `git` or reads `.git`, and with no variable set no header line is
+  written. The collector attaches the commit to windows and spans (`commit`), the dashboard header
+  shows the short sha or "commit unknown", and OTLP resources carry it as `vcs.ref.head.revision`.
+
 ## [0.3.0] - 2026-11-24
 
 ### Added

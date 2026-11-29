@@ -1,4 +1,5 @@
 import type { AgentLossCounters, BackpressureHotspot } from '../agent/index.js';
+import { isCommit } from '../agent/commit.js';
 import { MAX_HOTSPOT_SITE_LENGTH, MAX_WINDOW_HOTSPOTS, type AggregatedWindow } from './window.js';
 
 /** One window as one NDJSON line, newline included. */
@@ -69,8 +70,9 @@ function droppedOf(value: unknown): AgentLossCounters | undefined {
 }
 
 /**
- * Parse one line back into a window. Returns undefined for anything that is not valid JSON or
- * that lacks a safe integer in any field; the result holds exactly the known fields.
+ * Parse one line back into a window. Returns undefined for anything that is not valid JSON, that
+ * lacks a safe integer in any field, or whose optional `commit` is not 7 to 40 hexadecimal
+ * characters; the result holds exactly the known fields.
  */
 export function parseWindowLine(line: string): AggregatedWindow | undefined {
   let raw: unknown;
@@ -105,7 +107,9 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
   const bpMax = int(backpressure.maxStall);
   const bpHotspots = hotspotsOf(backpressure.hotspots);
   const dropped = droppedOf(raw.dropped);
+  const { commit } = raw;
   if (
+    (commit !== undefined && !isCommit(commit)) ||
     start === undefined ||
     end === undefined ||
     count === undefined ||
@@ -143,5 +147,6 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
       hotspots: bpHotspots,
     },
     dropped,
+    ...(commit === undefined ? {} : { commit: commit.toLowerCase() }),
   };
 }

@@ -89,6 +89,7 @@ export const APP_SCRIPT: string =
   function init() {
     var meta = document.querySelector('meta[name="phargus-events"]');
     var statusEl = document.getElementById('status');
+    var commitEl = document.getElementById('commit');
     var droppedEl = document.getElementById('dropped');
     var lagEl = document.getElementById('lag');
     var memoryEl = document.getElementById('memory');
@@ -105,6 +106,7 @@ export const APP_SCRIPT: string =
     if (
       !meta ||
       !statusEl ||
+      !commitEl ||
       !droppedEl ||
       !lagEl ||
       !memoryEl ||
@@ -161,6 +163,18 @@ export const APP_SCRIPT: string =
       }
       renderBackpressure(w.backpressure);
       renderDropped(w.dropped || { samples: 0, spans: 0 });
+      renderCommit(w.commit);
+    }
+
+    /** The short sha of the commit the latest window's process ran, or that it is unknown. */
+    function renderCommit(commit) {
+      if (typeof commit === 'string' && commit !== '') {
+        commitEl.textContent = 'commit ' + commit.slice(0, 7);
+        commitEl.title = commit;
+      } else {
+        commitEl.textContent = 'commit unknown';
+        commitEl.removeAttribute('title');
+      }
     }
 
     function renderDropped(dropped) {

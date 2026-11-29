@@ -7,6 +7,7 @@ import {
   type OtlpSpan,
   type OtlpTracesRequest,
 } from './otlp-types.js';
+import { revisionAttributes } from './otlp-resource.js';
 
 const DEFAULT_SERVICE_NAME = 'phargus';
 const SCOPE_NAME = 'phargus';
@@ -67,7 +68,8 @@ function toOtlpSpan(record: SpanRecord): OtlpSpan {
 
 /**
  * Converts span records to one OTLP/HTTP JSON traces request: one resource, one scope, one
- * span per record in input order. Pure and synchronous. Throws a RangeError for a record with a
+ * span per record in input order. The resource carries `service.name`, and
+ * `vcs.ref.head.revision` when every record carries the same `commit`. Pure and synchronous. Throws a RangeError for a record with a
  * malformed id or a non-integer time or status.
  */
 export function toOtlpTraces(
@@ -84,6 +86,7 @@ export function toOtlpTraces(
               key: 'service.name',
               value: { stringValue: options.serviceName ?? DEFAULT_SERVICE_NAME },
             },
+            ...revisionAttributes(records),
           ],
         },
         scopeSpans: [{ scope: { name: SCOPE_NAME }, spans: records.map(toOtlpSpan) }],

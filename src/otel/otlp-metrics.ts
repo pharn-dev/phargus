@@ -8,6 +8,7 @@ import {
   type OtlpMetricsRequest,
   type OtlpNumberDataPoint,
 } from './otlp-types.js';
+import { revisionAttributes } from './otlp-resource.js';
 
 /**
  * The default `service.instance.id`: one random UUID per loaded module, so every `toOtlpMetrics`
@@ -164,7 +165,8 @@ const SUMS: readonly MetricSpec[] = [
  * result contains only plain objects, arrays and strings. Every numeric field of the window is
  * exported: maxima and last values as gauges, per-window totals as delta sums. The resource carries
  * `service.name`, `service.instance.id` (a per-process UUID unless `serviceInstanceId` is given),
- * `host.name` and `process.pid`. Throws a TypeError for an empty or non-string `serviceInstanceId`.
+ * `host.name`, `process.pid`, and `vcs.ref.head.revision` when every window carries the same
+ * `commit`. Throws a TypeError for an empty or non-string `serviceInstanceId`.
  */
 export function toOtlpMetrics(
   windows: AggregatedWindow | readonly AggregatedWindow[],
@@ -208,10 +210,13 @@ export function toOtlpMetrics(
     resourceMetrics: [
       {
         resource: {
-          attributes: otlpResourceAttributes({
-            serviceName: options.serviceName ?? 'phargus',
-            serviceInstanceId: options.serviceInstanceId ?? DEFAULT_SERVICE_INSTANCE_ID,
-          }),
+          attributes: [
+            ...otlpResourceAttributes({
+              serviceName: options.serviceName ?? 'phargus',
+              serviceInstanceId: options.serviceInstanceId ?? DEFAULT_SERVICE_INSTANCE_ID,
+            }),
+            ...revisionAttributes(list),
+          ],
         },
         scopeMetrics: [{ scope: { name: 'phargus' }, metrics }],
       },

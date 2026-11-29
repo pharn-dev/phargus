@@ -301,6 +301,7 @@ Choose where the agent writes with `PHARGUS_OUTPUT`:
 | `PHARGUS_SPAN_BUFFER`      | `1024`     | spans kept per interval, 0 to 65536; `0` turns request tracing off, samplers stay on           |
 | `PHARGUS_ENABLED`          | `true`     | `false` or `0` turns the agent off: nothing is patched and no config file is read              |
 | `PHARGUS_CONFIG`           | none       | path to the one `.json` config file to load; skips the working-directory lookup                |
+| `PHARGUS_COMMIT`           | none       | the commit the process runs, 7 to 40 hexadecimal characters (see below)                        |
 
 The same keys (`output`, `outputMaxBytes`, `intervalMs`, `queueBound`, `spanBuffer`, `enabled`)
 can go in `phargus.config.json` in the working directory. The file is JSON only and is parsed,
@@ -320,6 +321,24 @@ bound, the agent renames it to `<file>.1` (replacing an older `.1`) and continue
 created with mode `0600`, so at most twice the bound is on disk. Rotation happens between lines,
 so no line is split. If the rename fails, the agent is disabled with one
 `[phargus] agent disabled: ...` line.
+
+The agent reads the commit the process runs once, at start: `PHARGUS_COMMIT`, or else the first of
+these variables that hosting platforms set to the deployed commit in the running process:
+`VERCEL_GIT_COMMIT_SHA` (Vercel), `RENDER_GIT_COMMIT` (Render), `RAILWAY_GIT_COMMIT_SHA`
+(Railway), `HEROKU_BUILD_COMMIT` and `HEROKU_SLUG_COMMIT` (Heroku, with dyno metadata on). Only the
+first one set is read. A value that is not 7 to 40 hexadecimal characters is ignored and counted,
+with one `[phargus] warning:` line on stderr; the process starts normally. The agent never runs
+`git` and never reads `.git`, so with none of these set no commit is recorded. Set
+`PHARGUS_COMMIT` from your build or deploy script, for example
+`PHARGUS_COMMIT=$(git rev-parse HEAD)`, wherever no platform variable is set for you.
+
+The commit goes into one header line, written before any other line:
+`{"type":"header","pid":4100,"commit":"fa1eade47b73733d6312d5abfad33ce9e4068081"}`, or
+`{"type":"header","pid":4100,"commitIgnored":1}` for an ignored value. With none of the variables
+set no header line is written, and the output is exactly the sample and span lines. The
+collector attaches the commit to every window and span of that process (`commit`), the dashboard
+header shows the short sha or "commit unknown", and the OTLP resource carries it as
+`vcs.ref.head.revision`.
 
 `PHARGUS_SPAN_BUFFER=0` keeps the samplers and the backpressure probe and drops request tracing,
 its per-request CPU cost included: nothing wraps `http.Server`, no span line is written and
@@ -374,10 +393,13 @@ monotonic, and their interval is the window.
 The resource carries `service.name` (option `serviceName`, default `phargus`),
 `service.instance.id` (option `serviceInstanceId`, default a random UUID generated once per
 process), `host.name` and `process.pid`, so several instances of one service stay separate series.
+When every window of a request names the same commit, the resource also carries it as
+`vcs.ref.head.revision` (the OpenTelemetry VCS attribute for a revision); the trace exporter does
+the same for spans.
 `host.name` and `process.pid` describe the process that runs the exporter. In the usual setup that
 is the collector process you wire the exporter into, not the monitored app, so they identify the
 collector; set `serviceInstanceId` when you need to tell the monitored instances apart.
-The trace exporter's resource still carries `service.name` only.
+Otherwise the trace exporter's resource carries `service.name` only.
 
 ---
 
