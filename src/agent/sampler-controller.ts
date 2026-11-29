@@ -113,26 +113,39 @@ export function createSamplerController(
   // Reading the event-loop histogram resets it, and a reset also clears the timestamp its own
   // timer measures the next delay from. So a read that runs right after a stall, before that timer
   // has fired and recorded the stall, drops the stall. Node runs an overdue timer right after the
-  // callback that stalled, in the same pass, so a tick never reads at once: it schedules the read
+  // callback that stalled, in the same pass, so a tick does not read at once: it schedules the read
   // READ_DELAY_MS later, which is due after the histogram's next timer. A read that itself runs late
-  // follows a stall that began after the tick; it is put off by READ_DELAY_MS once more.
+  // follows a stall that began after the tick; it is put off by READ_DELAY_MS once more. With an
+  // interval of READ_DELAY_MS or less the tick reads at once: the histogram's 10 ms timer is too
+  // coarse for such an interval anyway, and a delayed read would skip ticks.
   const scheduleRead = (): void => {
     readDueMs = monotonicMs() + READ_DELAY_MS;
-    pending = setTimeout(takeSample, READ_DELAY_MS);
+    pending = setTimeout(onReadDue, READ_DELAY_MS);
     pending.unref();
   };
 
   // Never throws: an uncaught exception from a timer would take the host process down.
-  const takeSample = (): void => {
+  const onReadDue = (): void => {
     pending = undefined;
     try {
-      const nowMs = monotonicMs();
-      if (!readPutOff && nowMs - readDueMs > DEFAULT_RESOLUTION_MS) {
+      if (!readPutOff && monotonicMs() - readDueMs > DEFAULT_RESOLUTION_MS) {
         readPutOff = true;
         scheduleRead();
         return;
       }
-      readPutOff = false;
+    } catch (error) {
+      reportFailure(error);
+      failing = true;
+      return;
+    }
+    readPutOff = false;
+    takeSample();
+  };
+
+  // Never throws, like onReadDue.
+  const takeSample = (): void => {
+    try {
+      const nowMs = monotonicMs();
       const nowIdleMs = idleMs();
       const nowCpuMs = cpuMs();
       const suspendedMs = suspendedMsOf(
@@ -162,6 +175,10 @@ export function createSamplerController(
   };
 
   const tick = (): void => {
+    if (tickIntervalMs <= READ_DELAY_MS) {
+      takeSample();
+      return;
+    }
     if (pending === undefined) {
       try {
         scheduleRead();

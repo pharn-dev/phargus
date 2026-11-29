@@ -114,8 +114,8 @@ context)` from `@pharn-dev/phargus/pharn`, called in `onRequestError` in `instru
   `suspended: { count, totalMs }` field, which persisted windows keep. See `docs/LIMITS.md` §9.
 - A stall that began right after a sampler tick, or was due with it, could vanish from every
   sample: reading the event-loop histogram resets the timestamp its own timer measures from, so a
-  read that ran before that timer had recorded the stall dropped it. A tick now reads its samplers
-  20 ms later, and a read that runs late is put off once more.
+  read that ran before that timer had recorded the stall dropped it. Above a 20 ms interval a tick
+  now reads its samplers 20 ms later, and a read that runs late is put off once more.
 
 ## [0.3.0] - 2026-11-24
 

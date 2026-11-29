@@ -149,9 +149,9 @@ implemented. These are the design's inherent limits and the known gaps in what i
 - **Event loop lag is observed by the loop itself.** A loop blocked completely cannot report
   until it resumes, so the longest stalls are reported late, with their full length. Reading the
   histogram resets it, and the reset also clears the timestamp its 10 ms timer measures from, so
-  the agent reads 20 ms after each tick, once that timer has recorded any stall the tick ran behind,
-  and puts a late read off once more. A stall that begins in the few milliseconds between a read
-  and the histogram's next timer is still not recorded.
+  at an interval above 20 ms the agent reads 20 ms after each tick, once that timer has recorded
+  any stall the tick ran behind, and puts a late read off once more. A stall that begins in the few
+  milliseconds between a read and the histogram's next timer is still not recorded.
 - **A window appears when the next sample arrives, so the figures are one window behind.** The
   collector has no clock: a window closes only when a sample from a later window arrives (or the
   input ends). Each dashboard card shows the end time of the window on display. A frozen app (a

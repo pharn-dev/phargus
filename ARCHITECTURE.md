@@ -75,8 +75,9 @@ with an alert rule.
    context holding its trace id. A sampler controller ticks every `intervalMs`: event loop delay
    (`monitorEventLoopDelay` at an explicit 10 ms resolution, which is subtracted so the values are
    delay beyond the timer interval; a tick after the process was stopped carries `suspendedMs`
-   instead of event loop figures, see `docs/LIMITS.md` §9; each tick reads its samplers 20 ms
-   later, after the histogram's own timer has recorded any stall the tick ran behind), `process.memoryUsage()`, GC entries
+   instead of event loop figures, see `docs/LIMITS.md` §9; above a 20 ms interval each tick reads
+   its samplers 20 ms later, after the histogram's own timer has recorded any stall the tick ran
+   behind), `process.memoryUsage()`, GC entries
    from a `PerformanceObserver`, and the backpressure probe, which wraps `write` on the
    `Writable`, `Duplex` and `http.OutgoingMessage` prototypes and records where writes return
    `false` and how long until `drain`, `finish` or `close`. User code is never edited. An

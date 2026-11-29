@@ -159,25 +159,42 @@ describe('sampler controller — suspensions', () => {
     }
   });
 
-  it('stop() right after a tick cancels the sample that tick scheduled', async () => {
+  it('stop() right after a tick cancels the read that tick scheduled', async () => {
+    const samples: AgentSample[] = [];
+    let stopped = false;
+    const controller = createSamplerController((sample) => samples.push(sample));
+    controller.start(50);
+    // Runs right after each tick (created right after start(), same interval): stops the
+    // controller between the tick and the read it scheduled.
+    const observer = setInterval(() => {
+      if (!stopped) {
+        stopped = true;
+        controller.stop();
+      }
+    }, 50);
+    try {
+      for (let i = 0; i < 100 && !stopped; i += 1) {
+        await delay(5);
+      }
+      await delay(80);
+      expect(stopped).toBe(true);
+      expect(samples).toEqual([]);
+    } finally {
+      clearInterval(observer);
+      controller.stop();
+    }
+  });
+
+  it('an interval of 20 ms or less reads in the tick, one sample per tick', async () => {
     const samples: AgentSample[] = [];
     const controller = createSamplerController((sample) => samples.push(sample));
-    controller.start(20);
-    await waitForSamples(samples, 1);
-    // Block past the next tick, so the interval is overdue, then stop in the same callback chain.
-    const end = Date.now() + 40;
-    while (Date.now() < end) {
-      // spin
-    }
-    await new Promise<void>((resolve) => {
-      setTimeout(() => {
-        controller.stop();
-        resolve();
-      }, 0);
-    });
-    const count = samples.length;
-    await delay(60);
-    expect(samples.length).toBe(count);
+    const startedAt = Date.now();
+    controller.start(5);
+    await delay(200);
+    controller.stop();
+    const elapsed = Date.now() - startedAt;
+    // A read put 20 ms after each tick would give at most one sample per 20 ms.
+    expect(samples.length).toBeGreaterThan(Math.floor(elapsed / 20) + 1);
   });
 
   it('a restart measures the gap from start(), not from the tick before stop()', async () => {
