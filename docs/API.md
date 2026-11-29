@@ -24,6 +24,8 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `PhargusPermissionError` — what `takeHeapSnapshot` rejects with when the Node permission model
   denies the write
 - `SPAN_RECORD_TYPE` — the `type` value of a span line in the NDJSON stream
+- `captureError` — records an error your application handled as an `error` line with origin
+  `handled` (see [Reporting handled errors](#reporting-handled-errors-captureerror) below)
 - `createDeoptParser` — creates a parser for `--trace-deopt` output
 - `currentTraceId` — returns the trace id of the current async context, if any
 - `runWithTrace` — runs a function inside a fresh trace context with a new trace id (it takes no id)
@@ -34,7 +36,8 @@ import: then nothing is patched and no config file is read. A worker thread neve
 
 **Types**
 
-- `AgentLossCounters` — counters for samples and spans the agent dropped
+- `AgentLossCounters` — counters for samples and spans the agent dropped, and `errors`: handled
+  errors over `captureError`'s rate cap (present once above 0)
 - `AgentSample` — one combined sampler reading
 - `AgentSampleLine` — the NDJSON line shape for a sample
 - `AllocationSamplingOptions` — options for `sampleAllocations`
@@ -47,8 +50,8 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `DeoptParserOptions` — options for `createDeoptParser`
 - `ErrorFrame` — one stack frame of an error line: `file`, `line`, `column` and, when named,
   `function`
-- `ErrorOrigin` — how an error reached the agent: `uncaught` or `rejection`
-- `ErrorRecord` — an uncaught error as it appears in the NDJSON stream (`type: "error"`)
+- `ErrorOrigin` — how an error reached the agent: `uncaught`, `rejection` or `handled`
+- `ErrorRecord` — an error as it appears in the NDJSON stream (`type: "error"`)
 - `EventLoopSample` — one event loop delay reading
 - `GcSample` — one garbage collection reading
 - `HeaderRecord` — the NDJSON header line (`type: "header"`): the commit the process runs, written
@@ -60,6 +63,93 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `MemorySample` — one memory reading
 - `SpanRecord` — a trace span as it appears in the NDJSON stream
 - `TraceSpan` — a finished HTTP request span
+
+### Reporting handled errors: `captureError`
+
+Most errors in a server never crash it: a framework catches them and answers 500. The agent sees the
+500 span and not the error behind it, because Node has no hook that reports a caught error. Pass it
+on where your framework catches it:
+
+```js
+import { captureError } from '@pharn-dev/phargus/agent';
+
+captureError(error);
+```
+
+`captureError(error)` writes the same `error` line as an uncaught exception, with origin `handled`
+and the `traceId` of the request in progress, so the collector and the dashboard tie the error to
+that request's span. It:
+
+- accepts any value and never throws. A value that is not an `Error` is recorded by its type:
+  `captureError('text')` has class `string`, `captureError(undefined)` class `undefined`, a plain
+  object class `Object`. Only the value's constructor, `code`, `stack` and (with `errorMessages` on)
+  `message` are read, so a circular object is fine.
+- does nothing while the agent is not running: not imported, disabled (`PHARGUS_ENABLED=false`,
+  `PHARGUS_OUTPUT=none`), in a worker thread, or in the first milliseconds after the import, before
+  the agent has read its config and opened its output. Calling code needs no check.
+- writes through the agent's bounded, drop-oldest output queue, the one sample lines use, and never
+  waits on the output: the process is not exiting, so unlike an uncaught exception nothing is
+  written synchronously.
+- writes at most 10 handled error lines per second. Further calls in that second write nothing; they
+  are counted, cumulatively, in `dropped.errors` on every later sample line (the field appears once
+  it is above 0), and the dashboard shows the count next to the agent's other drops. A hot loop
+  that calls it costs one counter increment per call past the cap.
+- costs nothing until it is called: no request path is patched for it.
+- works from either format: a `require()`d copy reaches the agent an `import` started.
+
+The message is left out unless `errorMessages` is on, as for uncaught errors.
+
+**Express** — an error middleware, registered after your routes. Covered by
+[`examples/express-app`](../examples/express-app/), whose `GET /error` throws:
+
+```js
+app.use((err, req, res, next) => {
+  captureError(err);
+  next(err); // Express's default handler still answers 500
+});
+```
+
+**Fastify** — an `onError` hook. It runs before Fastify's error handler sends the 500. Covered by
+[`examples/fastify-app`](../examples/fastify-app/):
+
+```js
+fastify.addHook('onError', async (request, reply, error) => {
+  captureError(error);
+});
+```
+
+**Next.js** (15 and later) — `onRequestError` in `instrumentation.ts` at the app's root. Next passes
+the error it caught while rendering a Server Component, running a route handler or a Server
+Action. The `NEXT_RUNTIME` check keeps the agent out of the Edge runtime, which has no Node core.
+Covered by [`examples/nextjs-app`](../examples/nextjs-app/):
+
+```ts
+import type { Instrumentation } from 'next';
+
+export async function register() {
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    await import('@pharn-dev/phargus/agent');
+  }
+}
+
+export const onRequestError: Instrumentation.onRequestError = async (error) => {
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    const { captureError } = await import('@pharn-dev/phargus/agent');
+    captureError(error);
+  }
+};
+```
+
+Next's documentation warns that the error may not be the original instance for a Server Component
+render error. In the CORE-525 spike (`docs/reviews/SPIKE-SERVERLESS-NEXTJS-2026-11-29.md`) it was
+the original object, with a `digest` added, for both a Server Component and a route handler error.
+`captureError` never waits on I/O, so the hook does not slow the error response. On a serverless
+function the agent's output is not read by anything, so this recipe is for a Next.js app that runs
+as a long-lived server (`next start`, or `output: 'standalone'`).
+
+The examples run without Express, Fastify or Next installed: the repository adds no dependency for
+them. Each one is a `node:http` app whose hook has the framework's exact signature and is called the
+way the framework calls it.
 
 ## `@pharn-dev/phargus/collector`
 

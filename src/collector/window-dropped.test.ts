@@ -47,6 +47,19 @@ describe('window — agent drop counters', () => {
     });
   });
 
+  it('keeps the handled-error drop counter only when the agent wrote one above 0', () => {
+    expect(windowOf({ samples: 1, spans: 2, errors: 99_990 }).dropped).toEqual({
+      samples: 1,
+      spans: 2,
+      errors: 99_990,
+    });
+    expect(windowOf({ samples: 1, spans: 2, errors: 0 }).dropped).toEqual({ samples: 1, spans: 2 });
+    expect(windowOf({ samples: 1, spans: 2, errors: -1 }).dropped).toEqual({
+      samples: 1,
+      spans: 2,
+    });
+  });
+
   it('counts a malformed counter as 0', () => {
     expect(windowOf('x').dropped).toEqual({ samples: 0, spans: 0 });
     expect(windowOf({ samples: -1, spans: 1.5 }).dropped).toEqual({ samples: 0, spans: 0 });
@@ -88,8 +101,25 @@ describe('window codec — agent drop counters', () => {
     expect(parseWindowLine(serializeWindow(window))).toEqual(window);
   });
 
+  it('round-trips a window with a handled-error drop counter, and reads errors: 0 as absent', () => {
+    const window: AggregatedWindow = { ...base, dropped: { samples: 0, spans: 0, errors: 7 } };
+    expect(parseWindowLine(serializeWindow(window))).toEqual(window);
+    expect(
+      parseWindowLine(JSON.stringify({ ...base, dropped: { samples: 0, spans: 0, errors: 0 } }))
+        ?.dropped,
+    ).toEqual({ samples: 0, spans: 0 });
+  });
+
   it('rejects a line whose `dropped` is present but not well formed', () => {
-    const bad = ['x', null, { samples: 1 }, { samples: 1, spans: -1 }, { samples: 1.5, spans: 0 }];
+    const bad = [
+      'x',
+      null,
+      { samples: 1 },
+      { samples: 1, spans: -1 },
+      { samples: 1.5, spans: 0 },
+      { samples: 1, spans: 0, errors: -1 },
+      { samples: 1, spans: 0, errors: '2' },
+    ];
     for (const dropped of bad) {
       expect(parseWindowLine(JSON.stringify({ ...base, dropped }))).toBeUndefined();
     }

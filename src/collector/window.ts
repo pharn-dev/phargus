@@ -178,13 +178,21 @@ function counter(value: unknown): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
-/** A sample's drop counters; a missing or malformed counter is 0. */
+/**
+ * A sample's drop counters; a missing or malformed counter is 0. `errors` (handled errors over the
+ * agent's cap) is kept only when above 0, as the agent writes it.
+ */
 function droppedOf(value: unknown): AgentLossCounters {
   if (typeof value !== 'object' || value === null) {
     return { samples: 0, spans: 0 };
   }
-  const { samples, spans } = value as Record<string, unknown>;
-  return { samples: counter(samples), spans: counter(spans) };
+  const { samples, spans, errors } = value as Record<string, unknown>;
+  const dropped: AgentLossCounters = { samples: counter(samples), spans: counter(spans) };
+  const handled = counter(errors);
+  if (handled > 0) {
+    dropped.errors = handled;
+  }
+  return dropped;
 }
 
 /** The top MAX_WINDOW_HOTSPOTS sites by totalStall, then events, then site. */

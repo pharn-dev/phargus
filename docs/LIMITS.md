@@ -29,6 +29,10 @@ covers a planned feature that is not built yet. For the security design see [`TH
   `uncaughtException` handler keeps it running through a burst of errors pays one write per error.
   On stdout a full pipe is retried for about 100 ms (100 times, 1 ms apart), then the line is
   dropped, possibly part-written, with one `[phargus] error not recorded: ...` line on stderr.
+- **A handled error costs only when `captureError` is called, and at most 10 lines a second.**
+  Nothing is patched for it. A call builds one `error` line (the same bounds as above) and queues it
+  in the agent's sample lane, without waiting on the output. Past 10 calls in one second a call only
+  increments the `dropped.errors` counter, so an error in a hot loop costs a counter per call.
 - **What a stalled response costs, measured.** On `large` (one 256 KiB `res.write()` per request,
   so nearly every response stalls), the nightly benchmark (`gh workflow run nightly.yml`, which
   runs `node bench/overhead.mjs` with its defaults: 3 rounds of 5 s) on a GitHub `ubuntu-latest`
@@ -235,7 +239,8 @@ covers a planned feature that is not built yet. For the security design see [`TH
   Source files and maps over `maxFileBytes` (default 64 MiB) are not symbolized.
 
 - **Uncaught errors: what the line can and cannot say.** The `error` line records an exception
-  or rejection nobody handled; a caught error is not recorded. Its frames are what the stack string
+  or rejection nobody handled; a caught error is recorded only when the application passes it to
+  `captureError` (origin `handled`). Its frames are what the stack string
   says, unsymbolized (compiled file, line and column; a collector can map them, see below), and
   frames without a source position (`native`, `<anonymous>`, `index 0`) are left out; a message that contains frame-shaped lines is
   read as frames. A throw at the top level of an ES module reaches the agent as `rejection`: Node
@@ -276,6 +281,19 @@ covers a planned feature that is not built yet. For the security design see [`TH
   off the stream, so an error lands in the window open when its frames come back, which can be a
   later one than its arrival. Persisted windows keep the fields; nothing re-symbolizes a window
   restored from disk.
+
+- **Handled errors: what `captureError` can and cannot record.** It records only what the
+  application hands it, from where its framework catches errors; Phargus finds no caught error by
+  itself. A call is not recorded while the agent is not running, which includes the first
+  milliseconds after the import, before the agent has read its config and opened its output. Past
+  the cap of 10 lines in a one-second window (which opens at the first call after the previous one
+  ended) errors are counted in `dropped.errors` and not described: which errors were dropped is not
+  known, and a window's `errors.count` counts only the lines written. A handled line goes through the
+  same drop-oldest queue as samples, so a stalled output can drop it (counted in `dropped.samples`),
+  and it is lost if the process exits before the queue is written. Its `traceId` is the request in
+  whose async context the call runs: a call outside it (a framework hook that runs after the
+  request's context ended) carries none. The Next.js recipe is for a long-lived server; on a
+  serverless function nothing reads the agent's output.
 
 ## 4. Security limits
 

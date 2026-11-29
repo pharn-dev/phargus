@@ -15,7 +15,7 @@ export const MAX_COLLECTED_ERROR_FRAMES = 10;
 const MAX_ERROR_FUTURE_MS = 24 * 60 * 60 * 1000;
 
 const TRACE_ID_PATTERN = /^[0-9a-f]{32}$/;
-const ORIGINS: ReadonlySet<unknown> = new Set(['uncaught', 'rejection']);
+const ORIGINS: ReadonlySet<unknown> = new Set(['uncaught', 'rejection', 'handled']);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
