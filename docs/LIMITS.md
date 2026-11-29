@@ -1,8 +1,8 @@
 # Phargus — Limits
 
 What Phargus does **not** guarantee, stated plainly. Roadmap steps S0 to S7 are
-implemented. These are the design's inherent limits and the known gaps in what is built. For the
-security design see [`THREAT-MODEL.md`](./THREAT-MODEL.md).
+implemented. These are the design's inherent limits and the known gaps in what is built; section 6
+covers a planned feature that is not built yet. For the security design see [`THREAT-MODEL.md`](./THREAT-MODEL.md).
 
 ## 1. Cost and overhead
 
@@ -289,3 +289,27 @@ security design see [`THREAT-MODEL.md`](./THREAT-MODEL.md).
 - **Windows does not apply POSIX directory modes.** A directory made read-only with `chmod` stays
   writable on Windows, so the test that a heap snapshot into a non-writable directory is refused is
   skipped there.
+
+## 6. The pharn.dev link (planned)
+
+**Not built yet.** The link to pharn.dev is decided in
+[`decisions/0001-PHARN-DEV-LINK.md`](./decisions/0001-PHARN-DEV-LINK.md) and ships with the
+exporter (CORE-524). It is off until a key is set, and it sends error locations only, so by design
+it cannot tell some things:
+
+- **Errors that differ only by message look like one error.** The message is never sent, so two
+  errors with the same class, code and frames are the same error to the receiver.
+- **No grouping by route.** The request path and query are never sent, so the receiver cannot say
+  which endpoint an error came from, only which code raised it.
+- **Where, not why.** No variable values, request data or source code are sent: the link points at
+  the line, not at the input that broke it.
+- **The commit is what the deploy says it is.** The commit sha comes from the application's
+  configuration; a wrong value gives a wrong commit, and the frames then point into that commit.
+- **Frames are only as good as the source maps.** Code that is built or bundled without source maps
+  reports locations in the built files. Frames are those V8 records: `Error.stackTraceLimit`
+  (10 by default) caps their number, and async callers that V8 does not keep are missing.
+- **The environment comes from the key.** No environment name is sent; one key used in two
+  environments merges their errors.
+- **Per-commit request counts are counts, not traces** (from phase 3). Requests the agent could
+  not count are sent as their own count, so an error rate per commit is a bound, not an exact
+  figure, whenever that count is above 0.
