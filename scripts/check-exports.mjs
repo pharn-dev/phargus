@@ -85,6 +85,7 @@ const EXPECTED_EXPORTS = {
     'toOtlpMetrics',
     'toOtlpTraces',
   ],
+  './pharn': ['DEFAULT_PHARN_URL', 'buildPharnPayload', 'createPharnExporter', 'createPharnSender'],
 };
 
 const exportedSubpaths = Object.keys(pkg.exports).filter((subpath) => subpath !== './package.json');

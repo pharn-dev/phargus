@@ -14,6 +14,8 @@ export type Counts = {
   droppedSpans: number;
   /** Errors whose frames could not be symbolized; present only with `--repo-root`. */
   symbolizeFailed?: number;
+  /** Errors the pharn.dev link did not deliver; present only with `PHARGUS_PHARN_KEY`. */
+  pharnDropped?: number;
 };
 
 /** True when `PHARGUS_DEBUG` is set to anything non-empty. */
@@ -37,7 +39,8 @@ export function formatCounts(counts: Counts): string {
     ` agent.droppedSamples=${String(counts.droppedSamples)} agent.droppedSpans=${String(counts.droppedSpans)}` +
     (counts.symbolizeFailed === undefined
       ? ''
-      : ` collector.symbolizeFailed=${String(counts.symbolizeFailed)}`)
+      : ` collector.symbolizeFailed=${String(counts.symbolizeFailed)}`) +
+    (counts.pharnDropped === undefined ? '' : ` pharn.dropped=${String(counts.pharnDropped)}`)
   );
 }
 

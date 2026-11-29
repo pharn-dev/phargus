@@ -92,6 +92,16 @@
         "default": "./dist/cjs/otel/index.js"
       }
     },
+    "./pharn": {
+      "import": {
+        "types": "./dist/esm/pharn/index.d.ts",
+        "default": "./dist/esm/pharn/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/pharn/index.d.ts",
+        "default": "./dist/cjs/pharn/index.js"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -135,6 +145,7 @@
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.6",
     "@vitest/coverage-v8": "^5.1.1",
+    "ajv": "^8.20.0",
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",
     "globals": "^17.14.0",

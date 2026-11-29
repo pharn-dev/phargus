@@ -476,9 +476,32 @@ lines and counts them, so a slow consumer cannot slow your app. On Windows, wher
 stdout pipe synchronously, the agent writes that pipe itself from libuv's thread pool, so a stalled
 reader holds one pool thread until it reads again (see [`docs/LIMITS.md`](./docs/LIMITS.md)).
 
-Phargus is one npm package: the six modules are subpath exports, shipped as both ESM and CommonJS.
-`analyzer` runs its CPU-heavy work in Worker Threads. See [`ARCHITECTURE.md`](./ARCHITECTURE.md) for
-the data flow and module boundaries.
+Phargus is one npm package: the seven modules are subpath exports, shipped as both ESM and
+CommonJS. `analyzer` runs its CPU-heavy work in Worker Threads. See
+[`ARCHITECTURE.md`](./ARCHITECTURE.md) for the data flow and module boundaries.
+
+### Optional: send production errors to pharn.dev
+
+Nothing above needs an account, and nothing leaves your machine. If you have a pharn.dev
+workspace, `phargus serve` can send it your errors, grouped by
+[signature](./docs/API.md#pharn-devpharguscollector), so it can point at the line and the commit.
+It is off until you set a key, and only `phargus serve` reads it (the agent ignores it):
+
+```bash
+node --import @pharn-dev/phargus/agent app.mjs | PHARGUS_PHARN_KEY=<key> npx phargus serve --repo-root .
+```
+
+Every 10 seconds it sends one request with the errors seen since the last one: per group the
+class, code, origin (`uncaught`, `rejection`, `handled`), frames (repository-relative path, line,
+column, function name), commit, count, first and last seen, and once the Node.js version. Never the
+message, the stack text, variable values, request paths, headers, host names or absolute paths:
+the payload is built from an allow-list and checked against
+[`docs/schema/production-errors.v1.json`](./docs/schema/production-errors.v1.json). It speaks HTTPS
+only, follows no redirect, and a slow or failing pharn.dev costs `phargus serve` a counter
+(`pharn.dropped` on its `counts:` line), never your app's requests. The rules are in
+[`docs/decisions/0001-PHARN-DEV-LINK.md`](./docs/decisions/0001-PHARN-DEV-LINK.md), the in-process
+API in [`docs/API.md`](./docs/API.md), and what the link cannot tell in
+[`docs/LIMITS.md`](./docs/LIMITS.md) section 6.
 
 ---
 

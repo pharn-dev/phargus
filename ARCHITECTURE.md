@@ -45,7 +45,8 @@ with an alert rule.
 │        │            drop-oldest) → append-only file                │
 │        │ subscribe()                                               │
 │        ├─▶ @pharn-dev/phargus/dashboard: HTTP server, static UI, SSE /events    │
-│        └─▶ @pharn-dev/phargus/otel: OTLP/HTTP JSON metrics and traces (opt-in)  │
+│        ├─▶ @pharn-dev/phargus/otel: OTLP/HTTP JSON metrics and traces (opt-in)  │
+│        └─▶ @pharn-dev/phargus/pharn: error groups to pharn.dev (opt-in, a key)  │
 │                                                                    │
 │ @pharn-dev/phargus/plugin-runner (opt-in, called by your code): rules over     │
 │ windows you pass in, findings returned to the caller               │
@@ -126,7 +127,13 @@ with an alert rule.
    stalled client loses its oldest events, never the server's memory.
 5. **Export and rules (optional).** `@pharn-dev/phargus/otel` exporters do not subscribe themselves: your code
    calls `collector.subscribe(exporter.listener)`, and they send windows as OTLP metrics and spans
-   as OTLP traces. `@pharn-dev/phargus/plugin-runner` does not
+   as OTLP traces. `@pharn-dev/phargus/pharn`'s exporter subscribes the same way (`phargus serve`
+   does it when `PHARGUS_PHARN_KEY` is set): its listener's `error` callback sees every error the
+   collector keeps, after symbolization, groups each interval's errors by signature in bounded
+   memory, and sends one allow-listed request per interval to pharn.dev, one at a time, through a
+   bounded drop-oldest queue. It runs in the collector's process, never the app's. The same payload
+   builder and one-request sender are exported for an in-process reporter where there is no pipe
+   (a serverless function). `@pharn-dev/phargus/plugin-runner` does not
    subscribe: your code calls `runner.run(source, windows)` or `runRules(runner, rules, windows)`
    with windows it chose (for example `collector.windows.snapshot()`), the rules run in a sandboxed
    child process, and the results come back to that caller. Nothing schedules rules, and a finding
@@ -149,9 +156,14 @@ with an alert rule.
 - `src/plugin-runner` — isolated-vm sandbox; reads aggregated data only.
 - `src/otel` (`@pharn-dev/phargus/otel`) — opt-in OTLP/HTTP JSON metrics and trace export; Node core only,
   reads collector output. The agent never imports it.
-- `src/cli` — the `phargus` executable (`phargus serve`). Node core plus the collector, dashboard
-  and analyzer entrypoints (`../collector/index.js`, `../dashboard/index.js`,
-  `../analyzer/index.js`) only; an ESLint rule enforces this. The analyzer is there for error frame
+- `src/pharn` (`@pharn-dev/phargus/pharn`) — the opt-in link to pharn.dev
+  ([`docs/decisions/0001-PHARN-DEV-LINK.md`](./docs/decisions/0001-PHARN-DEV-LINK.md)): payload
+  builder, sender and collector listener. Node core and this package's own files only (it reuses
+  the collector's error signature and request helpers); an ESLint rule enforces this. The agent never
+  imports it, and a test reads the built agent to prove it holds no code that opens a connection.
+- `src/cli` — the `phargus` executable (`phargus serve`). Node core plus the collector, dashboard,
+  analyzer and pharn entrypoints (`../collector/index.js`, `../dashboard/index.js`,
+  `../analyzer/index.js`, `../pharn/index.js`) only; an ESLint rule enforces this. The analyzer is there for error frame
   symbolization (`--repo-root`): the collector takes a symbolizer function and imports nothing from
   the analyzer, so the CLI, or your own code for an in-process collector, wires the two together.
   Nothing imports it, and the agent's ESLint rule rejects any import of it.
@@ -189,9 +201,9 @@ Other modules may import agent files directly (the collector, dashboard and otel
 
 ## Build & module setup
 
-- One npm package (`@pharn-dev/phargus`); the six modules live under `src/` and are exposed as subpath
+- One npm package (`@pharn-dev/phargus`); the seven modules live under `src/` and are exposed as subpath
   exports (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`, `@pharn-dev/phargus/analyzer`, `@pharn-dev/phargus/dashboard`,
-  `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`).
+  `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`, `@pharn-dev/phargus/pharn`).
 - `tsconfig.base.json` (strict) shared by two builds: `tsconfig.esm.json` →
   `dist/esm`, `tsconfig.cjs.json` → `dist/cjs` (`npm run build`).
 - Every subpath ships dual ESM + CJS with a correct `exports` entry (separate types per format).

@@ -133,6 +133,16 @@ Status legend:
   the resource attributes `service.name`, `service.instance.id` (a per-process UUID, or
   `serviceInstanceId`), `host.name` and `process.pid`, and `vcs.ref.head.revision` when every window
   of the request names the same commit (spans the same, beside `service.name`).
+- ✅ Optional link to pharn.dev, in `@pharn-dev/phargus/pharn`, outside the agent core: off until a
+  key is set (`phargus serve` reads `PHARGUS_PHARN_KEY`), it groups each 10 s interval's errors by
+  signature and sends one request with, per group, class, code, origin, frames (repository-relative
+  path, line, column, function; function name only for a frame that is not in-app), commit, count,
+  first and last seen, and the Node.js version, built from an allow-list and checked against
+  `docs/schema/production-errors.v1.json`. Never messages, stack text, request paths or absolute
+  paths. HTTPS only, no redirects, a bounded queue with retries and backoff, a 5-minute pause after
+  a 401, and `pharn.dropped` on the `counts:` line. The payload builder and a one-request sender are
+  exported for an in-process reporter; a Next.js serverless reporter (`waitUntil`) is not built
+  yet.
 
 ## 5. Dashboard
 

@@ -67,7 +67,7 @@ export default tseslint.config(
               message: 'agent code may import only node: builtins and its own files.',
             },
             {
-              regex: '(^|/)(collector|analyzer|dashboard|plugin-runner|otel|cli|shared)(/|$)',
+              regex: '(^|/)(collector|analyzer|dashboard|plugin-runner|otel|pharn|cli|shared)(/|$)',
               message: 'The agent must not import from other modules of this package.',
             },
           ],
@@ -76,8 +76,9 @@ export default tseslint.config(
     },
   },
   {
-    // The CLI is a thin executable over the public APIs: Node core, plus the collector, dashboard
-    // and analyzer (error frame symbolization) through their entrypoints. Nothing imports it back.
+    // The CLI is a thin executable over the public APIs: Node core, plus the collector, dashboard,
+    // analyzer (error frame symbolization) and pharn (the opt-in pharn.dev link) through their
+    // entrypoints. Nothing imports it back.
     files: ['src/cli/**/*.ts'],
     ignores: ['src/cli/**/*.test.ts'],
     rules: {
@@ -90,9 +91,9 @@ export default tseslint.config(
               message: 'CLI code may import only node: builtins and this package.',
             },
             {
-              regex: '^\\.\\./(?!(collector|dashboard|analyzer)/index\\.js$)',
+              regex: '^\\.\\./(?!(collector|dashboard|analyzer|pharn)/index\\.js$)',
               message:
-                'The CLI may reach other modules only through the collector, dashboard and analyzer entrypoints.',
+                'The CLI may reach other modules only through the collector, dashboard, analyzer and pharn entrypoints.',
             },
           ],
         },
@@ -111,6 +112,25 @@ export default tseslint.config(
             {
               regex: '^(?!node:|\\.)',
               message: "otel code may import only node: builtins and this package's own files.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // The pharn.dev link is opt-in and dependency-free: Node core and this package's own files only
+    // (it reuses the collector's request helpers and error signature). The agent never imports it.
+    files: ['src/pharn/**/*.ts'],
+    ignores: ['src/pharn/**/*.test.ts', 'src/pharn/fixtures/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^(?!node:|\\.)',
+              message: "pharn code may import only node: builtins and this package's own files.",
             },
           ],
         },

@@ -172,7 +172,7 @@ See [npm Trusted Publishing documentation](https://docs.npmjs.com/trusted-publis
 - The `publish` workflow run for the merge is green, and the **Releases** page shows `vX.Y.Z` with the
   CHANGELOG section as its notes.
 - `npm view @pharn-dev/phargus version` reports the expected version.
-- Install it from the registry in an empty project and load all six subpaths with both `import` and
+- Install it from the registry in an empty project and load all seven subpaths with both `import` and
   `require`. The workflow already checks the packed artifact, but this confirms registry delivery.
 - For releases made by CI, npm displays provenance for the version. The manual first release is the
   documented exception.
