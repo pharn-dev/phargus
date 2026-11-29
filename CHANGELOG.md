@@ -15,9 +15,21 @@ All notable changes to Phargus are recorded here. The format follows
   `compiler.runAfterProductionCompile`, adds each traced chunk's map to Next's file traces and strips
   its `sourcesContent`. `mapErrorFramesInProcess(frames)` then maps frames in the calling process
   (no worker pool, no `phargus serve`) to the repository path and line, and leaves a frame it cannot
-  map at its built position with `unmapped: true`. Both are new exports of
+  map at its built position with `unmapped: true`; `reportNextError` now maps its frames with it, so
+  an error sent from a function names `lib/thrower.ts` and its line. Both are new exports of
   `@pharn-dev/phargus/analyzer`, with `DEFAULT_MAX_IN_PROCESS_MAP_BYTES` (8 MiB). Checked on Next.js
   16.4.6 under `output: 'standalone'` and on a Vercel preview deployment (`docs/LIMITS.md` section 8).
+- A Next.js error on a serverless function reaches pharn.dev. `reportNextError(error, request,
+context)` from `@pharn-dev/phargus/pharn`, called in `onRequestError` in `instrumentation.ts`,
+  builds the allow-listed payload for that one error and starts one request without making the
+  hook wait: the promise goes to the platform's `waitUntil` (`@vercel/request-context`, no
+  dependency), else it runs on its own with a 5 s timeout, so a route handler's 500 is not delayed.
+  It reads `PHARGUS_PHARN_KEY` (no key: nothing sent, no `fetch`), takes the commit from
+  `VERCEL_GIT_COMMIT_SHA` (or `PHARGUS_COMMIT`), sends frames mapped in-process where the chunk's
+  map was shipped and otherwise at their built position flagged `unmapped`, sends nothing from a
+  non-production `VERCEL_ENV` unless `PHARGUS_PHARN_PREVIEW_KEY` is set, keeps at most 10 requests in flight, and never throws. It does not need
+  `@pharn-dev/phargus/agent`, so no sampler or request tracing starts. `examples/nextjs-app/serverless`
+  is a real Next.js 16 app showing it, installed on its own.
 - An optional link sends error groups to pharn.dev. It is off until a key is set: `phargus serve`
   reads `PHARGUS_PHARN_KEY` (and `PHARGUS_PHARN_URL` for a test intake) from the environment, and
   the agent ignores both. Every 10 seconds it sends one request with the errors seen since the last,

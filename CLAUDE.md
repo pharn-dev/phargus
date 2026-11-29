@@ -86,7 +86,8 @@ phargus/
 ├── examples/
 │   ├── express-app/    # a node:http app with the agent, wired to collector, dashboard, alert
 │   ├── fastify-app/    # a Fastify-style onError hook reporting handled errors with captureError
-│   ├── nextjs-app/     # a Next.js-style onRequestError hook reporting handled errors
+│   ├── nextjs-app/     # a Next.js-style onRequestError hook reporting handled errors; serverless/
+│   │                   #   is a real Next.js 16 app (own package.json, not in the root install)
 │   └── worker-pool/    # Worker Threads, a heap snapshot analysed on the analyzer pool
 ```
 
@@ -110,7 +111,9 @@ phargus/
   spans (traces), Node core only, outside the agent.
 - **pharn** — optional. The link to pharn.dev (`docs/decisions/0001-PHARN-DEV-LINK.md`): off until
   a key is set; a collector listener that sends allow-listed error groups
-  (`docs/schema/production-errors.v1.json`), plus the payload builder and sender for in-process use.
+  (`docs/schema/production-errors.v1.json`), plus the payload builder and sender for in-process use,
+  and `reportNextError`, the in-process reporter for Next.js `onRequestError` on a serverless function
+  (one request per error, handed to `waitUntil`; importing it starts no sampler or tracing).
   Node core only, outside the agent.
 
 ### Dependency boundaries

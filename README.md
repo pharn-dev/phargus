@@ -503,6 +503,11 @@ only, follows no redirect, and a slow or failing pharn.dev costs `phargus serve`
 API in [`docs/API.md`](./docs/API.md), and what the link cannot tell in
 [`docs/LIMITS.md`](./docs/LIMITS.md) section 6.
 
+On a serverless function there is no pipe into `phargus serve`. For Next.js, report each error from
+`onRequestError` in `instrumentation.ts` with `reportNextError` from `@pharn-dev/phargus/pharn`,
+which hands its one request to the platform's `waitUntil`; the recipe is in
+[`examples/nextjs-app`](./examples/nextjs-app/README.md#on-a-serverless-function).
+
 ---
 
 ## Safety and limits
