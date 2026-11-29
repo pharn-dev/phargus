@@ -36,21 +36,30 @@ function writeApp(name: string, source: string): string {
 
 const IDLE = writeApp('idle.mjs', 'setInterval(() => {}, 1000);\n');
 
-// Starts a 1.5 s synchronous loop 1.2 s in, says on stderr when it ended, then idles.
+// Starts a 1.5 s synchronous loop 1.2 s in, says on stderr when it began and ended, then idles.
 const BUSY = writeApp(
   'busy.mjs',
   `setTimeout(() => {
-  const end = Date.now() + 1500;
+  const start = Date.now();
+  const end = start + 1500;
   while (Date.now() < end) {
     // spin
   }
-  process.stderr.write('busy-loop-ended ' + String(Date.now()) + '\\n');
+  process.stderr.write('busy-loop ' + String(start) + ' ' + String(Date.now()) + '\\n');
 }, 1200);
 setInterval(() => {}, 1000);
 `,
 );
 
-const BUSY_ENDED = /busy-loop-ended (\d+)/;
+const BUSY_LOOP = /busy-loop (\d+) (\d+)/;
+
+// Reading the event-loop histogram resets it, and the stall a loop starts before the histogram's
+// 10 ms timer next fires is not recorded (LIMITS.md: up to 10 ms, about 16 ms on Windows, more on a
+// loaded runner). When the busy loop's timer and a read fall due together, the loop starts right
+// after the read and the run proves nothing, so it is run again.
+const BLIND_WINDOW_MS = 30;
+const MAX_ATTEMPTS = 8;
+const BUSY_TEST_TIMEOUT_MS = 120_000;
 
 /** One line per sample, for failure messages: timestamp, event-loop max in ms, suspendedMs. */
 function summary(samples: readonly AgentSampleLine[]): string {
@@ -66,32 +75,53 @@ function summary(samples: readonly AgentSampleLine[]): string {
 /**
  * Runs BUSY and waits until the loop has ended and two samples were taken after it. The first of
  * them is the one the loop delayed: it must carry the stall as event-loop delay (max >= 1 s), and
- * no sample of the run may be a suspension.
+ * no sample of the run may be a suspension. A run whose loop began within BLIND_WINDOW_MS after a
+ * read is started again, up to MAX_ATTEMPTS runs.
  */
 async function expectBusyLoopIsDelay(extraEnv: Record<string, string>): Promise<void> {
-  const run = start(BUSY, extraEnv);
-  const endedAt = (): number | undefined => {
-    const match = BUSY_ENDED.exec(run.stderr());
-    return match === null ? undefined : Number(match[1]);
-  };
-  const after = (): AgentSampleLine[] => {
-    const ended = endedAt();
-    return ended === undefined ? [] : samplesOf(run).filter((sample) => sample.timestamp >= ended);
-  };
-  await waitFor(
-    () => after().length >= 2 || run.exitInfo() !== undefined,
-    30_000,
-    () => diagnostics(run),
+  const blind: string[] = [];
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    const run = start(BUSY, extraEnv);
+    const loop = (): { start: number; end: number } | undefined => {
+      const match = BUSY_LOOP.exec(run.stderr());
+      return match === null ? undefined : { start: Number(match[1]), end: Number(match[2]) };
+    };
+    const after = (): AgentSampleLine[] => {
+      const ended = loop()?.end;
+      return ended === undefined
+        ? []
+        : samplesOf(run).filter((sample) => sample.timestamp >= ended);
+    };
+    await waitFor(
+      () => after().length >= 2 || run.exitInfo() !== undefined,
+      30_000,
+      () => diagnostics(run),
+    );
+    const samples = samplesOf(run);
+    const began = loop()?.start;
+    const message = `samples:\n${summary(samples)}\nbusy loop ${JSON.stringify(loop() ?? null)}\n${run.stderr()}`;
+    expect(run.exitInfo(), message).toBeUndefined();
+    if (
+      began !== undefined &&
+      samples.some(
+        (sample) => sample.timestamp <= began && began - sample.timestamp < BLIND_WINDOW_MS,
+      )
+    ) {
+      blind.push(`attempt ${String(attempt)}: ${message}`);
+      run.child.kill();
+      continue;
+    }
+    const [delayed] = after() as [AgentSampleLine];
+    expect(delayed.eventLoop.max, message).toBeGreaterThanOrEqual(ONE_SECOND_NS);
+    expect(
+      samples.filter((sample) => sample.suspendedMs !== undefined),
+      message,
+    ).toEqual([]);
+    return;
+  }
+  expect.fail(
+    `every busy loop began within ${String(BLIND_WINDOW_MS)} ms after a read:\n${blind.join('\n')}`,
   );
-  const samples = samplesOf(run);
-  const message = `samples:\n${summary(samples)}\nbusy loop ended at ${String(endedAt())}\n${run.stderr()}`;
-  expect(run.exitInfo(), message).toBeUndefined();
-  const [delayed] = after() as [AgentSampleLine];
-  expect(delayed.eventLoop.max, message).toBeGreaterThanOrEqual(ONE_SECOND_NS);
-  expect(
-    samples.filter((sample) => sample.suspendedMs !== undefined),
-    message,
-  ).toEqual([]);
 }
 
 function samplesOf(run: Proc): AgentSampleLine[] {
@@ -157,7 +187,7 @@ describe('agent — a stopped process is not reported as event-loop delay', () =
     async () => {
       await expectBusyLoopIsDelay({});
     },
-    TEST_TIMEOUT_MS,
+    BUSY_TEST_TIMEOUT_MS,
   );
 
   it(
@@ -165,6 +195,6 @@ describe('agent — a stopped process is not reported as event-loop delay', () =
     async () => {
       await expectBusyLoopIsDelay({ PHARGUS_INTERVAL_MS: '100' });
     },
-    TEST_TIMEOUT_MS,
+    BUSY_TEST_TIMEOUT_MS,
   );
 });
