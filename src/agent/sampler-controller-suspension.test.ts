@@ -89,6 +89,97 @@ describe('sampler controller — suspensions', () => {
     }
   });
 
+  it('a stall in a callback due with a tick, run right after it, lands in the first sample after the stall', async () => {
+    const samples: AgentSample[] = [];
+    let armed = false;
+    let endedAt = 0;
+    const controller = createSamplerController((sample) => samples.push(sample));
+    // Created right after start(), with the same interval: it runs right after each tick. On its
+    // first run it schedules a 300 ms stall with the same delay, so the stall is due with the next
+    // tick and runs right after it, before the histogram's own timer can fire. A tick that read
+    // (and reset) the histogram right there dropped the stall.
+    controller.start(50);
+    const observer = setInterval(() => {
+      if (!armed) {
+        armed = true;
+        setTimeout(() => {
+          const end = Date.now() + 300;
+          while (Date.now() < end) {
+            // spin
+          }
+          endedAt = Date.now();
+        }, 50);
+      }
+    }, 50);
+    const after = (): AgentSample | undefined =>
+      endedAt === 0 ? undefined : samples.find((sample) => sample.timestamp >= endedAt);
+    try {
+      for (let i = 0; i < 500 && after() === undefined; i += 1) {
+        await delay(5);
+      }
+      const delayed = after();
+      expect(delayed?.suspendedMs).toBeUndefined();
+      expect(delayed?.eventLoop.max).toBeGreaterThanOrEqual(250_000_000);
+    } finally {
+      clearInterval(observer);
+      controller.stop();
+    }
+  });
+
+  it('a stall that begins right after a tick, before its read, lands in the first sample after the stall', async () => {
+    const samples: AgentSample[] = [];
+    let armed = false;
+    let endedAt = 0;
+    const controller = createSamplerController((sample) => samples.push(sample));
+    // Created right after start(), with the same interval: it runs right after each tick, so its
+    // 300 ms stall begins between the tick and the read the tick scheduled.
+    controller.start(50);
+    const observer = setInterval(() => {
+      if (!armed && samples.length > 0) {
+        armed = true;
+        const end = Date.now() + 300;
+        while (Date.now() < end) {
+          // spin
+        }
+        endedAt = Date.now();
+      }
+    }, 50);
+    const after = (): AgentSample | undefined =>
+      endedAt === 0 ? undefined : samples.find((sample) => sample.timestamp >= endedAt);
+    try {
+      for (let i = 0; i < 500 && after() === undefined; i += 1) {
+        await delay(5);
+      }
+      const delayed = after();
+      expect(delayed?.suspendedMs).toBeUndefined();
+      expect(delayed?.eventLoop.max).toBeGreaterThanOrEqual(250_000_000);
+    } finally {
+      clearInterval(observer);
+      controller.stop();
+    }
+  });
+
+  it('stop() right after a tick cancels the sample that tick scheduled', async () => {
+    const samples: AgentSample[] = [];
+    const controller = createSamplerController((sample) => samples.push(sample));
+    controller.start(20);
+    await waitForSamples(samples, 1);
+    // Block past the next tick, so the interval is overdue, then stop in the same callback chain.
+    const end = Date.now() + 40;
+    while (Date.now() < end) {
+      // spin
+    }
+    await new Promise<void>((resolve) => {
+      setTimeout(() => {
+        controller.stop();
+        resolve();
+      }, 0);
+    });
+    const count = samples.length;
+    await delay(60);
+    expect(samples.length).toBe(count);
+  });
+
   it('a restart measures the gap from start(), not from the tick before stop()', async () => {
     const samples: AgentSample[] = [];
     let offsetMs = 0;

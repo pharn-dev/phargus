@@ -36,7 +36,7 @@ function writeApp(name: string, source: string): string {
 
 const IDLE = writeApp('idle.mjs', 'setInterval(() => {}, 1000);\n');
 
-// Starts a 1.5 s synchronous loop 1.2 s in, then idles.
+// Starts a 1.5 s synchronous loop 1.2 s in, says on stderr when it ended, then idles.
 const BUSY = writeApp(
   'busy.mjs',
   `setTimeout(() => {
@@ -44,10 +44,55 @@ const BUSY = writeApp(
   while (Date.now() < end) {
     // spin
   }
+  process.stderr.write('busy-loop-ended ' + String(Date.now()) + '\\n');
 }, 1200);
 setInterval(() => {}, 1000);
 `,
 );
+
+const BUSY_ENDED = /busy-loop-ended (\d+)/;
+
+/** One line per sample, for failure messages: timestamp, event-loop max in ms, suspendedMs. */
+function summary(samples: readonly AgentSampleLine[]): string {
+  return samples
+    .map(
+      (sample) =>
+        `${String(sample.timestamp)} max=${String(Math.round(sample.eventLoop.max / 1e6))}ms` +
+        (sample.suspendedMs === undefined ? '' : ` suspendedMs=${String(sample.suspendedMs)}`),
+    )
+    .join('\n');
+}
+
+/**
+ * Runs BUSY and waits until the loop has ended and two samples were taken after it. The first of
+ * them is the one the loop delayed: it must carry the stall as event-loop delay (max >= 1 s), and
+ * no sample of the run may be a suspension.
+ */
+async function expectBusyLoopIsDelay(extraEnv: Record<string, string>): Promise<void> {
+  const run = start(BUSY, extraEnv);
+  const endedAt = (): number | undefined => {
+    const match = BUSY_ENDED.exec(run.stderr());
+    return match === null ? undefined : Number(match[1]);
+  };
+  const after = (): AgentSampleLine[] => {
+    const ended = endedAt();
+    return ended === undefined ? [] : samplesOf(run).filter((sample) => sample.timestamp >= ended);
+  };
+  await waitFor(
+    () => after().length >= 2 || run.exitInfo() !== undefined,
+    30_000,
+    () => diagnostics(run),
+  );
+  const samples = samplesOf(run);
+  const message = `samples:\n${summary(samples)}\nbusy loop ended at ${String(endedAt())}\n${run.stderr()}`;
+  expect(run.exitInfo(), message).toBeUndefined();
+  const [delayed] = after() as [AgentSampleLine];
+  expect(delayed.eventLoop.max, message).toBeGreaterThanOrEqual(ONE_SECOND_NS);
+  expect(
+    samples.filter((sample) => sample.suspendedMs !== undefined),
+    message,
+  ).toEqual([]);
+}
 
 function samplesOf(run: Proc): AgentSampleLine[] {
   return run
@@ -72,6 +117,15 @@ describe('agent — a stopped process is not reported as event-loop delay', () =
         30_000,
         () => diagnostics(run),
       );
+      // Stop it while its event loop waits, as a suspended instance does: mid-interval, 40 ms after
+      // a sample line. A process stopped inside a callback shows the stop as delay (LIMITS.md).
+      const seen = samplesOf(run).length;
+      await waitFor(
+        () => samplesOf(run).length > seen,
+        30_000,
+        () => diagnostics(run),
+      );
+      await sleep(40);
       const stoppedAt = Date.now();
       run.child.kill('SIGSTOP');
       try {
@@ -88,11 +142,12 @@ describe('agent — a stopped process is not reported as event-loop delay', () =
         () => diagnostics(run),
       );
       const [resumed, next] = afterResume() as [AgentSampleLine, AgentSampleLine];
-      expect(resumed.suspendedMs, diagnostics(run)).toBeGreaterThanOrEqual(2500);
-      expect(resumed.eventLoop.max).toBeLessThanOrEqual(ONE_SECOND_NS);
-      expect(resumed.eventLoop.p99).toBeLessThanOrEqual(ONE_SECOND_NS);
-      expect(resumed.eventLoop.mean).toBeLessThanOrEqual(ONE_SECOND_NS);
-      expect(next.suspendedMs).toBeUndefined();
+      const message = `stopped at ${String(stoppedAt)}; samples:\n${summary(samplesOf(run))}`;
+      expect(resumed.suspendedMs ?? 0, message).toBeGreaterThanOrEqual(2500);
+      expect(resumed.eventLoop.max, message).toBeLessThanOrEqual(ONE_SECOND_NS);
+      expect(resumed.eventLoop.p99, message).toBeLessThanOrEqual(ONE_SECOND_NS);
+      expect(resumed.eventLoop.mean, message).toBeLessThanOrEqual(ONE_SECOND_NS);
+      expect(next.suspendedMs, message).toBeUndefined();
     },
     TEST_TIMEOUT_MS,
   );
@@ -100,15 +155,7 @@ describe('agent — a stopped process is not reported as event-loop delay', () =
   it(
     'a real 1.5 s busy loop at the default interval is event-loop delay, not a suspension',
     async () => {
-      const run = start(BUSY);
-      const stalled = (): AgentSampleLine | undefined =>
-        samplesOf(run).find((sample) => sample.eventLoop.max >= ONE_SECOND_NS);
-      await waitFor(
-        () => stalled() !== undefined,
-        30_000,
-        () => diagnostics(run),
-      );
-      expect(samplesOf(run).filter((sample) => sample.suspendedMs !== undefined)).toEqual([]);
+      await expectBusyLoopIsDelay({});
     },
     TEST_TIMEOUT_MS,
   );
@@ -116,15 +163,7 @@ describe('agent — a stopped process is not reported as event-loop delay', () =
   it(
     'a 1.5 s busy loop at a 100 ms interval passes the 1 s gap bound and is still event-loop delay',
     async () => {
-      const run = start(BUSY, { PHARGUS_INTERVAL_MS: '100' });
-      const stalled = (): AgentSampleLine | undefined =>
-        samplesOf(run).find((sample) => sample.eventLoop.max >= ONE_SECOND_NS);
-      await waitFor(
-        () => stalled() !== undefined,
-        30_000,
-        () => diagnostics(run),
-      );
-      expect(samplesOf(run).filter((sample) => sample.suspendedMs !== undefined)).toEqual([]);
+      await expectBusyLoopIsDelay({ PHARGUS_INTERVAL_MS: '100' });
     },
     TEST_TIMEOUT_MS,
   );
