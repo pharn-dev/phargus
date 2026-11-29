@@ -326,3 +326,26 @@ it cannot tell some things:
 - **Per-commit request counts are counts, not traces** (from phase 3). Requests the agent could
   not count are sent as their own count, so an error rate per commit is a bound, not an exact
   figure, whenever that count is above 0.
+
+## 7. Serverless platforms
+
+Checked on Next.js 16.4.6 and Node 24, run locally; see
+[`reviews/SPIKE-SERVERLESS-NEXTJS-2026-11-29.md`](./reviews/SPIKE-SERVERLESS-NEXTJS-2026-11-29.md).
+Nothing was run on Vercel itself.
+
+- **A Next.js app run as a server is supported.** Under `next start` or the `output: 'standalone'`
+  `server.js`, the agent loads from `instrumentation.ts` `register()` (dynamic import, guarded by
+  `NEXT_RUNTIME === 'nodejs'`), samples, and traces requests like any `node:http` server.
+- **On a serverless function (Vercel, AWS Lambda and the like) only errors are supported.** There is
+  no pipe into `phargus serve`: sample and span lines go to the function's log. A suspended instance
+  runs no timer, and the first sample after it resumes reports the whole suspension as event-loop
+  delay (a 10 s freeze showed as a 10 s stall). Lines still queued when the platform stops an
+  instance are lost.
+- **Errors need the send to finish before the instance is suspended.** Next.js awaits
+  `onRequestError` before a route handler's response, so a slow send delays the 500, and does not
+  await it for a Server Component error, so the send outlives the response. Neither is safe on
+  serverless; nothing sends errors from a function yet.
+- **Frames point into bundled chunks.** They map back to the source file and line only through the
+  chunk's `.map` file. Next.js writes server maps by default, but the standalone output leaves the
+  chunk maps out, and a Vercel function is packaged the same way, so a deployed function probably
+  has no map to read.
