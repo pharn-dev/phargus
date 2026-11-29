@@ -76,8 +76,8 @@ with an alert rule.
    (`monitorEventLoopDelay` at an explicit 10 ms resolution, which is subtracted so the values are
    delay beyond the timer interval; a tick after the process was stopped carries `suspendedMs`
    instead of event loop figures, see `docs/LIMITS.md` §9; above a 20 ms interval each tick reads
-   its samplers 20 ms later, after the histogram's own timer has recorded any stall the tick ran
-   behind), `process.memoryUsage()`, GC entries
+   its samplers only once the histogram's own timer has recorded after it, so a stall the tick ran
+   behind is not reset away), `process.memoryUsage()`, GC entries
    from a `PerformanceObserver`, and the backpressure probe, which wraps `write` on the
    `Writable`, `Duplex` and `http.OutgoingMessage` prototypes and records where writes return
    `false` and how long until `drain`, `finish` or `close`. User code is never edited. An

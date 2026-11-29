@@ -19,6 +19,8 @@ export type EventLoopSampler = {
   disable(): void;
   /** Read the current window, then reset so the next window starts fresh. */
   sample(): EventLoopSample;
+  /** Delays recorded since the last `sample()`: it grows each time the histogram's timer records. */
+  count(): number;
 };
 
 /** Timer interval of the underlying `monitorEventLoopDelay` histogram, in whole milliseconds. */
@@ -49,6 +51,9 @@ export function createEventLoopSampler(): EventLoopSampler {
             };
       histogram.reset();
       return result;
+    },
+    count(): number {
+      return histogram.count;
     },
   };
 }

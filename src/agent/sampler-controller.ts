@@ -52,6 +52,9 @@ export type SamplerControllerOptions = {
 /** How long after a tick the controller reads its samplers: two event-loop histogram intervals. */
 const READ_DELAY_MS = 2 * DEFAULT_RESOLUTION_MS;
 
+/** How many times a read waits READ_DELAY_MS more for the histogram's timer to record. */
+const MAX_READ_PUT_OFFS = 10;
+
 /** The event-loop figures of a window the process spent stopped: none, like an empty histogram. */
 const NO_EVENT_LOOP: EventLoopSample = Object.freeze({ min: 0, max: 0, mean: 0, p50: 0, p99: 0 });
 
@@ -85,9 +88,11 @@ export function createSamplerController(
   const backpressure = createBackpressureProbe();
   let timer: NodeJS.Timeout | undefined;
   let pending: NodeJS.Timeout | undefined;
-  /** When the pending read is due, on `monotonicMs`, and whether it was already put off once. */
+  /** When the pending read is due, on `monotonicMs`, and how often it was put off. */
   let readDueMs = 0;
-  let readPutOff = false;
+  let readPutOffs = 0;
+  /** The histogram's record count when the tick ran, or when a late read saw a stall just end. */
+  let countMark = 0;
   let failing = false;
   let tickIntervalMs = 0;
   let lastTickMs = 0;
@@ -111,13 +116,16 @@ export function createSamplerController(
   };
 
   // Reading the event-loop histogram resets it, and a reset also clears the timestamp its own
-  // timer measures the next delay from. So a read that runs right after a stall, before that timer
-  // has fired and recorded the stall, drops the stall. Node runs an overdue timer right after the
-  // callback that stalled, in the same pass, so a tick does not read at once: it schedules the read
-  // READ_DELAY_MS later, which is due after the histogram's next timer. A read that itself runs late
-  // follows a stall that began after the tick; it is put off by READ_DELAY_MS once more. With an
-  // interval of READ_DELAY_MS or less the tick reads at once: the histogram's 10 ms timer is too
-  // coarse for such an interval anyway, and a delayed read would skip ticks.
+  // timer measures the next delay from. So a read that runs after a stall but before that timer
+  // has fired again, and so recorded the stall, drops the stall. Node runs an overdue timer right
+  // after the callback that stalled, in the same pass, so a tick does not read at once: it notes
+  // the histogram's record count and schedules the read READ_DELAY_MS later. The read waits
+  // READ_DELAY_MS more, at most MAX_READ_PUT_OFFS times, until the histogram has recorded since
+  // the tick; a read that runs late follows a stall that began after the tick, so it notes the
+  // count again and waits for a record after that stall. Waiting on the record, not on a delay,
+  // holds with coarse timers too (about 15.6 ms on Windows). With an interval of READ_DELAY_MS or
+  // less the tick reads at once: the 10 ms histogram is too coarse for it, and waits would skip
+  // ticks.
   const scheduleRead = (): void => {
     readDueMs = monotonicMs() + READ_DELAY_MS;
     pending = setTimeout(onReadDue, READ_DELAY_MS);
@@ -128,17 +136,23 @@ export function createSamplerController(
   const onReadDue = (): void => {
     pending = undefined;
     try {
-      if (!readPutOff && monotonicMs() - readDueMs > DEFAULT_RESOLUTION_MS) {
-        readPutOff = true;
-        scheduleRead();
-        return;
+      if (readPutOffs < MAX_READ_PUT_OFFS) {
+        // Late by more than READ_DELAY_MS: a stall ran; a coarse timer alone is late by less.
+        const late = monotonicMs() - readDueMs > READ_DELAY_MS;
+        if (late || eventLoop.count() <= countMark) {
+          if (late) {
+            countMark = eventLoop.count();
+          }
+          readPutOffs += 1;
+          scheduleRead();
+          return;
+        }
       }
     } catch (error) {
       reportFailure(error);
       failing = true;
       return;
     }
-    readPutOff = false;
     takeSample();
   };
 
@@ -181,6 +195,8 @@ export function createSamplerController(
     }
     if (pending === undefined) {
       try {
+        countMark = eventLoop.count();
+        readPutOffs = 0;
         scheduleRead();
       } catch (error) {
         reportFailure(error);
@@ -218,7 +234,6 @@ export function createSamplerController(
       timer = undefined;
       clearTimeout(pending);
       pending = undefined;
-      readPutOff = false;
       eventLoop.disable();
       gc.disable();
       backpressure.disable();

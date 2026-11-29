@@ -115,7 +115,8 @@ context)` from `@pharn-dev/phargus/pharn`, called in `onRequestError` in `instru
 - A stall that began right after a sampler tick, or was due with it, could vanish from every
   sample: reading the event-loop histogram resets the timestamp its own timer measures from, so a
   read that ran before that timer had recorded the stall dropped it. Above a 20 ms interval a tick
-  now reads its samplers 20 ms later, and a read that runs late is put off once more.
+  now reads its samplers only once the histogram's timer has recorded after it (or after a stall
+  that made the read late), checking every 20 ms for at most 200 ms.
 
 ## [0.3.0] - 2026-11-24
 
