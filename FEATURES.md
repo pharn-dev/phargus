@@ -30,6 +30,15 @@ Status legend:
   no diagnostics-channel subscription, no `AsyncLocalStorage`; `currentTraceId()` is `undefined`).
   The variable is read before anything is patched; `spanBuffer: 0` in a config file switches
   tracing off once the file is read. Measured costs: `docs/LIMITS.md` §1.
+- ✅ Each process names the commit it runs: the agent reads `PHARGUS_COMMIT` once at start, or
+  else the first of `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`, `RAILWAY_GIT_COMMIT_SHA`,
+  `HEROKU_BUILD_COMMIT` and `HEROKU_SLUG_COMMIT` that is set. A value must be 7 to 40 hexadecimal
+  characters; anything else is ignored, counted in the header line's `commitIgnored` and warned
+  about once on stderr. The agent never runs `git` and never reads `.git`. The commit goes into one
+  header line, the first line the process writes; with no variable set there is no header line.
+  The collector attaches the commit to every window and span of that process, the dashboard header
+  shows the short sha (or that the commit is unknown), and the OTLP resource carries it as
+  `vcs.ref.head.revision`.
 - ✅ CLI: `phargus serve` reads the agent's NDJSON from stdin or a file and serves the dashboard,
   so `node --import @pharn-dev/phargus/agent app.mjs | npx phargus serve` is the whole setup.
   Loopback by default; a non-loopback `--host` requires a token. ESM-only, not an `exports` subpath.
@@ -96,7 +105,8 @@ Status legend:
   pause, backpressure events and stalls, and the window's sample and late-sample counts (maxima and
   last values as gauges, per-window totals as delta sums; the list is in the README). Metrics carry
   the resource attributes `service.name`, `service.instance.id` (a per-process UUID, or
-  `serviceInstanceId`), `host.name` and `process.pid`.
+  `serviceInstanceId`), `host.name` and `process.pid`, and `vcs.ref.head.revision` when every window
+  of the request names the same commit (spans the same, beside `service.name`).
 
 ## 5. Dashboard
 
@@ -109,6 +119,8 @@ Status legend:
   of event loop p99, heap used and RSS, GC total pause, and backpressure total stall, labelled with
   the line's maximum. The figures show the latest window.
 - ✅ Trace detail / waterfall view of recent requests.
+- ✅ The header shows the short sha of the commit the latest window's process ran, or "commit
+  unknown" when it named none.
 - ⬜ Time-range scrubbing of recent windows: the sparklines cover the last 300 windows, with no
   way to pick a range.
 - ✅ Exposure/auth model: loopback without a token, any other bind requires one; `Host`/`Origin`

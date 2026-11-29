@@ -68,6 +68,18 @@ export type CollectorListener = {
   span?(span: SpanRecord): void;
 };
 
+/**
+ * `record` with the run's commit attached, as a new object, or `record` itself when the run's
+ * process wrote no commit. Every record the collector keeps from a run goes through here, so a
+ * new record kind gets the commit the same way windows and spans do.
+ */
+export function withCommit<T extends object>(
+  record: T,
+  commit: string | undefined,
+): T & { commit?: string } {
+  return commit === undefined ? record : { ...record, commit };
+}
+
 /** A sink is an object with `send` and `close`; a configuration object is told its factory. */
 function checkSink(sink: unknown, index: number): AlertSink {
   const { send, close, type } = (sink ?? {}) as Record<string, unknown>;
@@ -190,21 +202,28 @@ export function createCollector(options: CollectorOptions): Collector {
       };
     },
     async consume(source: Readable | AsyncIterable<unknown>): Promise<void> {
+      // The commit this run's process named in its header line; absent until (and unless) one does.
+      let commit: string | undefined;
       const guard = createRecordGuard(
         (record, reason) => {
           ignored = ignored >= Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : ignored + 1;
           onIgnored?.(record, reason);
         },
         (span) => {
-          spans.push(span);
-          emit('span', span);
+          const stored = withCommit(span, commit);
+          spans.push(stored);
+          emit('span', stored);
+        },
+        (header) => {
+          commit = header.commit;
         },
       );
       const aggregator = createWindowAggregator({ windowMs });
       const recordWindows = new Transform({
         objectMode: true,
-        transform(window: AggregatedWindow, _encoding, callback): void {
+        transform(closed: AggregatedWindow, _encoding, callback): void {
           try {
+            const window = withCommit(closed, commit);
             windows.push(window);
             // Hands the window to the persistence queue without waiting for the disk.
             queue?.push(window);

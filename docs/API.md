@@ -47,6 +47,8 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `DeoptParserOptions` — options for `createDeoptParser`
 - `EventLoopSample` — one event loop delay reading
 - `GcSample` — one garbage collection reading
+- `HeaderRecord` — the NDJSON header line (`type: "header"`): the commit the process runs, written
+  once before any other line, only when a commit variable is set
 - `HeapSnapshotOptions` — options for `takeHeapSnapshot`
 - `HeapSnapshotResult` — the result of `takeHeapSnapshot`
 - `HeapSpaceEntry` — one V8 heap space reading

@@ -17,6 +17,7 @@ export function renderPage(): string {
 <body>
 <header>
 <h1>Phargus</h1>
+<p id="commit">commit unknown</p>
 <p id="status">connecting</p>
 <p id="dropped" hidden></p>
 </header>

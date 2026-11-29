@@ -33,6 +33,8 @@ export type AggregatedWindow = {
   };
   /** The agent's cumulative drop counters from the window's last sample (0 when missing). */
   dropped: AgentLossCounters;
+  /** The commit the process ran, from its header line; absent when it named none. */
+  commit?: string;
 };
 
 /** The open, mutable state of a window while samples are still being added. */

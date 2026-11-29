@@ -75,14 +75,17 @@ with an alert rule.
 2. **Transport out of the agent.** Each tick drains the span buffer (`spanBuffer`, default 1024 spans) into the span
    lane, then queues one sample line in the sample lane. Both lanes are bounded by `queueBound`
    and drop their oldest line when full; sample lines are always written before span lines, so
-   spans cannot evict samples. One `stream/promises` `pipeline()` writes to stdout or a file
+   spans cannot evict samples. When a commit variable is set (`PHARGUS_COMMIT`, or one a hosting
+   platform sets), one header line naming the commit (or counting a value that is not one) is
+   queued first, before any sample. One `stream/promises` `pipeline()` writes to stdout or a file
    without ever making the app wait. Every sample line carries cumulative
    `dropped: { samples, spans }` counters.
 3. **Aggregation (collector).** `createNdjsonDecoder()` turns the byte stream into parsed objects
    with bounded memory per line, skipping and counting lines that are not JSON objects
    (`invalid`) or are longer than `maxLineBytes` (`oversized`). `collector.consume()` takes any
    parsed records and runs a `pipeline()` of Transform streams. A record guard comes first: it
-   forwards sample and span records and skips and counts the rest in `collector.ignored`, as
+   forwards sample and span records, reads the header line's commit for the run (the collector
+   attaches it to every window and span it keeps from that run), and skips and counts the rest in `collector.ignored`, as
    `foreign` (not agent data) or `malformed` (agent-shaped but unusable), with an optional
    `onIgnored` hook. A sample whose `timestamp` is not a safe integer, or is more than 24 hours
    ahead of the collector's `Date.now()`, is `malformed`. Each run follows the first sample `pid`

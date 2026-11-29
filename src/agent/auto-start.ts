@@ -4,6 +4,7 @@ import { open, rename } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { Writable } from 'node:stream';
 import { isMainThread } from 'node:worker_threads';
+import { readCommit, type CommitReading } from './commit.js';
 import { loadAgentConfig, readConfigEnv } from './config.js';
 import {
   DEFAULT_SPAN_BUFFER_SIZE,
@@ -17,8 +18,13 @@ import { assertPermission } from './permission.js';
 import { createSamplerController } from './sampler-controller.js';
 import type { AgentSample } from './sampler-controller.js';
 import type { SpanDrain } from './span-buffer.js';
-import { SPAN_RECORD_TYPE } from './span-record.js';
-import type { AgentLossCounters, AgentSampleLine, SpanRecord } from './span-record.js';
+import { HEADER_RECORD_TYPE, SPAN_RECORD_TYPE } from './span-record.js';
+import type {
+  AgentLossCounters,
+  AgentSampleLine,
+  HeaderRecord,
+  SpanRecord,
+} from './span-record.js';
 
 /** Mode for a newly created output file: owner read/write only. An existing file keeps its mode. */
 const AGENT_OUTPUT_FILE_MODE = 0o600;
@@ -237,12 +243,26 @@ function reportOnce(err: unknown): void {
   }
 }
 
+/** One `[phargus] warning:` line on stderr; it never throws. The value itself is not echoed. */
+function warnOnStderr(message: string): void {
+  try {
+    process.stderr.write(`[phargus] warning: ${message}\n`);
+  } catch {
+    // A warning must never throw into the monitored process; stderr is the only channel.
+  }
+}
+
 export type AgentExportOptions = {
   /** Bound of each output lane: sample lines and span lines are queued separately. */
   queueBound: number;
 };
 
 export type AgentExport = {
+  /**
+   * Queue the header line for a commit reading: the commit, or the count of an ignored value.
+   * Writes nothing when the reading holds neither. Call it once, before any sample.
+   */
+  exportHeader(reading: CommitReading): void;
   /** Move the tracer's buffered spans into the span lane. Throws what the drain throws. */
   flushSpans(): void;
   /** Queue one sample line carrying the cumulative loss counters. */
@@ -272,6 +292,19 @@ export function createAgentExport(
     spans: tracerDrops + exporter.droppedSpans,
   });
   return {
+    exportHeader(reading: CommitReading): void {
+      if (reading.commit === undefined && reading.ignored === 0) {
+        return;
+      }
+      const header: HeaderRecord = { type: HEADER_RECORD_TYPE, pid: process.pid };
+      if (reading.commit !== undefined) {
+        header.commit = reading.commit;
+      }
+      if (reading.ignored > 0) {
+        header.commitIgnored = reading.ignored;
+      }
+      exporter.export(header);
+    },
     flushSpans(): void {
       const result = drain();
       tracerDrops += result.dropped;
@@ -309,6 +342,13 @@ async function start(): Promise<void> {
   }
   const destination = openAgentOutput(config.output, config.outputMaxBytes);
   const output = createAgentExport(destination, { queueBound: config.queueBound }, drainSpans);
+  const commit = readCommit(process.env);
+  if (commit.variable !== undefined && commit.ignored > 0) {
+    warnOnStderr(
+      `ignoring ${commit.variable}: expected 7 to 40 hexadecimal characters; no commit is recorded`,
+    );
+  }
+  output.exportHeader(commit);
   let disable = (err: unknown): void => {
     reportOnce(err);
   };

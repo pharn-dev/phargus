@@ -61,6 +61,13 @@ h2 {
   color: var(--muted);
 }
 
+#commit {
+  margin: 0;
+  font-size: 0.9rem;
+  font-family: ui-monospace, monospace;
+  color: var(--muted);
+}
+
 #status {
   margin: 0;
   font-size: 0.9rem;

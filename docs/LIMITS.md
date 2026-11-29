@@ -184,6 +184,17 @@ covers a planned feature that is not built yet. For the security design see [`TH
   (the default) that destination is `process.stdout`, so the app's writes to stdout are ignored
   too, and a stalled stdout reader never shows up as a hotspot. Set `PHARGUS_OUTPUT` to a file to
   see them.
+- **The commit is what a variable says, not what runs.** The agent records the commit from
+  `PHARGUS_COMMIT` or a platform variable (`VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`,
+  `RAILWAY_GIT_COMMIT_SHA`, `HEROKU_BUILD_COMMIT`, `HEROKU_SLUG_COMMIT`) and checks only that it is
+  7 to 40 hexadecimal characters. It never runs `git` and never reads `.git`. A wrong variable (a
+  stale `PHARGUS_COMMIT` baked into an image, a value copied from another app) gives a wrong commit,
+  and Phargus cannot tell. Only the first variable set is read: a `PHARGUS_COMMIT` that is not a
+  commit is ignored and counted (`commitIgnored` in the header line) and no platform variable is
+  used in its place. The commit travels in the one header line a process writes first: a collector
+  that starts reading partway through the output (a rotated `<file>.1`, a `tail` of a running
+  app's log) never sees it, and its windows and spans carry no commit. An OTLP request carries
+  `vcs.ref.head.revision` only when all of its windows (or spans) name the same commit.
 - **Windows are aggregates.** Percentiles over a time window hide what happened inside it, and
   counters use integer math, so very small or very large values are bounded by the unit chosen.
 - **Windows follow sample timestamps, not the collector's clock.** A sample whose `timestamp` is

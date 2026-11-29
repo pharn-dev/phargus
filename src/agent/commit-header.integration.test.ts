@@ -1,0 +1,137 @@
+import { spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+import { cleanup, repoRoot, tempDir } from '../../test/support.js';
+import { createCollector, createNdjsonDecoder } from '../collector/index.js';
+import { COMMIT_VARIABLES } from './commit.js';
+
+// The built agent in a real process: the commit it reads at start reaches the collector's windows
+// and spans through the header line, and a value that is not a commit is ignored without stopping
+// anything.
+
+const AGENT_ENTRY = pathToFileURL(join(repoRoot, 'dist', 'esm', 'agent', 'auto.js')).href;
+const INTERVAL_MS = 25;
+const SHA = 'fa1eade47b73733d6312d5abfad33ce9e4068081';
+
+/** Serves two requests, stays alive for about ten sampling intervals, then exits on its own. */
+const APP = `
+import { createServer, get } from 'node:http';
+const server = createServer((req, res) => res.end('ok'));
+server.listen(0, '127.0.0.1', async () => {
+  const port = server.address().port;
+  for (let i = 0; i < 2; i += 1) {
+    await new Promise((resolve, reject) => {
+      get({ host: '127.0.0.1', port, path: '/r' + i, agent: false }, (res) => {
+        res.on('end', resolve);
+        res.resume();
+      }).on('error', reject);
+    });
+  }
+  server.close();
+  setTimeout(() => {}, ${String(INTERVAL_MS * 10)});
+});
+`;
+
+/** The test's environment without any PHARGUS_* or commit variable, plus `extra`. */
+function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(process.env)) {
+    if (
+      value !== undefined &&
+      !name.startsWith('PHARGUS_') &&
+      name !== 'NODE_OPTIONS' &&
+      !COMMIT_VARIABLES.includes(name)
+    ) {
+      env[name] = value;
+    }
+  }
+  return { ...env, PHARGUS_INTERVAL_MS: String(INTERVAL_MS), ...extra };
+}
+
+type Run = { stdout: string; stderr: string; lines: Array<Record<string, unknown>> };
+
+/** Runs the app under the built agent; it must exit 0 on its own. */
+function runApp(extra: Record<string, string>): Run {
+  const dir = tempDir('phargus-commit-');
+  const app = join(dir, 'app.mjs');
+  writeFileSync(app, APP);
+  const child = spawnSync(process.execPath, ['--import', AGENT_ENTRY, app], {
+    cwd: dir,
+    env: childEnv(extra),
+    encoding: 'utf8',
+    timeout: 30_000,
+  });
+  expect(child.error, String(child.error)).toBeUndefined();
+  expect(child.status, `child exited ${String(child.status)}:\n${child.stderr}`).toBe(0);
+  const lines = child.stdout
+    .split('\n')
+    .filter((line) => line.length > 0)
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+  return { stdout: child.stdout, stderr: child.stderr, lines };
+}
+
+async function collect(stdout: string) {
+  const collector = createCollector({ windowMs: INTERVAL_MS * 2, capacity: 1024 });
+  await pipeline(Readable.from([stdout]), createNdjsonDecoder(), (records) =>
+    collector.consume(records),
+  );
+  return collector;
+}
+
+afterAll(cleanup);
+
+describe('the commit the process runs', () => {
+  it('with PHARGUS_COMMIT set to a valid sha, the header line names it and every window and span in the collector carries it', async () => {
+    const run = runApp({ PHARGUS_COMMIT: SHA });
+    expect(run.stderr).toBe('');
+    expect(run.lines[0]).toEqual({ type: 'header', pid: expect.any(Number), commit: SHA });
+    expect(run.lines.filter((line) => line['type'] === 'header')).toHaveLength(1);
+
+    const collector = await collect(run.stdout);
+    const windows = collector.windows.snapshot();
+    const spans = collector.spans.snapshot();
+    expect(windows.length).toBeGreaterThan(0);
+    expect(spans).toHaveLength(2);
+    for (const record of [...windows, ...spans]) {
+      expect(record.commit).toBe(SHA);
+    }
+    expect(collector.ignored).toBe(0);
+  }, 120_000);
+
+  it.each([
+    ['not-a-sha', 'not-a-sha'],
+    ['a value 10,000 characters long', 'f'.repeat(10_000)],
+  ])(
+    'with PHARGUS_COMMIT set to %s, no commit is recorded, the value is counted, and the process runs normally',
+    async (_label, value) => {
+      const run = runApp({ PHARGUS_COMMIT: value, VERCEL_GIT_COMMIT_SHA: SHA });
+      expect(run.lines[0]).toEqual({ type: 'header', pid: expect.any(Number), commitIgnored: 1 });
+      expect(run.stderr).toContain('[phargus] warning: ignoring PHARGUS_COMMIT');
+      expect(run.stderr).not.toContain(value);
+      expect(run.stdout).not.toContain(SHA);
+
+      const collector = await collect(run.stdout);
+      expect(collector.windows.snapshot().length).toBeGreaterThan(0);
+      expect(collector.spans.snapshot()).toHaveLength(2);
+      for (const record of [...collector.windows.snapshot(), ...collector.spans.snapshot()]) {
+        expect(record).not.toHaveProperty('commit');
+      }
+    },
+    120_000,
+  );
+
+  it('with no variable set, no header line is written: every line is a sample or a span, as before', () => {
+    const run = runApp({});
+    expect(run.stderr).toBe('');
+    expect(run.lines.length).toBeGreaterThan(0);
+    expect(run.lines[0]).not.toHaveProperty('type');
+    for (const line of run.lines) {
+      expect([undefined, 'span']).toContain(line['type']);
+      expect(line).not.toHaveProperty('commit');
+    }
+  }, 120_000);
+});

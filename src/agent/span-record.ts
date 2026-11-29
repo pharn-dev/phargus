@@ -4,7 +4,27 @@ import type { TraceSpan } from './span-buffer.js';
 /** Discriminator on a span line; sample lines carry no `type`. */
 export const SPAN_RECORD_TYPE = 'span';
 
-export type SpanRecord = { type: typeof SPAN_RECORD_TYPE } & TraceSpan;
+/**
+ * A span line. The agent never writes `commit` on it: the collector sets it from the process's
+ * header line, so a stored span names the commit its process ran.
+ */
+export type SpanRecord = { type: typeof SPAN_RECORD_TYPE; commit?: string } & TraceSpan;
+
+/** Discriminator on the header line. */
+export const HEADER_RECORD_TYPE = 'header';
+
+/**
+ * The header line: at most one per process, written before any other line, and only when there is
+ * something to say. `commit` is the commit the process runs (7 to 40 lowercase hexadecimal
+ * characters, from `PHARGUS_COMMIT` or a platform variable); `commitIgnored` counts a variable that
+ * was set to something else, which was ignored. Without either, no header line is written.
+ */
+export type HeaderRecord = {
+  type: typeof HEADER_RECORD_TYPE;
+  pid: number;
+  commit?: string;
+  commitIgnored?: number;
+};
 
 /**
  * Cumulative integer counts of records the agent discarded since it started, as carried on every
