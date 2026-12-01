@@ -7,11 +7,15 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/protect-trusted-paths.cjs"
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/protect-trusted-paths.cjs"],
+            "onFailure": "block"
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR}\"/.claude/hooks/enforce-writes-scope.cjs"
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/enforce-writes-scope.cjs"],
+            "onFailure": "block"
           }
         ]
       }
