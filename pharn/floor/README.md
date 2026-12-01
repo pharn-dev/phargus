@@ -101,13 +101,18 @@ never evaluates a `judge` string (no LLM).
 ## Wire the write-guard hooks
 
 Two `PreToolUse` hooks are wired in `.claude/settings.json` (committed), both on
-`Write|Edit|MultiEdit|NotebookEdit`; a deny from **either** blocks. **Wire them with the command form that
-ships** — `node "${CLAUDE_PROJECT_DIR}"/.claude/hooks/<guard>.cjs`. Claude Code runs a hook in Claude's
+`Write|Edit|MultiEdit|NotebookEdit`; a deny from **either** blocks. **Wire them in the exec form that ships**
+(`7.33.0`) — `"command": "node"`, `"args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/<guard>.cjs"]`,
+`"onFailure": "block"` — so Claude Code starts `node` with no shell and a project path holding a space, `"`, a
+backtick or `$` reaches the guard as one argument; it needs Claude Code 2.1.139 or later (`pharn/LIMITS.md §7`).
+The shell form shipped from `6.1.0` to `7.32.x`, `node "${CLAUDE_PROJECT_DIR}"/.claude/hooks/<guard>.cjs`, still
+starts, with the path-character bound §7 names. Claude Code runs a hook in Claude's
 _current_ directory, so a relative `node .claude/hooks/…` stops starting after any `cd` into a
 subdirectory: node exits 1, which Claude Code treats as a non-blocking error, and both guards go silently
 off (measured; the shipped form until `6.1.0`). Each guard then judges the **git working tree that contains
 Claude's current directory** — a subdirectory keeps the repo root, a session inside a worktree is judged as
-that worktree — and `pharn/LIMITS.md §7` states the bounds that remain. **`protect-trusted-paths.cjs` (fix #2)**
+that worktree — read from the hook payload's `cwd`, because Claude Code does not always start a hook there (a
+desktop-app worktree session started it in the main checkout; `7.26.2`), and `pharn/LIMITS.md §7` states the bounds that remain. **`protect-trusted-paths.cjs` (fix #2)**
 blocks any write to a protected path. Paths are matched **repo-relative and exact**, case-folded, against
 the guard's own location (plus the work tree Claude is in, when it belongs to the same repository) — never
 by bare basename, so a user's own `docs/ARCHITECTURE.md` stays writable. **Git metadata is denied too**: any

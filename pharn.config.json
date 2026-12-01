@@ -1,8 +1,8 @@
 {
-  "pharnVersion": "0.22.0",
-  "skillsVersion": "7.25.6",
+  "pharnVersion": "0.23.0",
+  "skillsVersion": "7.33.2",
   "repo": "pharn-dev/pharn-oss",
-  "commit": "94347bc8c0d82e4ead431d0bb5d8f4ff12e895bd",
+  "commit": "d360d887a3d287bfe272c21673d9b2b2e9b91921",
   "installedAt": "2026-11-04T12:12:43.208Z",
   "models": {
     "stages": {
@@ -11,11 +11,11 @@
         "effort": "high"
       },
       "spec": {
-        "model": "opus",
+        "model": "fable",
         "effort": "high"
       },
       "plan": {
-        "model": "opus",
+        "model": "fable",
         "effort": "high"
       },
       "grill": {
@@ -43,7 +43,7 @@
         "effort": "high"
       },
       "review": {
-        "model": "opus",
+        "model": "fable",
         "effort": "high"
       },
       "memory-promote": {
@@ -216,5 +216,5 @@
   "testResults": {
     "test": "vitest-json"
   },
-  "updatedAt": "2026-11-25T19:21:37.325Z"
+  "updatedAt": "2026-12-01T16:20:12.043Z"
 }
