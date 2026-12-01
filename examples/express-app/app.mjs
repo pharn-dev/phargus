@@ -60,9 +60,11 @@ function reportErrors(err, req, res, next) {
 }
 
 // What Express does after the last error middleware calls next(err): answer 500, or end a response
-// that has already started.
+// that has already started. `err` is the value `next(err)` passes on; the response does not
+// include it.
 function finalHandler(res) {
-  return () => {
+  return (err) => {
+    void err;
     if (!res.headersSent) {
       text(res, 500, 'internal error\n');
     } else {

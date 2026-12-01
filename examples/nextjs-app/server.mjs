@@ -3,8 +3,8 @@ import { onRequestError, register } from './instrumentation.js';
 
 // A stand-in for the Next.js server, so the recipe in instrumentation.js runs without installing
 // Next: it sets NEXT_RUNTIME as Next's Node.js runtime does, calls register() once before serving,
-// and when a route handler throws it awaits onRequestError(error, request, context) with the
-// arguments Next passes, then answers 500.
+// and when a route handler throws it awaits onRequestError(error), then answers 500. Next also
+// passes the request and the route context; the recipe does not use them.
 
 const HOST = '127.0.0.1';
 const PREFIX = '[nextjs-app] ';
@@ -34,11 +34,7 @@ async function serve(req, res) {
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
   } catch (error) {
     // Next awaits the hook for a route handler error before it sends the 500.
-    await onRequestError(
-      error,
-      { path: req.url ?? '/', method: req.method ?? 'GET', headers: req.headers },
-      { routerKind: 'App Router', routePath: pathname, routeType: 'route' },
-    );
+    await onRequestError(error);
     res.writeHead(500).end('internal error\n');
   }
 }
