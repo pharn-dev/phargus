@@ -7,6 +7,8 @@ All notable changes to Phargus are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-01
+
 ### Added
 
 - The pharn.dev link says how much traffic each commit served, so "no errors since the deploy" can
