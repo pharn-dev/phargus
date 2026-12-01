@@ -50,14 +50,14 @@ describe('captureError', () => {
   it('AC-2: captureError(undefined), captureError("text") and captureError(circularObject) do not throw, with or without a running agent', () => {
     const values: unknown[] = [undefined, 'text', circular(), null, 42, hostile()];
     for (const value of values) {
-      expect(captureError(value)).toBeUndefined();
+      expect(captureError(value) === undefined).toBe(true);
     }
     const { written, recorder } = recorderWithClock();
     setCaptureErrorSink((error) => {
       recorder.record(error);
     });
     for (const value of values) {
-      expect(captureError(value)).toBeUndefined();
+      expect(captureError(value) === undefined).toBe(true);
     }
     expect(written.map((record) => record.class)).toEqual([
       'undefined',
@@ -75,7 +75,7 @@ describe('captureError', () => {
     setCaptureErrorSink(() => {
       throw new Error('sink failed');
     });
-    expect(captureError(new Error('x'))).toBeUndefined();
+    expect(captureError(new Error('x')) === undefined).toBe(true);
   });
 
   it('without an agent there is no sink, so nothing is recorded', () => {

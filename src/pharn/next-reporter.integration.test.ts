@@ -93,9 +93,10 @@ afterEach(async () => {
 
 describe('reportNextError', () => {
   it('a Server Component error and a route handler error each reach the receiver once, with the commit from VERCEL_GIT_COMMIT_SHA', async () => {
-    expect(reportNextError(serverComponentError(), RENDER_REQUEST, RENDER_CONTEXT, options())).toBe(
-      undefined,
-    );
+    expect(
+      reportNextError(serverComponentError(), RENDER_REQUEST, RENDER_CONTEXT, options()) ===
+        undefined,
+    ).toBe(true);
     reportNextError(routeHandlerError(), ROUTE_REQUEST, ROUTE_CONTEXT, options());
 
     await waitFor(
@@ -517,25 +518,39 @@ describe('@pharn-dev/phargus/pharn without the agent', () => {
   it('importing the built entry and reporting an error starts neither the sampler nor request tracing', () => {
     for (const format of ['esm', 'cjs'] as const) {
       const entry = join(repoRoot, 'dist', format, 'pharn', 'index.js');
-      const script =
+      // PROBE_ENTRY is the built entry. The script is fixed text, so a character in the path
+      // cannot change what node runs.
+      const body =
         format === 'esm'
-          ? `const m = await import(${JSON.stringify(pathToFileURL(entry).href)});`
-          : `const m = require(${JSON.stringify(entry)});`;
-      const body = `${script}
-        const http = await import('node:http');
-        const emit = http.Server.prototype.emit;
-        m.reportNextError(new Error('x'), {}, {}, { env: {} });
-        process.stdout.write(JSON.stringify({
-          agent: globalThis[Symbol.for('phargus.agent')] !== undefined,
-          patched: http.Server.prototype.emit !== emit || emit !== (await import('node:events')).EventEmitter.prototype.emit,
-          timers: process.getActiveResourcesInfo().filter((r) => r === 'Timeout' || r === 'Immediate'),
-        }));`;
+          ? `const { pathToFileURL } = await import('node:url');
+const entry = process.env.PROBE_ENTRY;
+if (typeof entry !== 'string' || entry.length === 0) throw new Error('PROBE_ENTRY is required');
+const m = await import(pathToFileURL(entry).href);
+const http = await import('node:http');
+const events = await import('node:events');
+const emit = http.Server.prototype.emit;
+m.reportNextError(new Error('x'), {}, {}, { env: {} });
+process.stdout.write(JSON.stringify({
+  agent: globalThis[Symbol.for('phargus.agent')] !== undefined,
+  patched: http.Server.prototype.emit !== emit || emit !== events.EventEmitter.prototype.emit,
+  timers: process.getActiveResourcesInfo().filter((r) => r === 'Timeout' || r === 'Immediate'),
+}));`
+          : `const entry = process.env.PROBE_ENTRY;
+if (typeof entry !== 'string' || entry.length === 0) throw new Error('PROBE_ENTRY is required');
+const m = require(entry);
+const http = require('node:http');
+const events = require('node:events');
+const emit = http.Server.prototype.emit;
+m.reportNextError(new Error('x'), {}, {}, { env: {} });
+process.stdout.write(JSON.stringify({
+  agent: globalThis[Symbol.for('phargus.agent')] !== undefined,
+  patched: http.Server.prototype.emit !== emit || emit !== events.EventEmitter.prototype.emit,
+  timers: process.getActiveResourcesInfo().filter((r) => r === 'Timeout' || r === 'Immediate'),
+}));`;
       const run = spawnSync(
         process.execPath,
-        format === 'esm'
-          ? ['--input-type=module', '-e', body]
-          : ['-e', `(async () => { ${body} })()`],
-        { env: cliEnv(), encoding: 'utf8', timeout: 30_000 },
+        format === 'esm' ? ['--input-type=module', '-e', body] : ['-e', body],
+        { env: cliEnv({ PROBE_ENTRY: entry }), encoding: 'utf8', timeout: 30_000 },
       );
       expect(run.stderr).toBe('');
       expect(JSON.parse(run.stdout)).toEqual({ agent: false, patched: false, timers: [] });
