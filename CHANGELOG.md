@@ -9,6 +9,15 @@ All notable changes to Phargus are recorded here. The format follows
 
 ### Added
 
+- `collector.regression` compares the running commit with the previous one, over the windows the
+  collector keeps (CORE-529): the median event-loop p99 and the median heap after GC, each with the
+  two commits, the two values and how many windows each was taken over. A measure is a
+  `regression` when it rose by at least 25 % and 5 ms (p99) or 16 MiB (heap), and
+  `not-enough-data` while either commit has fewer than 20 windows. It is advisory and goes to no
+  alert sink; a new `regression` listener event and dashboard event carry it. The dashboard lists
+  it and marks each commit change on its sparklines. Request time per route is not compared: spans
+  carry no route template. `docs/LIMITS.md` section 10 states what a regression cannot tell you.
+
 - The OTLP exporters take `retries` and `backoffMs`, named and validated as in the webhook sink
   (CORE-602). A batch is sent again after a 429, 502, 503 or 504, a network error or a timeout;
   the wait doubles from `backoffMs` with jitter and a `Retry-After` header replaces it (one longer

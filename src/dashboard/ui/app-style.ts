@@ -138,6 +138,13 @@ section {
   stroke: var(--muted);
 }
 
+.trend-commit {
+  stroke: var(--reconnecting);
+  stroke-width: 1;
+  stroke-dasharray: 3 2;
+  vector-effect: non-scaling-stroke;
+}
+
 .trend-max {
   margin: 2px 0 0;
   font-size: 0.8rem;
@@ -145,13 +152,15 @@ section {
   font-variant-numeric: tabular-nums;
 }
 
-#alerts {
+#alerts,
+#regression {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-#alerts li {
+#alerts li,
+#regression li {
   padding: 6px 0;
   border-top: 1px solid var(--border);
   font-size: 0.9rem;
@@ -169,11 +178,18 @@ section {
   overflow-wrap: anywhere;
 }
 
-#alerts li:first-child {
+#regression li.verdict-regression {
+  color: var(--error);
+}
+
+#alerts li:first-child,
+#regression li:first-child {
   border-top: 0;
 }
 
 #alerts-empty,
+#regression-empty,
+.advisory,
 #waterfall-empty {
   margin: 0;
   color: var(--muted);

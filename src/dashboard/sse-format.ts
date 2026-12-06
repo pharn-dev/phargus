@@ -1,5 +1,8 @@
 /** One SSE event; JSON.stringify never emits a raw newline, so `data:` is always one line. */
-export function formatEvent(event: 'window' | 'alert' | 'span', payload: unknown): string {
+export function formatEvent(
+  event: 'window' | 'alert' | 'span' | 'regression',
+  payload: unknown,
+): string {
   return `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
 }
 

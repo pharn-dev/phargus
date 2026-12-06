@@ -1,4 +1,4 @@
-import { buildSparkline } from './sparkline-model.js';
+import { buildCommitMarks, buildSparkline } from './sparkline-model.js';
 import { buildWaterfall } from './waterfall-model.js';
 
 /**
@@ -29,6 +29,10 @@ export const APP_SCRIPT: string =
 
   var buildSparkline = ` +
   buildSparkline.toString() +
+  String.raw`;
+
+  var buildCommitMarks = ` +
+  buildCommitMarks.toString() +
   String.raw`;
 
   function formatMs(ns) {
@@ -104,6 +108,8 @@ export const APP_SCRIPT: string =
     var waterfallEl = document.getElementById('waterfall');
     var waterfallEmptyEl = document.getElementById('waterfall-empty');
     var waterfallDroppedEl = document.getElementById('waterfall-dropped');
+    var regressionEl = document.getElementById('regression');
+    var regressionEmptyEl = document.getElementById('regression-empty');
     var windowEndEls = document.querySelectorAll('.window-end');
 
     if (
@@ -122,7 +128,9 @@ export const APP_SCRIPT: string =
       !errorsEmptyEl ||
       !waterfallEl ||
       !waterfallEmptyEl ||
-      !waterfallDroppedEl
+      !waterfallDroppedEl ||
+      !regressionEl ||
+      !regressionEmptyEl
     ) {
       console.error('phargus dashboard: the page is missing an expected element');
       if (statusEl) {
@@ -221,11 +229,29 @@ export const APP_SCRIPT: string =
         svg.appendChild(line);
         lines.push(line);
       }
+      var marks = document.createElementNS(SVG_NS, 'g');
+      svg.appendChild(marks);
       var maxEl = document.createElement('p');
       maxEl.className = 'trend-max';
       figureEl.parentNode.insertBefore(maxEl, figureEl.nextSibling);
       figureEl.parentNode.insertBefore(svg, maxEl);
-      return { lines: lines, maxEl: maxEl };
+      return { lines: lines, marks: marks, maxEl: maxEl };
+    }
+
+    /** One dashed vertical line per commit change, at the window where the new commit starts. */
+    function drawCommitMarks(marksEl, xs) {
+      while (marksEl.firstChild) {
+        marksEl.removeChild(marksEl.firstChild);
+      }
+      for (var i = 0; i < xs.length; i += 1) {
+        var line = document.createElementNS(SVG_NS, 'line');
+        line.setAttribute('class', 'trend-commit');
+        line.setAttribute('x1', String(xs[i]));
+        line.setAttribute('x2', String(xs[i]));
+        line.setAttribute('y1', '0');
+        line.setAttribute('y2', String(TREND_HEIGHT));
+        marksEl.appendChild(line);
+      }
     }
 
     // The last MAX_WINDOWS windows' figures, oldest first; each trend draws some of their keys.
@@ -238,6 +264,12 @@ export const APP_SCRIPT: string =
     ];
 
     function drawTrends() {
+      var commitXs = buildCommitMarks(
+        recent.map(function (figures) {
+          return figures.commit;
+        }),
+        MAX_WINDOWS,
+      );
       for (var t = 0; t < trends.length; t += 1) {
         var trend = trends[t];
         var series = trend.keys.map(function (key) {
@@ -250,7 +282,53 @@ export const APP_SCRIPT: string =
           trend.view.lines[j].setAttribute('points', sparkline.points[j]);
         }
         trend.view.maxEl.textContent = recent.length === 0 ? '' : 'max ' + trend.format(sparkline.max);
+        drawCommitMarks(trend.view.marks, commitXs);
       }
+    }
+
+    var REGRESSION_UNITS = { 'eventLoop.p99': formatMs, heapAfterGc: formatMiB };
+
+    /** One commit's side: short sha, median (– with no windows) and how many windows it holds. */
+    function describeSide(side, format) {
+      return (
+        side.commit.slice(0, 7) +
+        ' ' +
+        (side.windows === 0 ? '–' : format(side.value)) +
+        ' (' +
+        side.windows +
+        ' windows)'
+      );
+    }
+
+    /** The running commit against the previous one: one line per measure, replaced on each report. */
+    function renderRegression(report) {
+      while (regressionEl.firstChild) {
+        regressionEl.removeChild(regressionEl.firstChild);
+      }
+      var comparisons = report.comparisons || [];
+      for (var i = 0; i < comparisons.length; i += 1) {
+        var c = comparisons[i];
+        var format = REGRESSION_UNITS[c.measure] || String;
+        var item = document.createElement('li');
+        item.className = 'verdict-' + c.verdict;
+        item.textContent =
+          c.measure +
+          ': ' +
+          c.verdict.replace(/-/g, ' ') +
+          ' — ' +
+          describeSide(c.previous, format) +
+          ' → ' +
+          describeSide(c.current, format);
+        regressionEl.appendChild(item);
+      }
+      regressionEmptyEl.hidden = comparisons.length > 0;
+    }
+
+    function clearRegression() {
+      while (regressionEl.firstChild) {
+        regressionEl.removeChild(regressionEl.firstChild);
+      }
+      regressionEmptyEl.hidden = false;
     }
 
     function renderBackpressure(bp) {
@@ -461,6 +539,7 @@ export const APP_SCRIPT: string =
         rss: w.memory.rssLast,
         gc: w.gc.totalPause,
         stall: w.backpressure.totalStall,
+        commit: typeof w.commit === 'string' ? w.commit : undefined,
       });
       if (recent.length > MAX_WINDOWS) {
         recent.shift();
@@ -483,7 +562,12 @@ export const APP_SCRIPT: string =
       if (parsed === null) {
         return;
       }
-      if (parsed.event !== 'window' && parsed.event !== 'alert' && parsed.event !== 'span') {
+      if (
+        parsed.event !== 'window' &&
+        parsed.event !== 'alert' &&
+        parsed.event !== 'span' &&
+        parsed.event !== 'regression'
+      ) {
         return;
       }
       try {
@@ -497,6 +581,8 @@ export const APP_SCRIPT: string =
           }
         } else if (parsed.event === 'span') {
           addSpan(payload);
+        } else if (parsed.event === 'regression') {
+          renderRegression(payload);
         } else {
           addAlert(payload);
         }
@@ -564,6 +650,7 @@ export const APP_SCRIPT: string =
           }
           backoffMs = BACKOFF_START_MS;
           clearAlerts();
+          clearRegression();
           clearErrors();
           clearTrends();
           clearWaterfall();

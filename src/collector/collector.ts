@@ -13,6 +13,7 @@ import { createWindowAggregator } from './window-aggregator.js';
 import { createWindowStore, type PersistOptions } from './window-store.js';
 import { createPersistQueue, DEFAULT_PERSIST_QUEUE_SIZE } from './persist-queue.js';
 import { createNewSinceCommitTracker } from './new-since-commit.js';
+import { compareCommits, type CommitRegressionReport } from './commit-regression.js';
 import {
   createErrorSymbolizationStage,
   symbolizationWarning,
@@ -72,6 +73,11 @@ export type Collector = {
   readonly ignored: number;
   /** Error symbolization counters across all runs; undefined without `symbolizeErrorFrames`. */
   readonly symbolization: ErrorSymbolization | undefined;
+  /**
+   * The running commit against the previous one, over the windows kept (advisory), as of the
+   * latest window; undefined until a window names a commit and an earlier kept window names another.
+   */
+  readonly regression: CommitRegressionReport | undefined;
   subscribe(listener: CollectorListener): () => void;
   consume(source: Readable | AsyncIterable<unknown>): Promise<void>;
   close(): Promise<void>;
@@ -88,6 +94,8 @@ export type CollectorListener = {
    * first 10 errors; this sees all of them.
    */
   error?(error: ErrorRecord): void;
+  /** After each window, when `collector.regression` has a report: that report. */
+  regression?(report: CommitRegressionReport): void;
 };
 
 /**
@@ -146,6 +154,7 @@ export function createCollector(options: CollectorOptions): Collector {
           },
         };
   let ignored = 0;
+  let regression: CommitRegressionReport | undefined;
   const windows = createRingBuffer<AggregatedWindow>(capacity);
   const alerts = createRingBuffer<Alert>(capacity);
   const spans = createRingBuffer<SpanRecord>(options.spanCapacity ?? DEFAULT_SPAN_CAPACITY);
@@ -248,6 +257,9 @@ export function createCollector(options: CollectorOptions): Collector {
       return ignored;
     },
     symbolization,
+    get regression(): CommitRegressionReport | undefined {
+      return regression;
+    },
     subscribe(listener: CollectorListener): () => void {
       listeners.add(listener);
       return (): void => {
@@ -313,6 +325,10 @@ export function createCollector(options: CollectorOptions): Collector {
             queue?.push(window);
             emit('window', window);
             for (const alert of newSinceCommit.window(window)) raise(alert);
+            // A window naming no commit has no running commit to compare: skip the copy.
+            regression =
+              window.commit === undefined ? undefined : compareCommits(windows.snapshot());
+            if (regression !== undefined) emit('regression', regression);
             callback(null, window);
           } catch (error) {
             callback(error as Error);

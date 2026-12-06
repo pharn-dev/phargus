@@ -36,3 +36,25 @@ export function buildSparkline(
   });
   return { points, max };
 }
+
+/**
+ * The x of each commit change in a sparkline of `slots` slots, laid out as `buildSparkline` lays
+ * out the same windows: a window whose commit differs from the last earlier window naming one is
+ * marked at its own x. A window naming no commit neither marks nor resets. Pure and DOM-free, and
+ * embedded in the dashboard client the same way as `buildSparkline`.
+ */
+export function buildCommitMarks(
+  commits: readonly (string | undefined)[],
+  slots: number,
+): number[] {
+  const marks: number[] = [];
+  const offset = slots - commits.length;
+  let last: string | undefined;
+  for (let i = 0; i < commits.length; i += 1) {
+    const commit = commits[i];
+    if (commit === undefined) continue;
+    if (last !== undefined && commit !== last) marks.push(offset + i);
+    last = commit;
+  }
+  return marks;
+}

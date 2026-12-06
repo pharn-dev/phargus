@@ -128,6 +128,11 @@ Status legend:
 - ✅ Collector pipeline: raw samples → aggregated time windows → alerts (Transform streams via
   `stream/promises` `pipeline()`).
 - ✅ Integer-math aggregation (no float drift in counters).
+- 🟡 A runtime regression tied to the commit it started on: `collector.regression` compares the
+  running commit's median event-loop p99 and heap after GC with the previous commit's, over the
+  windows the collector keeps, and says `regression`, `no-regression` or `not-enough-data` (under 20
+  windows per commit), advisory. Missing: request time per route (spans carry no route template),
+  and `phargus serve` keeps no window file, so it has no previous commit to compare with.
 - ✅ Shared-stdout tolerance: `createNdjsonDecoder` (bounded line memory) and the collector's record
   guard skip, and count, lines and records that are not agent data instead of failing.
 - ✅ OpenTelemetry export of windows (metrics) and spans (traces) as OTLP/HTTP JSON, in
@@ -170,6 +175,8 @@ Status legend:
 - ✅ Trace detail / waterfall view of recent requests.
 - ✅ The header shows the short sha of the commit the latest window's process ran, or "commit
   unknown" when it named none.
+- ✅ A dashed line on every sparkline marks the window where the commit changes, and "Since the
+  last commit change" lists the collector's advisory commit comparison.
 - ⬜ Time-range scrubbing of recent windows: the sparklines cover the last 300 windows, with no
   way to pick a range.
 - ✅ Exposure/auth model: loopback without a token, any other bind requires one; `Host`/`Origin`
