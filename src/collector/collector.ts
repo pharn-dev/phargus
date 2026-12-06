@@ -79,6 +79,12 @@ export type Collector = {
    */
   readonly regression: CommitRegressionReport | undefined;
   subscribe(listener: CollectorListener): () => void;
+  /**
+   * Restores the windows in the `persist` file into `windows`, once (the first `consume()` calls it
+   * too). Resolves at once without `persist` and never rejects: a file that cannot be read is
+   * counted in `persistence.failed`. Await it before a dashboard serves, so its replay holds them.
+   */
+  restore(): Promise<void>;
   consume(source: Readable | AsyncIterable<unknown>): Promise<void>;
   close(): Promise<void>;
 };
@@ -260,6 +266,7 @@ export function createCollector(options: CollectorOptions): Collector {
     get regression(): CommitRegressionReport | undefined {
       return regression;
     },
+    restore: restoreOnce,
     subscribe(listener: CollectorListener): () => void {
       listeners.add(listener);
       return (): void => {

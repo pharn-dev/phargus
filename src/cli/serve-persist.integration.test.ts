@@ -8,6 +8,7 @@ import {
   makeSample,
   openEvents,
   parseSse,
+  type SseConnection,
   sleep,
   tempDir,
   windowsOf,
@@ -153,28 +154,38 @@ async function serveOnce(
   capture: string,
 ): Promise<{ commits: unknown[]; regression: Comparison[] | undefined; stderr: string }> {
   const served = serve(['serve', '--port', '0', '--persist', persist, capture]);
-  const port = await served.port;
-  expect(port, served.lines.join('\n')).toBeGreaterThan(0);
-  await waitUntil(
-    () => served.lines.includes(INPUT_ENDED),
-    () => `the input to end:\n${served.lines.join('\n')}`,
-  );
-  const events = await openEvents(port);
-  await waitUntil(
-    () => windowsOf(events).length > 0,
-    () => `a window event:\n${events.body()}`,
-  );
-  const commits = windowsOf(events).map((window) => (window as { commit?: unknown }).commit);
-  const latest = parseSse(events.body())
-    .filter((event) => event.event === 'regression')
-    .at(-1);
-  const regression =
-    latest === undefined
-      ? undefined
-      : (JSON.parse(latest.data.join('\n')) as { comparisons: Comparison[] }).comparisons;
-  events.request.destroy();
-  expect(await served.stop(), served.lines.join('\n')).toBe(0);
-  return { commits, regression, stderr: served.lines.join('\n') };
+  let events: SseConnection | undefined;
+  let stopped = false;
+  try {
+    const port = await served.port;
+    expect(port, served.lines.join('\n')).toBeGreaterThan(0);
+    await waitUntil(
+      () => served.lines.includes(INPUT_ENDED),
+      () => `the input to end:\n${served.lines.join('\n')}`,
+    );
+    const connection = await openEvents(port);
+    events = connection;
+    await waitUntil(
+      () => windowsOf(connection).length > 0,
+      () => `a window event:\n${connection.body()}`,
+    );
+    const commits = windowsOf(connection).map((window) => (window as { commit?: unknown }).commit);
+    const latest = parseSse(connection.body())
+      .filter((event) => event.event === 'regression')
+      .at(-1);
+    const regression =
+      latest === undefined
+        ? undefined
+        : (JSON.parse(latest.data.join('\n')) as { comparisons: Comparison[] }).comparisons;
+    connection.request.destroy();
+    stopped = true;
+    expect(await served.stop(), served.lines.join('\n')).toBe(0);
+    return { commits, regression, stderr: served.lines.join('\n') };
+  } finally {
+    // A failed wait or assertion still stops this in-process server and its event stream.
+    events?.request.destroy();
+    if (!stopped) await served.stop();
+  }
 }
 
 describe('phargus serve --persist', () => {

@@ -149,6 +149,9 @@ export async function runServe(
     ...(options.passthrough ? { onSkipped: passthrough.onSkipped } : {}),
   });
 
+  // Before the dashboard listens: a client that connects early replays the restored windows too.
+  await collector.restore();
+
   let dashboard: DashboardServer;
   try {
     dashboard = await createDashboardServer({
