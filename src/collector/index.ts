@@ -8,6 +8,13 @@ export {
   type CollectorOptions,
   type WindowPersistence,
 } from './collector.js';
+export type {
+  CommitComparison,
+  CommitMeasure,
+  CommitRegressionReport,
+  RegressionMeasure,
+  RegressionVerdict,
+} from './commit-regression.js';
 export { createWindowStore, type PersistOptions, type WindowStore } from './window-store.js';
 export {
   createNdjsonDecoder,

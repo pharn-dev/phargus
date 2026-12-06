@@ -603,3 +603,37 @@ a Vercel preview deployment; the evidence is in
   middle of a request): its loop was busy when it stopped. The other way round, a process the host
   does not schedule for longer than the bound while its loop waits for I/O shows as a suspension:
   it was not running, but its requests waited.
+
+## 10. A regression tied to a commit
+
+- **Advisory, never proof.** `collector.regression` (docs/API.md "Commit comparison") says that a
+  measure rose between the previous commit and the running one. How often a real deploy moves
+  these numbers with no code cause is not known, so the report is advisory: it goes to no alert
+  sink and fires nothing.
+- **A regression names a commit, not a line.** It says the change was seen once that commit ran.
+  It does not say which change in the commit, which function or which line caused it, nor that the
+  commit's code caused it at all.
+- **Other causes look the same.** Each of these can look like a regression, or hide one:
+  - a different **traffic mix**: more requests to a slow route, larger payloads, another time of
+    day or a batch job running beside the deploy;
+  - **cold caches**: a fresh process starts with empty in-process caches, a cold JIT and unwarmed
+    connection pools, and its first windows run slower and with a smaller heap than they will later;
+  - a **noisy neighbour**: another process or container on the same host taking CPU or memory
+    bandwidth, or a CPU limit that changed with the deploy.
+- **Thresholds.** A measure is compared only when each commit has at least 20 windows for it;
+  below that the verdict is `not-enough-data`, never `no-regression`. It is a regression only when
+  the running commit's median is at least 25 % above the previous commit's and at least 5 ms higher
+  (event-loop p99) or 16 MiB higher (heap after GC). A smaller rise is reported as
+  `no-regression`, and a commit's first minutes are compared as they are, cold caches included.
+- **"Heap after GC" is approximate.** The agent does not record the heap right after a collection.
+  The measure is the heap used at the last sample of each window in which a GC ran, which mixes in
+  what was allocated since that GC.
+- **Process-wide only.** Request time per route is not compared: a span carries the raw request
+  path, which holds ids, and no route template, and Phargus does not guess one from paths. Two
+  commits that serve different routes are compared as one process.
+- **Only what the collector still holds.** Both commits must still be in the collector's window
+  buffer (`capacity` windows, restored from `persist` after a restart). Once the running commit has
+  filled the buffer, the previous commit's windows are gone and there is nothing to compare.
+  `phargus serve` keeps no window file and reads one process, so it compares nothing yet. A rollback
+  to an earlier commit compares it with the commit it replaced, and its windows from before include
+  its earlier run.

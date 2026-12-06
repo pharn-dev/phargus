@@ -191,7 +191,13 @@ way the framework calls it.
 - `CollectorListener` — callbacks for collector events, given to `collector.subscribe()`:
   `window`, `alert`, `span`, and `error`, called once for every error line the collector keeps (with
   the run's commit and, with `symbolizeErrorFrames`, its symbolized frames), before it goes into a
-  window. A window lists only its first 10 errors; `error` sees all of them
+  window. A window lists only its first 10 errors; `error` sees all of them. `regression` is called
+  after each window for which `collector.regression` holds a report, with that report
+- `CommitComparison` — one measure of a `CommitRegressionReport`: `measure`, `verdict`, `previous`
+  and `current`
+- `CommitMeasure` — one commit's side of a comparison: `commit`, `value` (the median) and `windows`
+- `CommitRegressionReport` — `collector.regression`: `{ advisory: true, comparisons }`; see "Commit
+  comparison" below
 - `CollectorOptions` — options for `createCollector`
 - `ErrorFrame` — one frame of an error line, with the symbolization fields (`inApp`, `path`,
   `unmapped`) a symbolizing collector sets
@@ -208,6 +214,8 @@ way the framework calls it.
 - `NdjsonDecoderOptions` — options for `createNdjsonDecoder`
 - `NdjsonSkip` — a line the decoder skipped, with the reason
 - `PersistOptions` — options for disk persistence of windows
+- `RegressionMeasure` — a measure the commit comparison compares: `eventLoop.p99` or `heapAfterGc`
+- `RegressionVerdict` — `regression`, `no-regression` or `not-enough-data`
 - `RingBuffer` — the ring buffer
 - `SinkErrorHandler` — a callback for sink errors
 - `SpanRecord` — a trace span record, re-exported from the agent
@@ -330,6 +338,29 @@ When the next line would pass it, the file is rewritten with the newest windows 
 `maxQueueSize` (default 1024) is how many windows may wait for the disk; when full, the oldest is
 dropped and counted in `collector.persistence.dropped`. A disk failure never stops the collector:
 it is counted in `collector.persistence.failed` and reported as a process warning.
+
+**Commit comparison.** `collector.regression` compares the running commit (the newest window's)
+with the previous one (the newest earlier window that names another commit), over the windows the
+collector keeps: `collector.windows`, which `persist` restores across a restart, and every run
+`consume()` reads into the same collector. It is recomputed after each window and `undefined` until
+a window names a commit and an earlier kept window names another. It is advisory, never an alert:
+it goes to no sink. Each entry of `comparisons` names the `measure`, the two commits with their
+`value` and how many `windows` it was taken over, and a `verdict`:
+
+| Measure         | Value per window                                                       | Rise that counts |
+| --------------- | ---------------------------------------------------------------------- | ---------------- |
+| `eventLoop.p99` | `eventLoop.p99`, ns, over windows with a sample not taken after a stop | 25 % and 5 ms    |
+| `heapAfterGc`   | `memory.heapUsedLast`, bytes, over windows in which a GC ran           | 25 % and 16 MiB  |
+
+A commit's `value` is the lower median of its windows' values (an integer; `0` with no windows).
+The verdict is `not-enough-data` while either commit has fewer than 20 windows for the measure, never
+`no-regression`; with 20 or more each, it is `regression` when the running commit's median is at
+least 25 % above the previous one (`current × 100 ≥ previous × 125`, in integers) and at least the
+rise in the table above it, else `no-regression`. Request time per route is not compared: spans carry the raw
+path, which holds ids, and no route template; that waits for the application to name its routes.
+`phargus serve` reads one process and keeps no window file, so it has no previous commit to
+compare with yet: the comparison needs a collector of your own with `persist`, or one that consumes
+each run. What a regression can and cannot tell you is in [`LIMITS.md`](./LIMITS.md) section 10.
 
 **Error frames.** The agent writes each frame's built position (`file`, `line`, `column`,
 `function`). Give the collector `symbolizeErrorFrames` and it maps every error's frames before the
@@ -545,6 +576,11 @@ The threshold `100` there is 100 nanoseconds, a test value. To persist windows t
 
 - `DashboardServer` — the dashboard server
 - `DashboardServerOptions` — options for `createDashboardServer`
+
+The event stream (`/events`) carries `window`, `alert` and `span` events, and a `regression` event
+with each `collector.regression` report (the latest one first in a new client's replay, after the
+alerts). The page lists it under "Since the last commit change" and draws a dashed line on every
+sparkline at the window where the commit changes.
 
 ## `@pharn-dev/phargus/plugin-runner`
 

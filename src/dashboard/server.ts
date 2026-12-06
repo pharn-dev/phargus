@@ -215,8 +215,10 @@ export async function createDashboardServer(
     // The replay is one write past the live-event drop queue, so a new client always gets the
     // whole history; most important first, in case the client goes away part-way. Taken
     // before the headers, so a throwing snapshot still gets a clean 500 and leaves no client.
+    const { regression } = collector;
     const replay = [
       ...collector.alerts.snapshot().map((a) => formatEvent('alert', a)),
+      ...(regression === undefined ? [] : [formatEvent('regression', regression)]),
       ...collector.windows.snapshot().map((w) => formatEvent('window', w)),
       ...collector.spans.snapshot().map((s) => formatEvent('span', s)),
     ].join('');
@@ -239,6 +241,7 @@ export async function createDashboardServer(
     const unsubscribe = collector.subscribe({
       window: (w): void => client.send(formatEvent('window', w)),
       alert: (a): void => client.send(formatEvent('alert', a)),
+      regression: (r): void => client.send(formatEvent('regression', r)),
       span: (s): void => client.send(formatEvent('span', s)),
     });
 

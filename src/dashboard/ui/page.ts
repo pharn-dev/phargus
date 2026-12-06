@@ -49,6 +49,12 @@ export function renderPage(): string {
 <p id="errors-empty">No errors yet</p>
 </section>
 <section>
+<h2>Since the last commit change</h2>
+<ul id="regression" aria-label="Running commit against the previous one"></ul>
+<p id="regression-empty">No earlier commit to compare with</p>
+<p class="advisory">Advisory: a commit is where a change was seen, not its cause.</p>
+</section>
+<section>
 <h2>Alerts</h2>
 <ul id="alerts"></ul>
 <p id="alerts-empty">No alerts yet</p>
