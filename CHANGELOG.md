@@ -7,6 +7,14 @@ All notable changes to Phargus are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `mapErrorFramesInProcess` keeps decoded source maps between calls (CORE-601), so a serverless
+  function parses a chunk's map once instead of once per error, and concurrent errors share one
+  load. The cache is bounded (128 maps, an estimated 32 MiB of heap, least recently used out
+  first), keyed by resolved root, `maxFileBytes` and built file, and a built file that changed on
+  disk is read again. A loaded map no longer holds `sourcesContent`.
+
 ## [0.3.1] - 2026-12-01
 
 ### Added

@@ -1,10 +1,33 @@
-import { cpSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
+import * as fsPromises from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, tempDir } from '../../test/support.js';
 import type { ErrorFrame } from '../agent/error-record.js';
-import { mapErrorFramesInProcess } from './error-frames-in-process.js';
+import {
+  clearInProcessMapCache,
+  IN_PROCESS_MAP_CACHE_MAX_BYTES,
+  IN_PROCESS_MAP_CACHE_MAX_ENTRIES,
+  inProcessMapCacheStats,
+  mapErrorFramesInProcess,
+} from './error-frames-in-process.js';
+import { loadSourceMap, realRoots } from './source-map-file.js';
+
+// Counts the files the mapper opens (CORE-601): every read goes through `open`.
+const opened: string[] = [];
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...actual,
+    open: ((...args: Parameters<typeof actual.open>) => {
+      opened.push(String(args[0]));
+      return actual.open(...args);
+    }) as typeof actual.open,
+  };
+});
+const mapReads = (): number => opened.filter((path) => path.endsWith('.map')).length;
+void fsPromises;
 
 // CORE-550: a Next.js server error's frames are mapped inside the function that threw, through the
 // .map file next to the chunk, with no worker pool and no `phargus serve`. The fixture is a
@@ -20,6 +43,8 @@ const UNMAPPED_CHUNK = join(CHUNKS, '[root-of-the-server]__nomap._.js');
 afterAll(cleanup, 60_000);
 afterEach(() => {
   vi.restoreAllMocks();
+  clearInProcessMapCache();
+  opened.length = 0;
 });
 
 /** A copy of the fixture app in a temp directory (its real path, as the stack frames name it). */
@@ -163,5 +188,140 @@ describe('mapErrorFramesInProcess', () => {
   it('rejects options it cannot use', async () => {
     await expect(mapErrorFramesInProcess([], { repoRoot: '' })).rejects.toThrow(TypeError);
     await expect(mapErrorFramesInProcess([], { maxFileBytes: 0 })).rejects.toThrow(RangeError);
+  });
+
+  describe('map cache (CORE-601)', () => {
+    it('reads a chunk map once for later calls', async () => {
+      const root = deployedApp();
+      const input = [frame(root, MAPPED_CHUNK, 1, 52)];
+      const first = await mapErrorFramesInProcess(input, { repoRoot: root });
+      expect(mapReads()).toBe(1);
+      const second = await mapErrorFramesInProcess(input, { repoRoot: root });
+      expect(mapReads()).toBe(1);
+      expect(second).toEqual(first);
+    });
+
+    it('reads a chunk map once for ten concurrent calls', async () => {
+      const root = deployedApp();
+      const results = await Promise.all(
+        Array.from({ length: 10 }, () =>
+          mapErrorFramesInProcess([frame(root, MAPPED_CHUNK, 1, 52)], { repoRoot: root }),
+        ),
+      );
+      expect(mapReads()).toBe(1);
+      for (const [mapped] of results) expect(mapped).toMatchObject({ path: 'lib/thrower.ts' });
+    });
+
+    it('stays within its bound over 1,000 distinct chunks', async () => {
+      const root = deployedApp();
+      const source = join(root, MAPPED_CHUNK);
+      for (let index = 0; index < 1000; index += 1) {
+        const name = `many-${String(index)}.js`;
+        cpSync(source, join(root, CHUNKS, name));
+        cpSync(`${source}.map`, join(root, CHUNKS, `${name}.map`));
+        writeFileSync(join(root, CHUNKS, name), `throw 1;\n//# sourceMappingURL=${name}.map\n`);
+      }
+      for (let index = 0; index < 1000; index += 1) {
+        await mapErrorFramesInProcess(
+          [frame(root, join(CHUNKS, `many-${String(index)}.js`), 1, 1)],
+          { repoRoot: root },
+        );
+      }
+      const { entries, bytes } = inProcessMapCacheStats();
+      expect(entries).toBeLessThanOrEqual(IN_PROCESS_MAP_CACHE_MAX_ENTRIES);
+      expect(bytes).toBeLessThanOrEqual(IN_PROCESS_MAP_CACHE_MAX_BYTES);
+    });
+
+    it('keeps the estimated heap of large maps within the byte bound', async () => {
+      const root = deployedApp();
+      const chunks = join(root, CHUNKS);
+      const mappings = 'AAAA;'.repeat(200_000); // 1 MB of mappings: about 20 MB of heap
+      for (const name of ['big-a', 'big-b', 'big-c']) {
+        writeFileSync(
+          join(chunks, `${name}.js`),
+          `throw 1;\n//# sourceMappingURL=${name}.js.map\n`,
+        );
+        writeFileSync(
+          join(chunks, `${name}.js.map`),
+          JSON.stringify({ version: 3, sources: ['../../../../lib/a.ts'], names: [], mappings }),
+        );
+        await mapErrorFramesInProcess([frame(root, join(CHUNKS, `${name}.js`), 1, 1)], {
+          repoRoot: root,
+        });
+      }
+      const { entries, bytes } = inProcessMapCacheStats();
+      expect(bytes).toBeLessThanOrEqual(IN_PROCESS_MAP_CACHE_MAX_BYTES);
+      expect(entries).toBe(1);
+    });
+
+    it('never hands a map loaded under one root to a call with another', async () => {
+      const app = deployedApp();
+      const elsewhere = realpathSync(tempDir('phargus-in-process-root-'));
+      const input = frame(app, MAPPED_CHUNK, 1, 52);
+      const [inside] = await mapErrorFramesInProcess([input], { repoRoot: app });
+      expect(inside).toMatchObject({ path: 'lib/thrower.ts', inApp: true });
+      const [outside] = await mapErrorFramesInProcess([input], { repoRoot: elsewhere });
+      expect(outside).toEqual({ ...input, inApp: false, unmapped: true });
+    });
+
+    it('never hands a map loaded under a larger maxFileBytes to a call with a smaller one', async () => {
+      const root = deployedApp();
+      const input = [frame(root, MAPPED_CHUNK, 1, 52)];
+      const [mapped] = await mapErrorFramesInProcess(input, { repoRoot: root });
+      expect(mapped).not.toHaveProperty('unmapped');
+      const [capped] = await mapErrorFramesInProcess(input, { repoRoot: root, maxFileBytes: 64 });
+      expect(capped).toMatchObject({ unmapped: true });
+      const [again] = await mapErrorFramesInProcess(input, { repoRoot: root });
+      expect(again).toEqual(mapped);
+    });
+
+    it('keeps a missing, malformed or oversized map unmapped on later calls', async () => {
+      const root = deployedApp();
+      const chunks = join(root, CHUNKS);
+      writeFileSync(join(chunks, 'bad.js'), 'throw 1;\n//# sourceMappingURL=bad.js.map\n');
+      writeFileSync(join(chunks, 'bad.js.map'), '{"version":3,');
+      const inputs = [UNMAPPED_CHUNK, join(CHUNKS, 'bad.js'), MAPPED_CHUNK].map((file) =>
+        frame(root, file, 1, 52),
+      );
+      for (const options of [{}, {}, { maxFileBytes: 64 }, { maxFileBytes: 64 }]) {
+        const results = await mapErrorFramesInProcess(inputs, { repoRoot: root, ...options });
+        const flags = results.map((result) => result.unmapped === true);
+        expect(flags).toEqual([true, true, 'maxFileBytes' in options]);
+      }
+    });
+
+    it('reads a built file again after it is replaced on disk', async () => {
+      const root = deployedApp();
+      const input = [frame(root, MAPPED_CHUNK, 1, 52)];
+      await mapErrorFramesInProcess(input, { repoRoot: root });
+      const chunk = join(root, MAPPED_CHUNK);
+      const text = `${await fsPromises.readFile(chunk, 'utf8')}\n`;
+      writeFileSync(chunk, text);
+      utimesSync(chunk, new Date(0), new Date(1_000));
+      await mapErrorFramesInProcess(input, { repoRoot: root });
+      expect(mapReads()).toBe(2);
+    });
+
+    it('holds no sourcesContent in a loaded map', async () => {
+      const root = deployedApp();
+      const chunks = join(root, CHUNKS);
+      writeFileSync(join(chunks, 'secret.js'), 'throw 1;\n//# sourceMappingURL=secret.js.map\n');
+      writeFileSync(
+        join(chunks, 'secret.js.map'),
+        JSON.stringify({
+          version: 3,
+          sources: ['../../../../lib/secret.ts'],
+          sourcesContent: ['const apiKey = "sk-CORE-601";'],
+          names: [],
+          mappings: 'AAAA',
+        }),
+      );
+      const loaded = await loadSourceMap(join(chunks, 'secret.js'), {
+        roots: await realRoots([root]),
+        maxFileBytes: 1024 * 1024,
+      });
+      if (loaded.kind !== 'map') throw new Error('expected a decoded map');
+      expect(JSON.stringify(loaded.map.payload)).not.toContain('sk-CORE-601');
+    });
   });
 });

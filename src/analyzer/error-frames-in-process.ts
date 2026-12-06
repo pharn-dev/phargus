@@ -1,3 +1,4 @@
+import { stat } from 'node:fs/promises';
 import type { ErrorFrame } from '../agent/error-record.js';
 import { realRoot, toSourceFrame } from './source-frame.js';
 import {
@@ -27,6 +28,85 @@ export type InProcessFrameMapOptions = {
   maxFileBytes?: number;
 };
 
+/** Most maps the in-process cache holds. */
+export const IN_PROCESS_MAP_CACHE_MAX_ENTRIES = 128;
+/** Estimated heap the cached maps may use: 20 bytes per byte of `mappings` (LIMITS section 4). */
+export const IN_PROCESS_MAP_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+const HEAP_BYTES_PER_MAPPING_BYTE = 20;
+
+type CacheEntry = { stamp: string; loaded: Promise<LoadedMap>; bytes: number };
+const cache = new Map<string, CacheEntry>();
+let cacheBytes = 0;
+
+/** What the cache holds now: entries and estimated heap bytes. */
+export function inProcessMapCacheStats(): { entries: number; bytes: number } {
+  return { entries: cache.size, bytes: cacheBytes };
+}
+
+/** Empties the cache (for tests and for a caller that wants the memory back). */
+export function clearInProcessMapCache(): void {
+  cache.clear();
+  cacheBytes = 0;
+}
+
+function drop(key: string): void {
+  const entry = cache.get(key);
+  if (entry === undefined) return;
+  cache.delete(key);
+  cacheBytes -= entry.bytes;
+}
+
+function evict(): void {
+  for (const key of cache.keys()) {
+    if (
+      cache.size <= IN_PROCESS_MAP_CACHE_MAX_ENTRIES &&
+      cacheBytes <= IN_PROCESS_MAP_CACHE_MAX_BYTES
+    ) {
+      return;
+    }
+    drop(key);
+  }
+}
+
+/** Size and modification time of the built file; `missing` when it cannot be stat'ed. */
+async function stampOf(file: string): Promise<string> {
+  try {
+    const { size, mtimeMs } = await stat(file);
+    return `${String(size)}:${String(mtimeMs)}`;
+  } catch {
+    // No file: the load below answers `none`, and that answer is cached under this stamp.
+    return 'missing';
+  }
+}
+
+function cachedMap(key: string, stamp: string, load: () => Promise<LoadedMap>): Promise<LoadedMap> {
+  const hit = cache.get(key);
+  if (hit !== undefined && hit.stamp === stamp) {
+    // Re-insert: the Map's order is the recency order.
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit.loaded;
+  }
+  if (hit !== undefined) drop(key);
+  const entry: CacheEntry = { stamp, loaded: load(), bytes: 0 };
+  cache.set(key, entry);
+  entry.loaded.then(
+    (loaded) => {
+      if (cache.get(key) !== entry) return;
+      if (loaded.kind === 'map') {
+        entry.bytes = loaded.mappingBytes * HEAP_BYTES_PER_MAPPING_BYTE;
+        cacheBytes += entry.bytes;
+      }
+      evict();
+    },
+    () => {
+      // An unexpected file system error is not remembered: the next call tries again.
+      if (cache.get(key) === entry) drop(key);
+    },
+  );
+  return entry.loaded;
+}
+
 function isPosition(value: number): boolean {
   return Number.isSafeInteger(value) && value > 0;
 }
@@ -41,8 +121,14 @@ function isPosition(value: number): boolean {
  * outside the root) keeps its built position and is flagged `unmapped: true`, never a guessed line.
  * Only a map's mappings are used; its `sourcesContent` is never copied into a frame.
  *
- * The first read of a chunk's map is the cost (a JSON parse on this event loop); nothing is cached
- * between calls. It rejects only on an invalid option or an unexpected file system error.
+ * The first read of a chunk's map is the cost (a JSON parse on this event loop). The decoded map is
+ * then kept in the process (CORE-601), so a later error, or one arriving while the map loads, does
+ * not read it again. The cache is keyed by the resolved root, `maxFileBytes` and the built file, and
+ * is bounded: at most IN_PROCESS_MAP_CACHE_MAX_ENTRIES maps and an estimate of
+ * IN_PROCESS_MAP_CACHE_MAX_BYTES of heap (20 bytes per byte of `mappings`), least recently used
+ * first out. A built file whose size or modification time changed is read again. A missing or
+ * unusable map is cached too (as unmapped) until its built file changes. It rejects only on an
+ * invalid option or an unexpected file system error.
  */
 export async function mapErrorFramesInProcess(
   frames: readonly ErrorFrame[],
@@ -58,14 +144,12 @@ export async function mapErrorFramesInProcess(
   // No `path.resolve` (see source-frame.ts): realpath makes a relative root absolute itself.
   const root = realRoot(repoRoot ?? process.cwd());
   const roots = await realRoots([root]);
-  const maps = new Map<string, Promise<LoadedMap>>();
-  const mapOf = (file: string): Promise<LoadedMap> => {
-    let loaded = maps.get(file);
-    if (loaded === undefined) {
-      loaded = loadSourceMap(file, { roots, maxFileBytes });
-      maps.set(file, loaded);
-    }
-    return loaded;
+  const mapOf = async (file: string): Promise<LoadedMap> => {
+    const stamp = await stampOf(file);
+    // No await between the lookup and the insert: calls that need one map share one load.
+    return cachedMap(`${root}\0${String(maxFileBytes)}\0${file}`, stamp, () =>
+      loadSourceMap(file, { roots, maxFileBytes }),
+    );
   };
 
   return Promise.all(

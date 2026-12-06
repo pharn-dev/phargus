@@ -25,7 +25,7 @@ export type MapReadLimits = {
 export type LoadedMap =
   | { kind: 'none' }
   | { kind: 'malformed'; reason: string }
-  | { kind: 'map'; map: SourceMap; sourceRoot: string; baseUrl: string };
+  | { kind: 'map'; map: SourceMap; sourceRoot: string; baseUrl: string; mappingBytes: number };
 
 /** A position in a source file: its URL (resolved against the map), 1-based line and column. */
 export type SourcePosition = { url: string; line: number; column: number };
@@ -192,9 +192,12 @@ function buildMap(text: string, baseUrl: string): LoadedMap {
   const root = (parsed as { sourceRoot?: unknown }).sourceRoot;
   let sourceRoot = typeof root === 'string' ? root : '';
   if (sourceRoot !== '' && !sourceRoot.endsWith('/')) sourceRoot += '/';
+  // Node's SourceMap keeps what it is given: dropping `sourcesContent` first keeps it off the heap
+  // for as long as a caller holds the map.
+  for (const part of parts) delete (part as { sourcesContent?: unknown }).sourcesContent;
   try {
     const map = new SourceMap(parsed as ConstructorParameters<typeof SourceMap>[0]);
-    return { kind: 'map', map, sourceRoot, baseUrl };
+    return { kind: 'map', map, sourceRoot, baseUrl, mappingBytes };
   } catch {
     return { kind: 'malformed', reason: 'source map could not be decoded' };
   }
