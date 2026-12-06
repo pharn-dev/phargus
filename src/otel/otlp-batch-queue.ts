@@ -22,6 +22,10 @@ export type OtlpBatchQueueOptions<T> = {
   target: OtlpTarget;
   /** How long `close()` waits for pending items before dropping them and aborting the request. */
   closeTimeoutMs: number;
+  /** Extra attempts after a retryable answer, a network error or a timeout. 0 sends once. */
+  retries: number;
+  /** Wait before the first retry, doubled for each later one, with jitter. */
+  backoffMs: number;
   onError: ((error: Error) => void) | undefined;
 };
 
@@ -48,8 +52,12 @@ export type OtlpBatchQueue<T> = {
   readonly failedBatches: number;
   /** Items dropped: evicted from a full queue, pushed after `close()`, or dropped by `close()`. */
   readonly droppedItems: number;
-  /** Items the endpoint accepted (a 2xx answer). */
+  /** Items the endpoint accepted whole (a 2xx answer with no `partialSuccess`). */
   readonly exportedItems: number;
+  /** Batches a 2xx answer accepted with a populated `partialSuccess`; never retried. */
+  readonly partialBatches: number;
+  /** Spans or data points the endpoint rejected in those answers, as it counted them. */
+  readonly rejectedItems: number;
   /** Items in a failed request, or items that could not be encoded. */
   readonly failedItems: number;
 };
@@ -71,7 +79,16 @@ function toError(cause: unknown): Error {
  * flush timer is `unref()`ed and armed only while items are pending, so an idle queue holds none.
  */
 export function createOtlpBatchQueue<T>(options: OtlpBatchQueueOptions<T>): OtlpBatchQueue<T> {
-  const { maxQueueSize, flushIntervalMs, encode, target, closeTimeoutMs, onError } = options;
+  const {
+    maxQueueSize,
+    flushIntervalMs,
+    encode,
+    target,
+    closeTimeoutMs,
+    retries,
+    backoffMs,
+    onError,
+  } = options;
   const batchSize = Math.min(options.maxBatchSize, maxQueueSize);
 
   const pending = createBoundedQueue<PendingEntry<T>>(maxQueueSize);
@@ -80,6 +97,8 @@ export function createOtlpBatchQueue<T>(options: OtlpBatchQueueOptions<T>): Otlp
   let failedBatches = 0;
   let droppedItems = 0;
   let exportedItems = 0;
+  let partialBatches = 0;
+  let rejectedItems = 0;
   let failedItems = 0;
   /** The running drain loop, if any. At most one, so at most one request is ever open. */
   let drain: Promise<void> | undefined;
@@ -92,6 +111,8 @@ export function createOtlpBatchQueue<T>(options: OtlpBatchQueueOptions<T>): Otlp
   let settledWaiters: (() => void)[] = [];
   /** Aborted when `close()` gives up waiting: cancels the request in flight. */
   const abortOnClose = new AbortController();
+  /** Aborted when `close()` starts: a batch waiting for its retry stops waiting. */
+  const stopRetries = new AbortController();
 
   function report(error: Error): void {
     if (onError !== undefined) {
@@ -201,12 +222,71 @@ export function createOtlpBatchQueue<T>(options: OtlpBatchQueueOptions<T>): Otlp
     startDrain();
   }
 
-  /** A batch that cannot be encoded throws here; the drain loop counts it as one failed request. */
+  /** Waits `ms`, or less if `close()` starts meanwhile. Never rejects. */
+  function wait(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const done = (): void => {
+        clearTimeout(waitTimer);
+        stopRetries.signal.removeEventListener('abort', done);
+        resolve();
+      };
+      const waitTimer = setTimeout(done, ms);
+      waitTimer.unref();
+      stopRetries.signal.addEventListener('abort', done, { once: true });
+    });
+  }
+
+  function failBatch(count: number, error: Error, note: string): void {
+    failRequest(count, note === '' ? error : new Error(`${error.message} (${note})`, error));
+  }
+
+  /**
+   * Sends one batch, again after a retryable failure up to `retries` times. The wait doubles from
+   * `backoffMs` with jitter; the server's `Retry-After` replaces it, and one longer than
+   * `timeoutMs` fails the batch at once. A failure is counted and reported once, after the last
+   * attempt. A batch that cannot be encoded throws here; the drain loop counts it as one failure.
+   */
   async function sendBatch(entries: readonly PendingEntry<T>[]): Promise<void> {
     const body = encode(entries.map((entry) => entry.item));
-    const error = await postOtlpJson(target, body, abortOnClose.signal);
-    if (error === undefined) exportedItems += entries.length;
-    else failRequest(entries.length, error);
+    for (let attempt = 0; ; attempt += 1) {
+      const result = await postOtlpJson(target, body, abortOnClose.signal);
+      if (result.ok) {
+        if (result.rejected === undefined) {
+          exportedItems += entries.length;
+          return;
+        }
+        partialBatches += 1;
+        rejectedItems += result.rejected;
+        report(
+          new Error(
+            `OTLP export to ${target.origin}: the endpoint accepted a batch of ${String(entries.length)} item(s) with a partial success and rejected ${String(result.rejected)} span(s) or data point(s)`,
+          ),
+        );
+        return;
+      }
+      const attempts = attempt + 1 > 1 ? `after ${String(attempt + 1)} attempts` : '';
+      if (!result.retry || attempt >= retries) {
+        failBatch(entries.length, result.error, attempts);
+        return;
+      }
+      if (closed) {
+        failBatch(entries.length, result.error, 'retries stopped, exporter closed');
+        return;
+      }
+      if (result.retryAfterMs !== undefined && result.retryAfterMs > target.timeoutMs) {
+        failBatch(
+          entries.length,
+          result.error,
+          'the server asked for a wait longer than timeoutMs',
+        );
+        return;
+      }
+      await wait(result.retryAfterMs ?? backoffMs * 2 ** attempt * (0.5 + Math.random() / 2));
+      if (closed) {
+        failBatch(entries.length, result.error, 'retries stopped, exporter closed');
+        return;
+      }
+    }
   }
 
   /**
@@ -286,6 +366,7 @@ export function createOtlpBatchQueue<T>(options: OtlpBatchQueueOptions<T>): Otlp
 
   async function shutdown(): Promise<void> {
     closed = true;
+    stopRetries.abort();
     clearTimer();
     due = pending.size;
     startDrain();
@@ -326,6 +407,12 @@ export function createOtlpBatchQueue<T>(options: OtlpBatchQueueOptions<T>): Otlp
     },
     get exportedItems() {
       return exportedItems;
+    },
+    get partialBatches() {
+      return partialBatches;
+    },
+    get rejectedItems() {
+      return rejectedItems;
     },
     get failedItems() {
       return failedItems;

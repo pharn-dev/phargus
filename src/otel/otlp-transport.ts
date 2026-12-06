@@ -15,18 +15,106 @@ export type OtlpTarget = {
 };
 
 /**
- * Sends one OTLP JSON body with a single POST. Never throws or rejects: it resolves `undefined`
- * on a 2xx response and an `Error` otherwise. Only the origin appears in messages, never the
- * path, query or headers, which may carry a credential. A redirect is never followed (it is a
- * failure, and the redirect target is never contacted) and the response body is never buffered.
- * `abort`, when given, cancels the request early (used by a bounded `close()`).
+ * The outcome of one POST. `ok` is a 2xx answer; `rejected` is set when its body carried a
+ * populated `partialSuccess` (the count of rejected spans or data points, 0 when only a message
+ * came). `retry` marks a failure worth another attempt; `retryAfterMs` is the server's own wait.
+ */
+export type OtlpAttempt =
+  | { ok: true; rejected: number | undefined }
+  | { ok: false; error: Error; retry: boolean; retryAfterMs: number | undefined };
+
+/** The statuses the OTLP/HTTP specification says a client retries. */
+const RETRYABLE_STATUSES = new Set([429, 502, 503, 504]);
+
+/** `Retry-After` as milliseconds: delay-seconds or an HTTP date. `undefined` when unusable. */
+function parseRetryAfter(value: string | null): number | undefined {
+  if (value === null) return undefined;
+  const text = value.trim();
+  if (/^\d+$/.test(text)) return Number(text) * 1000;
+  const at = Date.parse(text);
+  return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
+}
+
+/** A count that arrives as a number or as a decimal string (OTLP JSON encodes int64 as string). */
+function toCount(value: unknown): number {
+  if (typeof value === 'number') return Number.isSafeInteger(value) && value > 0 ? value : 0;
+  if (typeof value === 'string' && /^\d+$/.test(value)) {
+    const n = Number(value);
+    return Number.isSafeInteger(n) ? n : Number.MAX_SAFE_INTEGER;
+  }
+  return 0;
+}
+
+/**
+ * Reads at most `MAX_RESPONSE_BODY_BYTES` of a 2xx body and returns the rejected count of a
+ * populated `partialSuccess`, or `undefined` (no partial success, or a body that is not JSON).
+ * The server's `errorMessage` is never returned.
+ */
+async function readPartialSuccess(response: Response): Promise<number | undefined> {
+  const body = response.body;
+  if (body === null) return undefined;
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let read = 0;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      const value: unknown = chunk.value;
+      if (!(value instanceof Uint8Array)) return undefined;
+      read += value.byteLength;
+      if (read > MAX_RESPONSE_BODY_BYTES) {
+        await reader.cancel();
+        return undefined;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return undefined;
+  const partial = (parsed as { partialSuccess?: unknown }).partialSuccess;
+  if (typeof partial !== 'object' || partial === null) return undefined;
+  const fields = partial as Record<string, unknown>;
+  const rejected = toCount(fields['rejectedSpans']) + toCount(fields['rejectedDataPoints']);
+  const hasMessage = typeof fields['errorMessage'] === 'string' && fields['errorMessage'] !== '';
+  return rejected > 0 || hasMessage ? rejected : undefined;
+}
+
+/**
+ * Sends one OTLP JSON body with a single POST. Never throws or rejects. Only the origin appears
+ * in messages, never the path, query, headers, or the server's message, which may carry a
+ * credential. A redirect is never followed (it is a failure, and the redirect target is never
+ * contacted). A failure says whether it is worth a retry: a 429, 502, 503 or 504, a network error
+ * and a timeout are; nothing else is. `abort`, when given, cancels the request early (used by a
+ * bounded `close()`) and is never retried.
  */
 export async function postOtlpJson(
   target: OtlpTarget,
   body: string,
   abort?: AbortSignal,
-): Promise<Error | undefined> {
+): Promise<OtlpAttempt> {
   const request = createRequestSignal(target.timeoutMs, abort);
+  const fail = (
+    message: string,
+    retry: boolean,
+    cause?: unknown,
+    retryAfterMs?: number,
+  ): OtlpAttempt => ({
+    ok: false,
+    error: new Error(
+      `OTLP export to ${target.origin} failed: ${message}`,
+      cause === undefined ? undefined : { cause },
+    ),
+    retry,
+    retryAfterMs,
+  });
   try {
     const response = await fetch(target.url, {
       method: 'POST',
@@ -35,27 +123,28 @@ export async function postOtlpJson(
       redirect: 'manual',
       signal: request.signal,
     });
+    if (response.status >= 200 && response.status < 300) {
+      return { ok: true, rejected: await readPartialSuccess(response) };
+    }
     await discardResponseBody(response, MAX_RESPONSE_BODY_BYTES);
-    if (response.status >= 200 && response.status < 300) return undefined;
     if (isRedirect(response)) {
-      return new Error(
-        `OTLP export to ${target.origin} failed: redirect (status ${String(response.status)}) not followed`,
-      );
+      return fail(`redirect (status ${String(response.status)}) not followed`, false);
     }
-    return new Error(`OTLP export to ${target.origin} failed: status ${String(response.status)}`);
+    const retry = RETRYABLE_STATUSES.has(response.status);
+    return fail(
+      `status ${String(response.status)}`,
+      retry,
+      undefined,
+      retry ? parseRetryAfter(response.headers.get('retry-after')) : undefined,
+    );
   } catch (cause) {
-    if (abort?.aborted === true) {
-      return new Error(`OTLP export to ${target.origin} failed: aborted by close()`, { cause });
-    }
+    if (abort?.aborted === true) return fail('aborted by close()', false, cause);
     const name = cause instanceof Error ? cause.name : '';
     if (name === 'TimeoutError' || name === 'AbortError') {
-      return new Error(
-        `OTLP export to ${target.origin} failed: timed out after ${String(target.timeoutMs)}ms`,
-        { cause },
-      );
+      return fail(`timed out after ${String(target.timeoutMs)}ms`, true, cause);
     }
     // No cause: the platform's error can quote the URL or a header value.
-    return new Error(`OTLP export to ${target.origin} failed: ${requestFailureReason(cause)}`);
+    return fail(requestFailureReason(cause), true);
   } finally {
     request.dispose();
   }

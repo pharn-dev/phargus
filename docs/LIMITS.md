@@ -124,12 +124,18 @@ implemented. These are the design's inherent limits and the known gaps in what i
   `collector.persistence.dropped`; neither the dashboard nor `phargus serve` shows it yet.
   `close()` stops accepting windows, then waits for the queued appends with no time limit, so a
   disk that never completes an append stalls it.
-- **OTLP export is at-most-once.** Each batch is sent in one request and never retried: a non-2xx
-  status, a timeout or a network error counts its items in `failedItems`, and they are gone.
-  `Retry-After` is ignored, and so is a 2xx response's `partialSuccess`: any 2xx counts every item
-  of the batch as exported. Each failed request is reported through `onError` (or a process
-  warning) on its own, with no throttle, so an endpoint that stays down produces one report per
-  batch; drops, by contrast, are aggregated into at most one report per second.
+- **OTLP export can deliver a batch twice.** A batch is sent again (`retries`, default 2, waits
+  from `backoffMs`, default 1000, doubled, with jitter; `Retry-After` replaces the wait) after a
+  429, 502, 503 or 504, a network error or a timeout. A timeout, a 502 or a 504 does not say the
+  endpoint did not store the batch, so a retry can deliver it twice, and a metric sent with delta
+  temporality is then counted twice. `retries: 0` restores at-most-once. No other status is
+  retried, a redirect never is, and a `Retry-After` longer than `timeoutMs` fails the batch at
+  once. A batch still failing after its last attempt counts its items in `failedItems` and they
+  are gone. A 2xx answer with a populated `partialSuccess` is never retried: it counts in
+  `partialBatches` and `rejectedItems`, not in `exportedItems`, and the accepted part of such a
+  batch is not counted anywhere. A failed batch or a partial success is reported through
+  `onError` (or a process warning) once, with no throttle, so an endpoint that stays down produces
+  one report per batch; drops, by contrast, are aggregated into at most one report per second.
 - **When the stdout reader goes away, the first failed write is absorbed.** With output on stdout
   (the default), the agent needs an `error` listener on `process.stdout` while it runs. When the
   reader closes (`phargus serve` exits, or `| head` has read enough), the next write fails with

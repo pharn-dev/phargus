@@ -35,10 +35,14 @@ export type OtlpExporter<T> = {
   readonly failedBatches: number;
   /** Items dropped: evicted from a full queue, exported after `close()`, or dropped by `close()`. */
   readonly droppedItems: number;
-  /** Items the endpoint accepted (a 2xx answer). */
+  /** Items the endpoint accepted whole (a 2xx answer with no `partialSuccess`). */
   readonly exportedItems: number;
   /** Items in a failed request, or in a batch that could not be encoded. */
   readonly failedItems: number;
+  /** Batches accepted with a populated `partialSuccess`; never retried, reported once. */
+  readonly partialBatches: number;
+  /** Spans or data points rejected in those answers, as the endpoint counted them. */
+  readonly rejectedItems: number;
   /** For `collector.subscribe(exporter.listener)`: one item per callback. */
   readonly listener: CollectorListener;
 };
@@ -96,6 +100,12 @@ function createOtlpExporter<T>(
     },
     get failedItems() {
       return queue.failedItems;
+    },
+    get partialBatches() {
+      return queue.partialBatches;
+    },
+    get rejectedItems() {
+      return queue.rejectedItems;
     },
     listener: listen(exportItems),
   };
