@@ -214,12 +214,13 @@ describe('mapErrorFramesInProcess', () => {
 
     it('stays within its bound over 1,000 distinct chunks', async () => {
       const root = deployedApp();
-      const source = join(root, MAPPED_CHUNK);
+      // One write per chunk: the map is inline, so the run is cheap on a slow file system.
+      const inline = Buffer.from(
+        JSON.stringify({ version: 3, sources: ['../lib/a.ts'], names: [], mappings: 'AAAA' }),
+      ).toString('base64');
       for (let index = 0; index < 1000; index += 1) {
-        const name = `many-${String(index)}.js`;
-        cpSync(source, join(root, CHUNKS, name));
-        cpSync(`${source}.map`, join(root, CHUNKS, `${name}.map`));
-        writeFileSync(join(root, CHUNKS, name), `throw 1;\n//# sourceMappingURL=${name}.map\n`);
+        const body = `throw 1;\n//# sourceMappingURL=data:application/json;base64,${inline}\n`;
+        writeFileSync(join(root, CHUNKS, `many-${String(index)}.js`), body);
       }
       for (let index = 0; index < 1000; index += 1) {
         await mapErrorFramesInProcess(
@@ -228,9 +229,9 @@ describe('mapErrorFramesInProcess', () => {
         );
       }
       const { entries, bytes } = inProcessMapCacheStats();
-      expect(entries).toBeLessThanOrEqual(IN_PROCESS_MAP_CACHE_MAX_ENTRIES);
+      expect(entries).toBe(IN_PROCESS_MAP_CACHE_MAX_ENTRIES);
       expect(bytes).toBeLessThanOrEqual(IN_PROCESS_MAP_CACHE_MAX_BYTES);
-    });
+    }, 60_000);
 
     it('keeps the estimated heap of large maps within the byte bound', async () => {
       const root = deployedApp();
