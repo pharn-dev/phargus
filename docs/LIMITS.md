@@ -105,6 +105,10 @@ implemented. These are the design's inherent limits and the known gaps in what i
 - **If the host dies, Phargus dies with it,** and so does the in-memory data. The ring buffer is lost
   on a crash or restart unless opt-in disk persistence is on, and persistence keeps only recent
   windows, not history: at most `maxBytes`, and about half of it after each compaction.
+  `phargus serve` persists only with `--persist <file>` (or `PHARGUS_PERSIST`), at most 16 MiB;
+  without it, a restart forgets the previous commit, so the "new since this commit" alert and the
+  runtime regression report have nothing to compare with until a second commit runs under the same
+  process.
 - **Persistence failures are counted and reported, not fatal.** A file that cannot be read,
   appended to or compacted (a missing grant, a full disk) costs persisted windows only: each
   failure is counted in `collector.persistence.failed`, the first of each run of consecutive
@@ -121,7 +125,9 @@ implemented. These are the design's inherent limits and the known gaps in what i
   `phargus serve` prints them on its `counts:` line (`agent.droppedSamples`, `agent.droppedSpans`).
   The collector's persistence queue holds `persist.maxQueueSize` windows
   (default 1024) and drops the oldest when the disk falls behind, counted in
-  `collector.persistence.dropped`; neither the dashboard nor `phargus serve` shows it yet.
+  `collector.persistence.dropped`; `phargus serve --persist` prints it (and
+  `collector.persistence.failed`) on its `counts:` line as `collector.persistDropped` and
+  `collector.persistFailed`, and the dashboard does not show it yet.
   `close()` stops accepting windows, then waits for the queued appends with no time limit, so a
   disk that never completes an append stalls it.
 - **OTLP export can deliver a batch twice.** A batch is sent again (`retries`, default 2, waits

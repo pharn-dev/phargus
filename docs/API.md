@@ -334,10 +334,14 @@ stops the others. A sink counts its losses in `failed` and `dropped`.
 **Persistence.** `persist: { path, maxBytes, maxQueueSize? }` appends each closed window as one JSON
 line to `path` (created with mode `0600`). `maxBytes` (required, a positive integer) caps the file.
 When the next line would pass it, the file is rewritten with the newest windows that fit in half of
-`maxBytes`. The first `consume()` restores the windows already in the file into `collector.windows`.
+`maxBytes`. The first `consume()` restores the windows already in the file into `collector.windows`;
+`await collector.restore()` does it earlier, for example before a dashboard starts serving.
 `maxQueueSize` (default 1024) is how many windows may wait for the disk; when full, the oldest is
 dropped and counted in `collector.persistence.dropped`. A disk failure never stops the collector:
 it is counted in `collector.persistence.failed` and reported as a process warning.
+`phargus serve --persist <file>` (or `PHARGUS_PERSIST`) builds the same option with
+`maxBytes` 16 MiB, so a CLI collector that restarts on each deploy keeps the previous commit's
+windows.
 
 **Commit comparison.** `collector.regression` compares the running commit (the newest window's)
 with the previous one (the newest earlier window that names another commit), over the windows the

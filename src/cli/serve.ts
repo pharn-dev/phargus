@@ -1,4 +1,5 @@
 import { stat } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { Readable, Writable } from 'node:stream';
 import { createErrorFrameSymbolizer, type ErrorFrameSymbolizer } from '../analyzer/index.js';
@@ -12,6 +13,8 @@ import { describeError, formatAlert, formatCounts, isDebug, writeLine } from './
 
 /** Windows kept for replay: five minutes at the default one-second window, as in the README. */
 const RING_CAPACITY = 300;
+/** Most bytes the `--persist` file holds; compaction keeps the newest windows in half of it. */
+export const PERSIST_MAX_BYTES = 16 * 1024 * 1024;
 /** How long a graceful shutdown may take before the process is forced out with exit code 1. */
 export const SHUTDOWN_TIMEOUT_MS = 5000;
 
@@ -53,6 +56,19 @@ async function notADirectory(path: string): Promise<string | undefined> {
   }
 }
 
+/** Why `path` cannot be the `--persist` file, or undefined when it is a file or can be made one. */
+async function notAWindowFile(path: string): Promise<string | undefined> {
+  try {
+    return (await stat(path)).isFile() ? undefined : 'not a regular file';
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      return describeError(error, false);
+    }
+  }
+  const parent = await notADirectory(dirname(path));
+  return parent === undefined ? undefined : `its directory: ${parent}`;
+}
+
 const SIGNALS: readonly ('SIGINT' | 'SIGTERM')[] = ['SIGINT', 'SIGTERM'];
 
 /**
@@ -71,6 +87,13 @@ export async function runServe(
     const problem = await notADirectory(options.repoRoot);
     if (problem !== undefined) {
       write(`cannot use --repo-root ${options.repoRoot}: ${problem}`);
+      return 1;
+    }
+  }
+  if (options.persist !== undefined) {
+    const problem = await notAWindowFile(options.persist);
+    if (problem !== undefined) {
+      write(`cannot use --persist ${options.persist}: ${problem}`);
       return 1;
     }
   }
@@ -109,6 +132,10 @@ export async function runServe(
     windowMs: options.windowMs,
     capacity: RING_CAPACITY,
     alerts: options.alerts,
+    // Restored on the first input, so the previous commit's windows survive a restart (CORE-528/529).
+    ...(options.persist === undefined
+      ? {}
+      : { persist: { path: options.persist, maxBytes: PERSIST_MAX_BYTES } }),
     ...(symbolizer === undefined ? {} : { symbolizeErrorFrames: symbolizer.symbolize }),
   });
   collector.subscribe({ alert: (alert) => write(formatAlert(alert)) });
@@ -121,6 +148,9 @@ export async function runServe(
     agentOnly: true,
     ...(options.passthrough ? { onSkipped: passthrough.onSkipped } : {}),
   });
+
+  // Before the dashboard listens: a client that connects early replays the restored windows too.
+  await collector.restore();
 
   let dashboard: DashboardServer;
   try {
@@ -162,11 +192,20 @@ export async function runServe(
       ...(collector.symbolization === undefined
         ? {}
         : { symbolizeFailed: collector.symbolization.failed }),
+      ...(collector.persistence === undefined
+        ? {}
+        : {
+            persistDropped: collector.persistence.dropped,
+            persistFailed: collector.persistence.failed,
+          }),
       ...(pharn === undefined ? {} : { pharnDropped: pharn.dropped }),
     });
   };
 
   write(`dashboard at ${dashboard.url}`);
+  if (options.persist !== undefined) {
+    write(`keeping windows in ${options.persist} across restarts`);
+  }
   if (pharn !== undefined) {
     write(
       `sending error groups to ${pharn.origin} (PHARGUS_PHARN_KEY is set): class, code, origin, frames, commit and counts, never messages`,

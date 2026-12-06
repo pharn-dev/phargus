@@ -34,6 +34,11 @@ export type ServeOptions = {
    */
   repoRoot: string | undefined;
   /**
+   * Absolute path of the window file from `--persist`, else a non-empty `PHARGUS_PERSIST`: closed
+   * windows are appended to it and restored on start. Undefined (in memory only) without either.
+   */
+  persist: string | undefined;
+  /**
    * The pharn.dev link (opt-in): a non-empty `PHARGUS_PHARN_KEY` turns it on, and a non-empty
    * `PHARGUS_PHARN_URL` overrides the intake address. Environment only: a key on the command line
    * would show in the process list.
@@ -181,8 +186,9 @@ function parseAlertFlag(value: string): AlertRule {
 
 /**
  * Parses `argv` (without the node and script entries). `--help` and `--version` win over
- * everything else. The token comes from `--token`, else a non-empty `PHARGUS_TOKEN`, and the
- * repository root from `--repo-root`, else a non-empty `PHARGUS_REPO_ROOT`; the pharn.dev key and
+ * everything else. The token comes from `--token`, else a non-empty `PHARGUS_TOKEN`, the
+ * repository root from `--repo-root`, else a non-empty `PHARGUS_REPO_ROOT`, and the window file
+ * from `--persist`, else a non-empty `PHARGUS_PERSIST`; the pharn.dev key and
  * address from a non-empty `PHARGUS_PHARN_KEY` and `PHARGUS_PHARN_URL`; a host or an
  * `--allowed-host` that is not loopback without a token is refused here, before anything binds.
  */
@@ -205,6 +211,7 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
         'no-passthrough': { type: 'boolean' },
         alert: { type: 'string', multiple: true },
         'repo-root': { type: 'string' },
+        persist: { type: 'string' },
       },
     });
   } catch (error) {
@@ -299,6 +306,11 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
     return value === undefined || value === '' ? undefined : value;
   };
 
+  if (values.persist !== undefined && values.persist.length === 0) {
+    throw new UsageError('--persist must not be empty');
+  }
+  const persistValue = values.persist ?? nonEmpty('PHARGUS_PERSIST');
+
   const alertValues = values.alert ?? [];
   const repeated = alertValues.find((value, index) => alertValues.indexOf(value) !== index);
   if (repeated !== undefined) {
@@ -323,6 +335,7 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
       passthrough: input.kind === 'stdin' && values['no-passthrough'] !== true,
       alerts,
       repoRoot: repoRootValue === undefined ? undefined : resolve(repoRootValue),
+      persist: persistValue === undefined ? undefined : resolve(persistValue),
       pharnKey: nonEmpty('PHARGUS_PHARN_KEY'),
       pharnUrl: nonEmpty('PHARGUS_PHARN_URL'),
     },

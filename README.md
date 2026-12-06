@@ -123,19 +123,20 @@ stdout**, plus one line per traced request. That is all the agent does on its ow
 phargus serve [options] [file|-]
 ```
 
-| Option                  | Default     | Meaning                                                                                                                    |
-| ----------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `--port <n>`            | `7070`      | Port to listen on, `0` to `65535`. `0` picks a free port.                                                                  |
-| `--host <address>`      | `127.0.0.1` | Address to bind. A non-loopback host needs a token.                                                                        |
-| `--token <value>`       | none        | Require a token. Non-loopback hosts need at least 16 characters. Prefer `PHARGUS_TOKEN`: a flag shows in the process list. |
-| `--allowed-host <host>` | none        | Also answer this `Host` name. Repeatable; `host:port` matches exactly.                                                     |
-| `--window-ms <n>`       | `1000`      | Aggregation window in milliseconds.                                                                                        |
-| `--max-line-bytes <n>`  | `1048576`   | Longest accepted input line in bytes.                                                                                      |
-| `--no-passthrough`      |             | Do not copy the app's own lines to stdout.                                                                                 |
-| `--alert <rule>`        | none        | Raise an alert: `<metric><op><threshold>[:<windows>]`, for example `eventLoop.p99>50ms:3`. Repeatable.                     |
-| `--repo-root <dir>`     | none        | Map error frames through source maps and name them relative to `<dir>`. Or set `PHARGUS_REPO_ROOT`.                        |
-| `-h`, `--help`          |             | Print the usage text.                                                                                                      |
-| `-v`, `--version`       |             | Print the version.                                                                                                         |
+| Option                  | Default     | Meaning                                                                                                                      |
+| ----------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `--port <n>`            | `7070`      | Port to listen on, `0` to `65535`. `0` picks a free port.                                                                    |
+| `--host <address>`      | `127.0.0.1` | Address to bind. A non-loopback host needs a token.                                                                          |
+| `--token <value>`       | none        | Require a token. Non-loopback hosts need at least 16 characters. Prefer `PHARGUS_TOKEN`: a flag shows in the process list.   |
+| `--allowed-host <host>` | none        | Also answer this `Host` name. Repeatable; `host:port` matches exactly.                                                       |
+| `--window-ms <n>`       | `1000`      | Aggregation window in milliseconds.                                                                                          |
+| `--max-line-bytes <n>`  | `1048576`   | Longest accepted input line in bytes.                                                                                        |
+| `--no-passthrough`      |             | Do not copy the app's own lines to stdout.                                                                                   |
+| `--alert <rule>`        | none        | Raise an alert: `<metric><op><threshold>[:<windows>]`, for example `eventLoop.p99>50ms:3`. Repeatable.                       |
+| `--repo-root <dir>`     | none        | Map error frames through source maps and name them relative to `<dir>`. Or set `PHARGUS_REPO_ROOT`.                          |
+| `--persist <file>`      | none        | Keep recent windows in `<file>` and restore them on start, so a restart keeps the previous commit. Or set `PHARGUS_PERSIST`. |
+| `-h`, `--help`          |             | Print the usage text.                                                                                                        |
+| `-v`, `--version`       |             | Print the version.                                                                                                           |
 
 - **Input.** stdin by default (or `-`). Give a file path to replay a capture: redirect the app's
   stdout to a file, then run `npx phargus serve capture.ndjson`. The server keeps running after
@@ -144,7 +145,7 @@ phargus serve [options] [file|-]
   characters; generate a random token with `openssl rand -hex 16`. For example,
   `PHARGUS_TOKEN=$(openssl rand -hex 16) npx phargus serve --host 0.0.0.0`; without a token or
   with a shorter one, the command exits with code 2 before binding. `PHARGUS_TOKEN`,
-  `PHARGUS_REPO_ROOT` and `PHARGUS_DEBUG` belong to `phargus serve`; the agent ignores them, so they can sit in an
+  `PHARGUS_REPO_ROOT`, `PHARGUS_PERSIST` and `PHARGUS_DEBUG` belong to `phargus serve`; the agent ignores them, so they can sit in an
   environment shared with the app. See **Dashboard access**
   under [Using the library APIs](#using-the-library-apis) for how browsers and scripts present the
   token.
@@ -209,17 +210,31 @@ phargus serve [options] [file|-]
   directory exits with code 1 before reading input. The maps must be deployed next to the code and
   the layout must match the commit; see [`docs/LIMITS.md`](./docs/LIMITS.md) section 3.
 
+- **Persistence across restarts.** Without `--persist` the windows live in memory, so a
+  `phargus serve` that restarts with each deploy starts with no previous commit: the "new since
+  this commit" alert and the runtime regression report never fire. With `--persist <file>` (or
+  `PHARGUS_PERSIST`), each closed window is appended to `<file>` and the windows are restored from
+  it when the input starts, so the previous commit's windows survive the restart. The file holds at
+  most 16 MiB (compaction keeps the newest windows), is created with mode `0600`, and must sit in
+  an existing directory; a disk failure is counted and warned about, never fatal. For example:
+
+  ```bash
+  node --import @pharn-dev/phargus/agent app.mjs | npx phargus serve --persist /var/lib/phargus/windows.ndjson
+  ```
+
 - **Diagnostics go to stderr only.** The dashboard URL, a line when the input ends, and a
   `counts:` line when the input ends and again at exit: `decoder.invalid` (text lines),
   `decoder.oversized`, `decoder.foreign` (JSON objects that are not agent records, such as JSON
   log lines), `collector.ignored` (agent-shaped records it could not use),
   `dashboard.droppedEvents`, `passthrough.dropped` (lines not echoed because 1 MiB was already
   waiting), and `agent.droppedSamples` and `agent.droppedSpans` (the agent's own drop counters,
-  from the latest window), and with `--repo-root`, `collector.symbolizeFailed` (errors kept with
-  the frames the agent wrote because symbolization failed). Errors print without a stack; set
+  from the latest window), with `--repo-root`, `collector.symbolizeFailed` (errors kept with
+  the frames the agent wrote because symbolization failed), and with `--persist`,
+  `collector.persistDropped` and `collector.persistFailed` (windows not written to the file). Errors print without a stack; set
   `PHARGUS_DEBUG=1` to get one.
 - **Exit codes.** `0` for help, version and a graceful stop on `SIGINT` or `SIGTERM`; `1` for a
-  runtime error (unreadable file, port in use, a `--repo-root` that is not a directory) or a shutdown that did not finish in 5 seconds;
+  runtime error (unreadable file, port in use, a `--repo-root` that is not a directory, a
+  `--persist` that is not a file in an existing directory) or a shutdown that did not finish in 5 seconds;
   `2` for a usage error (unknown flag, bad value, non-loopback host without a token).
 
 #### Using the library APIs

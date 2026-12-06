@@ -46,12 +46,18 @@ Options:
                          code, and name its file relative to <dir> (the checkout of the
                          commit the app runs). Reads stay inside <dir>; a frame that
                          cannot be mapped keeps its built position and is marked unmapped.
+  --persist <file>       Append each closed window to <file> and restore the windows from it
+                         on start, so a restart (a deploy) keeps the previous commit's
+                         windows: the "new since this commit" alert and the runtime
+                         regression report need them. At most 16 MiB; compaction keeps the
+                         newest windows. Created with mode 0600 if missing.
   -h, --help             Print this help and exit
   -v, --version          Print the version and exit
 
 Environment:
   PHARGUS_TOKEN          Token, used when --token is not given.
   PHARGUS_REPO_ROOT      Repository root, used when --repo-root is not given.
+  PHARGUS_PERSIST        Window file, used when --persist is not given.
   PHARGUS_PHARN_KEY      A key from pharn.dev: turns on the optional link that sends error
                          groups (class, code, origin, frames, commit, counts; never messages)
                          to your pharn.dev workspace. Off when unset.
@@ -64,7 +70,7 @@ Environment:
 Exit codes:
   0  help, version, or a graceful shutdown on SIGINT/SIGTERM
   1  runtime error (unreadable input file, port in use, --repo-root not a directory,
-     failed shutdown)
+     --persist not a file in an existing directory, failed shutdown)
   2  usage error (unknown flag, bad value or --alert rule, non-loopback host without a token,
      bad PHARGUS_PHARN_KEY or PHARGUS_PHARN_URL)
 
@@ -73,6 +79,7 @@ decoder.oversized, decoder.foreign (JSON objects that are not agent records),
 collector.ignored (agent-shaped records that could not be used), dashboard.droppedEvents
 and passthrough.dropped (lines not echoed because 1 MiB was already waiting); with
 --repo-root, collector.symbolizeFailed (errors kept with the frames the agent wrote); with
+--persist, collector.persistDropped and collector.persistFailed (windows not written); with
 PHARGUS_PHARN_KEY, pharn.dropped (errors the pharn.dev link did not deliver).
 Stdout carries --help, --version and the passed-through lines.
 `;

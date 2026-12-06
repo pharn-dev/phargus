@@ -17,6 +17,15 @@ All notable changes to Phargus are recorded here. The format follows
   alert sink; a new `regression` listener event and dashboard event carry it. The dashboard lists
   it and marks each commit change on its sparklines. Request time per route is not compared: spans
   carry no route template. `docs/LIMITS.md` section 10 states what a regression cannot tell you.
+- `phargus serve --persist <file>` (or `PHARGUS_PERSIST`) turns on the collector's disk
+  persistence: each closed window is appended to `<file>` (at most 16 MiB, mode `0600`)
+  and the windows are restored from it when the input starts, so a `phargus serve` that restarts
+  on each deploy keeps the previous commit's windows and the "new since this commit" alert and the
+  runtime regression report can fire. A path that is not a file in an existing directory exits 1
+  before anything binds; the `counts:` line adds `collector.persistDropped` and
+  `collector.persistFailed`. The new `collector.restore()` restores the file before the first
+  `consume()`; `phargus serve` awaits it before the dashboard listens, so an early client's replay
+  holds the restored windows.
 
 - The OTLP exporters take `retries` and `backoffMs`, named and validated as in the webhook sink
   (CORE-602). A batch is sent again after a 429, 502, 503 or 504, a network error or a timeout;
