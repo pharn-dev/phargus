@@ -338,7 +338,10 @@ a worker pool. `mapErrorFramesInProcess(frames, { repoRoot? })` from `@pharn-dev
 maps the frames in the calling process instead, through the map each built file names, and returns
 them as `createErrorFrameSymbolizer` does (`inApp`, `path`, `unmapped`, never a guessed line).
 `repoRoot` defaults to the working directory, which is the app's directory on a Vercel function and
-under Next.js's standalone `server.js`. For Next.js, the chunk maps must first reach the function:
+under Next.js's standalone `server.js`. Decoded maps are kept between calls in a bounded in-process
+cache (128 maps, about 32 MiB of heap, least recently used out first, keyed by root, `maxFileBytes`
+and built file; a built file whose size or modification time changed is read again), so a chunk's
+map is parsed once, not once per error. For Next.js, the chunk maps must first reach the function:
 Next writes a `.map` next to every server chunk, but its file traces leave them out, so add them
 with `addNextServerSourceMapsToTraces` in `next.config` (it also strips each map's
 `sourcesContent`):

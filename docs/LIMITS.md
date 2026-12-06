@@ -537,11 +537,19 @@ a Vercel preview deployment; the evidence is in
   to the chunk) resolve inside it to the repository path. A server started from another directory
   needs `repoRoot` set. A monorepo, where the app is not at the repository root, was not checked:
   paths are relative to `repoRoot`, and a source outside it is refused (unmapped).
-- **The cost is on the function's event loop, once per chunk per error.** Mapping reads and parses
-  each chunk's map on the calling thread, with nothing cached between calls: 12 to 22 ms for the
-  first error under the standalone server on a laptop, about 55 ms on a cold Vercel instance (the
-  dynamic import included). The maps add to the function's size (66 maps for the 6 traces of the
-  test app; a real app's chunks have larger maps).
+- **The cost is on the function's event loop, once per chunk per instance.** The first error that
+  needs a chunk reads and parses its map on the calling thread: 12 to 22 ms under the standalone
+  server on a laptop, about 55 ms on a cold Vercel instance (the dynamic import included). The
+  decoded map is then kept in the process (CORE-601): a later error, or one that arrives while the
+  map loads, reuses it. A repeat costs a `stat` of the built file and the position lookup: on a
+  laptop, two frames of one built file took 10 ms then 0.1 to 0.2 ms for a 283 KiB map, and 26 ms
+  then 0.1 to 0.2 ms for a 1,403 KiB one (not measured on a Vercel preview yet). The cache is keyed
+  by resolved root, `maxFileBytes` and built file, and holds at most 128 maps and an estimated
+  32 MiB of heap (20 bytes per byte of `mappings`, section 4), least recently used out first; a
+  map above 32 MiB of estimate is used for the call and not kept. A built file whose size or
+  modification time changed is read again; a missing or unusable map is remembered as unmapped
+  until then. The maps add to the function's size (66 maps for the 6 traces of the test app; a
+  real app's chunks have larger maps).
 - **Only the chunk's own frames.** The Next.js runtime frames (`node_modules/next/...`) and Node's
   are not in-app and are sent with their function name only. A Server Component's frame is often
   inlined by the minifier into the throw site, so the one in-app frame is the line that threw.
