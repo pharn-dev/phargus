@@ -1,6 +1,6 @@
 import { Readable, Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import type { Alert } from './alert-evaluator.js';
+import type { Alert, ThresholdAlert } from './alert-evaluator.js';
 import type { AlertSink } from './alert-sink.js';
 import { createCollector } from './collector.js';
 import { createStdoutSink } from './stdout-sink.js';
@@ -65,7 +65,9 @@ describe('stdout alert sink', () => {
     await within(Promise.all(sends));
 
     expect(writeResults).toEqual([false, false, false]);
-    expect(chunks.map((chunk) => (JSON.parse(chunk) as Alert).observed)).toEqual([500, 600, 50]);
+    expect(chunks.map((chunk) => (JSON.parse(chunk) as ThresholdAlert).observed)).toEqual([
+      500, 600, 50,
+    ]);
     expect(chunks.every((chunk) => chunk.endsWith('\n'))).toBe(true);
 
     await within(sink.close());

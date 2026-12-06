@@ -28,7 +28,13 @@ export {
   type ErrorSignatureFlag,
   type SignableError,
 } from './error-signature.js';
-export { createAlertEvaluator, type Alert, type AlertState } from './alert-evaluator.js';
+export {
+  createAlertEvaluator,
+  type Alert,
+  type AlertState,
+  type ThresholdAlert,
+} from './alert-evaluator.js';
+export type { NewSinceCommitAlert } from './new-since-commit.js';
 export {
   validateAlertRules,
   type AlertComparison,

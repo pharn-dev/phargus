@@ -46,9 +46,17 @@ export function formatCounts(counts: Counts): string {
 
 /**
  * The stderr line for one alert edge, e.g.
- * `alert firing "eventLoop.p99>50ms": eventLoop.p99 is 61000000 in the window starting 1700000001000`.
+ * `alert firing "eventLoop.p99>50ms": eventLoop.p99 is 61000000 in the window starting 1700000001000`,
+ * or, for an error first seen on a new commit,
+ * `alert firing new-since-commit: TypeError v1:… first seen on commit fa1eade (not on 0c2b9e4)`.
  */
 export function formatAlert(alert: Alert): string {
+  if ('kind' in alert) {
+    return (
+      `alert firing new-since-commit: ${alert.class} ${alert.signature} first seen on commit` +
+      ` ${alert.commit} (not on ${alert.previousCommit})`
+    );
+  }
   return (
     `alert ${alert.state} "${alert.ruleId}": ${alert.metric} is ${String(alert.observed)}` +
     ` in the window starting ${String(alert.windowStart)}`
