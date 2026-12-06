@@ -1,25 +1,19 @@
+import { EventEmitter } from 'node:events';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   cleanup,
-  diagnostics,
-  INPUT_ENDED_LINE,
   makeSample,
   openEvents,
   parseSse,
-  runCli,
-  STARTUP_TIMEOUT_MS,
-  startCli,
-  STOP_TIMEOUT_MS,
+  sleep,
   tempDir,
-  waitForExit,
-  waitForPort,
-  waitForStderr,
-  waitForWindow,
   windowsOf,
 } from '../../test/support.js';
 import { encodeNdjsonLine } from '../agent/ndjson-exporter.js';
+import { main, type MainIo } from './main.js';
 
 // `phargus serve --persist <file>`: a serve that restarts on a new commit (a deploy) restores the
 // previous commit's windows from the file, so commit-aware signals have something to compare with.
@@ -88,6 +82,61 @@ function writeCapture(
   return path;
 }
 
+const URL_LINE = /^dashboard at http:\/\/127\.0\.0\.1:(\d+)$/;
+const INPUT_ENDED = 'input ended; still serving the collected data (Ctrl-C to stop)';
+const WAIT_MS = 20_000;
+
+/**
+ * Runs `main(argv)` in this process (so a test can stop it with a SIGTERM on every platform) and
+ * returns its stderr lines, the dashboard port once it listens (-1 if it exits first), and a stop.
+ */
+function serve(argv: readonly string[]): {
+  lines: string[];
+  port: Promise<number>;
+  exited: Promise<number>;
+  stop: () => Promise<number>;
+} {
+  const signals = new EventEmitter();
+  const lines: string[] = [];
+  let onUrl: (port: number) => void = () => undefined;
+  const started = new Promise<number>((resolve) => {
+    onUrl = resolve;
+  });
+  const io: MainIo = {
+    env: {},
+    stdin: () => new PassThrough(),
+    output: () => new PassThrough(),
+    signals,
+    write: (text) => {
+      lines.push(text);
+      const match = URL_LINE.exec(text);
+      if (match?.[1] !== undefined) onUrl(Number(match[1]));
+    },
+    forceExit: (code) => {
+      throw new Error(`forced exit ${String(code)}: ${lines.join('\n')}`);
+    },
+    stdout: () => undefined,
+  };
+  const exited = main(argv, io);
+  return {
+    lines,
+    port: Promise.race([started, exited.then(() => -1)]),
+    exited,
+    stop: () => {
+      signals.emit('SIGTERM');
+      return exited;
+    },
+  };
+}
+
+async function waitUntil(done: () => boolean, what: () => string): Promise<void> {
+  const deadline = Date.now() + WAIT_MS;
+  while (!done()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what()}`);
+    await sleep(20);
+  }
+}
+
 type Comparison = {
   measure: string;
   verdict: string;
@@ -96,30 +145,36 @@ type Comparison = {
 };
 
 /**
- * Runs `serve --persist` over `capture` until the input ends, then returns the commits of the
- * windows and the regression report the dashboard replays to a new client.
+ * Runs `serve --persist` over `capture` until the input ends and stops it, then returns the commits
+ * of the windows and the regression report the dashboard replayed to a new client.
  */
 async function serveOnce(
   persist: string,
   capture: string,
 ): Promise<{ commits: unknown[]; regression: Comparison[] | undefined; stderr: string }> {
-  const run = startCli(['serve', '--port', '0', '--persist', persist, capture]);
-  const port = await waitForPort(run);
-  await waitForStderr(run, INPUT_ENDED_LINE, STARTUP_TIMEOUT_MS);
+  const served = serve(['serve', '--port', '0', '--persist', persist, capture]);
+  const port = await served.port;
+  expect(port, served.lines.join('\n')).toBeGreaterThan(0);
+  await waitUntil(
+    () => served.lines.includes(INPUT_ENDED),
+    () => `the input to end:\n${served.lines.join('\n')}`,
+  );
   const events = await openEvents(port);
-  await waitForWindow(events, run);
+  await waitUntil(
+    () => windowsOf(events).length > 0,
+    () => `a window event:\n${events.body()}`,
+  );
   const commits = windowsOf(events).map((window) => (window as { commit?: unknown }).commit);
-  const reports = parseSse(events.body()).filter((event) => event.event === 'regression');
-  const latest = reports.at(-1);
+  const latest = parseSse(events.body())
+    .filter((event) => event.event === 'regression')
+    .at(-1);
   const regression =
     latest === undefined
       ? undefined
       : (JSON.parse(latest.data.join('\n')) as { comparisons: Comparison[] }).comparisons;
   events.request.destroy();
-  run.child.kill('SIGTERM');
-  const exit = await waitForExit(run, STOP_TIMEOUT_MS);
-  expect(exit.code, diagnostics(run)).toBe(0);
-  return { commits, regression, stderr: run.stderr() };
+  expect(await served.stop(), served.lines.join('\n')).toBe(0);
+  return { commits, regression, stderr: served.lines.join('\n') };
 }
 
 describe('phargus serve --persist', () => {
@@ -178,18 +233,24 @@ describe('phargus serve --persist', () => {
     TEST_TIMEOUT_MS,
   );
 
-  it('exits 1 before binding when --persist names a directory or a file in a missing one', async () => {
+  it('exits 1 before binding when --persist is not a file in an existing directory', async () => {
     const dir = tempDir('phargus-serve-persist-bad-');
-    const directory = await runCli(['serve', '--port', '0', '--persist', dir]);
-    expect(directory.exit.code).toBe(1);
-    expect(directory.run.stderr()).toContain(`cannot use --persist ${dir}: not a regular file`);
-    expect(directory.run.stderr()).not.toContain('dashboard at');
-
-    const missing = join(dir, 'nope', 'windows.ndjson');
-    const orphan = await runCli(['serve', '--port', '0', '--persist', missing]);
-    expect(orphan.exit.code).toBe(1);
-    expect(orphan.run.stderr()).toContain(
-      `cannot use --persist ${missing}: its directory: no such directory`,
-    );
+    const file = join(dir, 'file');
+    writeFileSync(file, '');
+    const cases: Array<[string, string]> = [
+      [dir, `cannot use --persist ${dir}: not a regular file`],
+      [
+        join(dir, 'nope', 'windows.ndjson'),
+        `cannot use --persist ${join(dir, 'nope', 'windows.ndjson')}: its directory: no such directory`,
+      ],
+      // Under a regular file: ENOTDIR on POSIX, a parent that is not a directory on Windows.
+      [join(file, 'windows.ndjson'), `cannot use --persist ${join(file, 'windows.ndjson')}: `],
+    ];
+    for (const [path, message] of cases) {
+      const served = serve(['serve', '--port', '0', '--persist', path]);
+      expect(await served.exited).toBe(1);
+      expect(served.lines.join('\n')).toContain(message);
+      expect(served.lines.join('\n')).not.toContain('dashboard at');
+    }
   });
 });
