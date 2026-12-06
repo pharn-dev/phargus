@@ -321,7 +321,11 @@ export function createAgentExport(
   options: AgentExportOptions,
   drain: () => SpanDrain,
 ): AgentExport {
-  const exporter = createNdjsonExporter(destination, { queueBound: options.queueBound });
+  const exporter = createNdjsonExporter(destination, {
+    queueBound: options.queueBound,
+    // The app's own `process.stdout` is not the agent's to end or to leave listeners on.
+    shared: destination === process.stdout,
+  });
   // Handled errors share the sample lane: never evicted by spans, and capped before they get there.
   const handled = createHandledErrorRecorder({
     write: (record) => {

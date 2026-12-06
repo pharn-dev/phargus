@@ -82,7 +82,9 @@ function agentDisabledCount(text: string): number {
   return text.match(/agent disabled/g)?.length ?? 0;
 }
 
-describe('agent output on stdout, reader goes away', () => {
+// On Windows with stdout a pipe the agent writes fd 1 through its own writer and adds no listeners
+// to `process.stdout` (docs/LIMITS.md section 2), so there is nothing to leave behind.
+describe.skipIf(process.platform === 'win32')('agent output on stdout, reader goes away', () => {
   it('agent write fails first: the app then ends as it does without the agent', async () => {
     const app = appFile(
       'agent-first.mjs',

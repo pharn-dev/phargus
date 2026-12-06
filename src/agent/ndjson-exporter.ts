@@ -9,6 +9,12 @@ export type NdjsonExporterOptions = {
    * lane drops its oldest. Defaults to 1024.
    */
   queueBound?: number;
+  /**
+   * Leave the destination open when the exporter stops, and take off the `error` listeners the
+   * exporter and its `pipeline()` call added once the pipeline has settled. For a destination the
+   * app shares with the agent, like `process.stdout`. Defaults to false: `stop()` ends the destination.
+   */
+  shared?: boolean;
 };
 
 export type NdjsonExporter = {
@@ -81,16 +87,16 @@ export function createNdjsonExporter(
     }
   }
 
-  // `process.stdout` is not the agent's to end, and `pipeline()` leaves `error` listeners on it
+  // A shared destination (`process.stdout`) is not the agent's to end, and `pipeline()` leaves `error` listeners on it
   // after it settles. Keep it open, and take those listeners off once the pipeline has settled,
   // so an app's own stdout error ends the process as it does without the agent.
-  const isProcessStdout = destination === process.stdout;
+  const shared = options.shared ?? false;
   const before = new Set<unknown>(destination.listeners('error'));
-  const done = isProcessStdout
+  const done = shared
     ? pipeline(source(), destination, { end: false })
     : pipeline(source(), destination);
   const added: ((err: Error) => void)[] = [];
-  if (isProcessStdout) {
+  if (shared) {
     for (const listener of destination.listeners('error')) {
       if (!before.has(listener)) added.push(listener);
     }
