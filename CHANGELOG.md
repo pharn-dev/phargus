@@ -15,6 +15,12 @@ All notable changes to Phargus are recorded here. The format follows
   first), keyed by resolved root, `maxFileBytes` and built file, and a built file that changed on
   disk is read again. A loaded map no longer holds `sourcesContent`.
 
+### Fixed
+
+- When the stdout reader goes away, the app's own stdout errors end the process as they do without
+  the agent (CORE-600). The agent no longer leaves `error` listeners on `process.stdout` after it
+  turns off, and no longer ends `process.stdout`.
+
 ## [0.3.1] - 2026-12-01
 
 ### Added

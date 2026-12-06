@@ -485,6 +485,7 @@ async function start(errors: ErrorMonitor): Promise<void> {
     controller.stop();
     disableTracing();
     process.off('beforeExit', onBeforeExit);
+    destination.removeListener('error', disable);
     reportOnce(err);
   };
   // pipeline() does not settle while the exporter's source is idle, so listen on the destination too.

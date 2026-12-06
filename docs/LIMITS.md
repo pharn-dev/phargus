@@ -130,16 +130,16 @@ implemented. These are the design's inherent limits and the known gaps in what i
   of the batch as exported. Each failed request is reported through `onError` (or a process
   warning) on its own, with no throttle, so an endpoint that stays down produces one report per
   batch; drops, by contrast, are aggregated into at most one report per second.
-- **When the stdout reader goes away, the agent turns off and the app's stdout errors go quiet.**
-  With output on stdout (the default), the agent's pipeline into `process.stdout` adds `error`
-  listeners that stay there after the pipeline ends. When the reader closes (`phargus serve`
-  exits, or `| head` has read enough), the agent's next write fails with `EPIPE`: it prints
-  `[phargus] agent disabled: write EPIPE` once on stderr and stays off until the app restarts.
-  Because those listeners are still attached, the `EPIPE` no longer ends the app as it does
-  without the agent, and whatever the app writes to stdout afterwards is lost without a message.
-  Set `PHARGUS_OUTPUT` to a file if the app's stdout reader may go away. On Windows with stdout a
-  pipe the agent writes fd 1 through its own writer, not `process.stdout`, so it adds no listeners
-  there and the app's own stdout errors behave as they do without the agent.
+- **When the stdout reader goes away, the first failed write is absorbed.** With output on stdout
+  (the default), the agent needs an `error` listener on `process.stdout` while it runs. When the
+  reader closes (`phargus serve` exits, or `| head` has read enough), the next write fails with
+  `EPIPE` and that listener takes it, even when the write is the app's own: the agent prints
+  `[phargus] agent disabled: write EPIPE` once on stderr and stays off until the app restarts, and
+  the app ends on its next write to stdout, as it does without the agent. Once the agent is off it
+  leaves no `error` listener on `process.stdout` and does not end it. An app that never writes to
+  stdout keeps running. Set `PHARGUS_OUTPUT` to a file if the app's stdout reader may go away and
+  its first write must not be lost. On Windows with stdout a pipe the agent writes fd 1 through its
+  own writer, not `process.stdout`, so it adds no listeners there.
 - **Runtime figures are for one process per stream.** When several agents write to one stream (a
   `node:cluster` app, or an app that forks children, where every child inherits `--import` and
   stdout), each `collector.consume()` run follows the first sample `pid` it sees. Samples from

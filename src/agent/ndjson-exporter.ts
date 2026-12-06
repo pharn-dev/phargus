@@ -81,9 +81,30 @@ export function createNdjsonExporter(
     }
   }
 
-  const done = pipeline(source(), destination);
+  // `process.stdout` is not the agent's to end, and `pipeline()` leaves `error` listeners on it
+  // after it settles. Keep it open, and take those listeners off once the pipeline has settled,
+  // so an app's own stdout error ends the process as it does without the agent.
+  const isProcessStdout = destination === process.stdout;
+  const before = new Set<unknown>(destination.listeners('error'));
+  const done = isProcessStdout
+    ? pipeline(source(), destination, { end: false })
+    : pipeline(source(), destination);
+  const added: ((err: Error) => void)[] = [];
+  if (isProcessStdout) {
+    for (const listener of destination.listeners('error')) {
+      if (!before.has(listener)) added.push(listener);
+    }
+    // pipeline() does not settle while the source is idle: a destination error wakes it.
+    const onDestinationError = (): void => {
+      closed = true;
+      wakeSource();
+    };
+    destination.once('error', onDestinationError);
+    added.push(onDestinationError);
+  }
 
   const onClosed = (): void => {
+    for (const listener of added) destination.removeListener('error', listener);
     closed = true;
     while (records.shift() !== undefined) {
       droppedRecords += 1;
