@@ -7,11 +7,13 @@ import {
   type AlertRule,
   type ResolvedAlertRule,
 } from './alert-rules.js';
+import type { NewSinceCommitAlert } from './new-since-commit.js';
 import type { AggregatedWindow } from './window.js';
 
 export type AlertState = 'firing' | 'resolved';
 
-export type Alert = {
+/** An alert a threshold rule raised; it has no `kind` field. */
+export type ThresholdAlert = {
   ruleId: string;
   metric: AlertMetric;
   comparison: AlertComparison;
@@ -21,6 +23,12 @@ export type Alert = {
   windowEnd: number;
   state: AlertState;
 };
+
+/**
+ * An alert the collector raised: a threshold rule's (no `kind`) or `kind: 'new-since-commit'`, an
+ * error signature first seen on a new commit (`NewSinceCommitAlert`).
+ */
+export type Alert = ThresholdAlert | NewSinceCommitAlert;
 
 /** Each rule's state, plus the end of the last window seen (to tell adjacent windows from a gap). */
 export type AlertEvaluatorState = {
@@ -37,7 +45,7 @@ export function createAlertEvaluatorState(ruleCount: number): AlertEvaluatorStat
 }
 
 /**
- * Object-mode Transform: AggregatedWindow in, edge-triggered Alert out, in rule order.
+ * Object-mode Transform: AggregatedWindow in, edge-triggered ThresholdAlert out, in rule order.
  * "N consecutive windows" means adjacent ones: a window whose `start` is not the previous window's
  * `end` (a gap, or a start before it) resets every rule's count. A firing rule stays firing.
  * `sharedState` (optional) carries that state across evaluators, such as one per `consume()`.
@@ -66,7 +74,7 @@ export function evaluateAlerts(
     objectMode: true,
     transform(window: AggregatedWindow, _encoding, callback): void {
       try {
-        const out: Alert[] = [];
+        const out: ThresholdAlert[] = [];
         const { previousEnd } = evaluatorState;
         const adjacent = previousEnd === undefined || window.start === previousEnd;
         evaluatorState.previousEnd = window.end;
@@ -83,7 +91,7 @@ export function evaluateAlerts(
           }
           const breach =
             rule.comparison === '>' ? observed > rule.threshold : observed >= rule.threshold;
-          const alert = (alertState: AlertState): Alert => ({
+          const alert = (alertState: AlertState): ThresholdAlert => ({
             ruleId: rule.id,
             metric: rule.metric,
             comparison: rule.comparison,

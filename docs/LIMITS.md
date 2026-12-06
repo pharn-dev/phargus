@@ -237,6 +237,19 @@ implemented. These are the design's inherent limits and the known gaps in what i
   first window that does not breach. A metric hovering at its threshold therefore alternates
   `firing` and `resolved`, and each one is a sink delivery (a webhook `POST`). A rule's state lives
   in its collector, so it carries over from one `consume()` run to the next.
+- **"New since this commit" is what one collector saw.** The alert compares the current commit's
+  error signatures with the previous commit's, as this collector saw them: one process, or the
+  processes piped into it. Whether another instance of the service raised the error on the old
+  commit only the receiver knows (pharn.dev sees every instance's per-commit counts; nothing new is
+  sent to it). Its memory holds two commits: an error seen two commits ago, not on the previous one,
+  fires again, and so does one that returns after a rollback and a redeploy. Without `persist` a
+  restart forgets both commits: the first commit after it is a baseline that raises nothing, and an
+  alert after that says `memory: "since-start"`. With `persist`, memory after a restart is only what
+  the window file still holds: the first 10 errors of each window it kept, within `maxBytes` and the
+  collector's `capacity`, so an error the file lost reads as new; and an alert still waiting for its
+  100 requests when the collector stopped is not raised after the restart. Interleaved processes
+  on different commits read as commit changes. Each commit remembers at most 1000 signatures; one
+  past that is not remembered and never fires.
 - **GC and deoptimization detail depend on Node and V8.** GC data comes from `PerformanceObserver`
   `gc` entries, whose detail varies by Node version. Deoptimization support is a parser for
   `node --trace-deopt` output: Phargus does not start or capture that output, and the text format can

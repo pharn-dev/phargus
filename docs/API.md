@@ -178,12 +178,15 @@ way the framework calls it.
 
 - `AggregatedWindow` — one aggregated time window. A window that received samples carrying
   `suspendedMs` has `suspended: { count, totalMs }` and leaves those samples out of `eventLoop`
-- `Alert` — an alert raised by a rule
+- `Alert` — an alert the collector raised: a `ThresholdAlert` (no `kind` field) or a
+  `NewSinceCommitAlert` (`kind: 'new-since-commit'`); see "New since this commit" below
 - `AlertComparison` — the comparison an alert rule applies
 - `AlertMetric` — a metric an alert rule can watch
 - `AlertRule` — an alert rule
 - `AlertSink` — a destination for alerts
 - `AlertState` — whether an alert is firing or resolved
+- `ThresholdAlert` — an alert raised by an alert rule
+- `NewSinceCommitAlert` — an error signature first seen on a new commit
 - `Collector` — the collector
 - `CollectorListener` — callbacks for collector events, given to `collector.subscribe()`:
   `window`, `alert`, `span`, and `error`, called once for every error line the collector keeps (with
@@ -259,6 +262,41 @@ A rule is edge-triggered: it raises one `firing` alert when it starts breaching 
 alert on the first window that does not breach, not one alert per window. Its state carries across
 `consume()` calls. `phargus serve --alert '<metric><op><threshold>[:<windows>]'` builds the same
 rule from the command line, with unit suffixes (see the README).
+
+**New since this commit.** Besides the rules, the collector raises one alert when an error signature
+(see "Error signature" below) is seen on a commit and was not seen on the previous commit, once the
+new commit has served 100 requests (100 spans, one per incoming HTTP request). It needs no rule and
+no option, and goes to `collector.alerts`, the `alert` listener and every sink, the webhook included:
+
+```json
+{
+  "kind": "new-since-commit",
+  "state": "firing",
+  "signature": "v1:3f2a…",
+  "class": "TypeError",
+  "commit": "fa1eade47b73733d6312d5abfad33ce9e4068081",
+  "previousCommit": "0c2b9e4f00d1c8a7e6b5a4f3e2d1c0b9a8f7e6d5",
+  "requests": 100,
+  "memory": "persisted",
+  "windowStart": 1700000020000,
+  "windowEnd": 1700000021000
+}
+```
+
+It carries no message and no path. `requests` is the commit's request count when it fired, and the
+window is the one whose close raised it. It fires once per signature and commit, and never resolves.
+The collector remembers the signatures of the current commit and the previous one, across
+`consume()` calls. `memory` says how far back "not seen" reaches:
+
+- `persisted` — the collector has `persist`, and after a restart it remembers the commits and
+  signatures of the windows it restores (each window lists its first 10 errors);
+- `since-start` — without `persist`, memory starts when the collector starts and a restart forgets.
+  The first commit a collector sees has no previous commit, so it is the baseline and raises
+  nothing; after a restart without `persist` the alert fires only once the collector has itself
+  seen the commit change, and "not seen on the previous commit" means not seen since it started.
+
+A process that writes no commit, or serves no HTTP, raises none. `docs/LIMITS.md` says what one
+collector cannot see.
 
 **Sinks.** Each entry in `sinks` is a ready `AlertSink`: built with one of the factories below or
 your own object with `send` and `close`. A configuration object such as `{ type: 'webhook', url }`

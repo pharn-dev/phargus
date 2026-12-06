@@ -16,9 +16,22 @@ All notable changes to Phargus are recorded here. The format follows
   waiting retry. A failed batch is reported once, after its last attempt. A 2xx answer with a
   populated `partialSuccess` is never retried: it is counted in the new `partialBatches` and
   `rejectedItems` and reported once, without the server's message.
+- "New since this commit" (CORE-528): the collector raises one alert, `kind: 'new-since-commit'`,
+  when an error signature is seen on a commit and was not seen on the previous one, once the new
+  commit has served 100 requests. It names the signature, class, commit, previous commit and request
+  count, with no message and no path, and goes to every sink, the webhook included. No rule or
+  option turns it on. The collector remembers the current and previous commits' signatures; with
+  `persist` they survive a restart (rebuilt from the restored windows), without it the first commit
+  after a restart is a baseline that raises nothing and a later alert says `memory: "since-start"`.
+  Nothing new is sent to pharn.dev. New types `ThresholdAlert` and `NewSinceCommitAlert`;
+  `docs/LIMITS.md` says what one collector cannot see.
 
 ### Changed
 
+- `Alert` is now `ThresholdAlert | NewSinceCommitAlert` (CORE-528). A threshold alert's fields are
+  unchanged and it still has no `kind`; TypeScript code that reads `ruleId`, `metric`, `threshold`
+  or `observed` narrows first, for example with `'kind' in alert`. The `phargus serve` stderr line
+  and the dashboard's Alerts panel show the new kind.
 - `mapErrorFramesInProcess` keeps decoded source maps between calls (CORE-601), so a serverless
   function parses a chunk's map once instead of once per error, and concurrent errors share one
   load. The cache is bounded (128 maps, an estimated 32 MiB of heap, least recently used out

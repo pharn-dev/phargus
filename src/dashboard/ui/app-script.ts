@@ -287,20 +287,34 @@ export const APP_SCRIPT: string =
 
     function addAlert(a) {
       var item = document.createElement('li');
-      item.textContent =
-        a.ruleId +
-        ' ' +
-        a.state +
-        ' — ' +
-        a.metric +
-        ' ' +
-        a.comparison +
-        ' ' +
-        a.threshold +
-        ' (observed ' +
-        a.observed +
-        ') ' +
-        formatTime(a.windowEnd);
+      if (a.kind === 'new-since-commit') {
+        item.textContent =
+          'new since commit ' +
+          a.commit +
+          ' — ' +
+          a.class +
+          ' ' +
+          a.signature +
+          ' (not on ' +
+          a.previousCommit +
+          ') ' +
+          formatTime(a.windowEnd);
+      } else {
+        item.textContent =
+          a.ruleId +
+          ' ' +
+          a.state +
+          ' — ' +
+          a.metric +
+          ' ' +
+          a.comparison +
+          ' ' +
+          a.threshold +
+          ' (observed ' +
+          a.observed +
+          ') ' +
+          formatTime(a.windowEnd);
+      }
       alertsEl.insertBefore(item, alertsEl.firstChild);
       while (alertsEl.children.length > MAX_ALERTS) {
         alertsEl.removeChild(alertsEl.lastChild);

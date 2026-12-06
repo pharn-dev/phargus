@@ -12,6 +12,7 @@ import type { AggregatedWindow } from './window.js';
 import { createWindowAggregator } from './window-aggregator.js';
 import { createWindowStore, type PersistOptions } from './window-store.js';
 import { createPersistQueue, DEFAULT_PERSIST_QUEUE_SIZE } from './persist-queue.js';
+import { createNewSinceCommitTracker } from './new-since-commit.js';
 import {
   createErrorSymbolizationStage,
   symbolizationWarning,
@@ -155,6 +156,10 @@ export function createCollector(options: CollectorOptions): Collector {
   }
   const sinks = (options.sinks ?? []).map(checkSink);
   const dispatcher = createSinkDispatcher(sinks, options.onSinkError);
+  // One memory for every consume(): a commit change is seen across runs (CORE-528).
+  const newSinceCommit = createNewSinceCommitTracker(
+    options.persist === undefined ? 'since-start' : 'persisted',
+  );
   const store =
     options.persist === undefined ? undefined : createWindowStore({ ...options.persist, capacity });
   const queue =
@@ -201,6 +206,7 @@ export function createCollector(options: CollectorOptions): Collector {
       (restored) => {
         for (const window of restored) {
           windows.push(window);
+          newSinceCommit.restore(window);
         }
       },
       (error: unknown) => {
@@ -224,6 +230,12 @@ export function createCollector(options: CollectorOptions): Collector {
         );
       }
     }
+  };
+  /** Keeps, notifies and sends one alert: a threshold rule's or a new-since-commit one. */
+  const raise = (alert: Alert): void => {
+    alerts.push(alert);
+    emit('alert', alert);
+    dispatcher.deliver(alert);
   };
 
   return {
@@ -253,6 +265,7 @@ export function createCollector(options: CollectorOptions): Collector {
         (span) => {
           const stored = withCommit(span, commit);
           spans.push(stored);
+          newSinceCommit.span(stored);
           emit('span', stored);
         },
         (header) => {
@@ -282,7 +295,10 @@ export function createCollector(options: CollectorOptions): Collector {
       const emitErrors = new Transform({
         objectMode: true,
         transform(record: unknown, _encoding, callback): void {
-          if (isErrorRecord(record)) emit('error', record);
+          if (isErrorRecord(record)) {
+            newSinceCommit.error(record);
+            emit('error', record);
+          }
           callback(null, record);
         },
       });
@@ -296,6 +312,7 @@ export function createCollector(options: CollectorOptions): Collector {
             // Hands the window to the persistence queue without waiting for the disk.
             queue?.push(window);
             emit('window', window);
+            for (const alert of newSinceCommit.window(window)) raise(alert);
             callback(null, window);
           } catch (error) {
             callback(error as Error);
@@ -316,9 +333,7 @@ export function createCollector(options: CollectorOptions): Collector {
           evaluateAlerts(rules, alertState),
           async function (emitted: AsyncIterable<unknown>) {
             for await (const alert of emitted) {
-              alerts.push(alert as Alert);
-              emit('alert', alert as Alert);
-              dispatcher.deliver(alert as Alert);
+              raise(alert as Alert);
             }
           },
         );
