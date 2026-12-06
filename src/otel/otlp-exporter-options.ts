@@ -30,6 +30,18 @@ export type OtlpExporterOptions = {
    * flight. Defaults to `timeoutMs`.
    */
   closeTimeoutMs?: number;
+  /**
+   * Extra attempts for a batch after a 429, 502, 503 or 504, a network error or a timeout. No
+   * other status is retried, and a redirect never is. 0 sends each batch once. Defaults to 2. A
+   * retry can deliver a batch twice (a timeout, a 502 or a 504 does not say it was not stored).
+   */
+  retries?: number;
+  /**
+   * Wait before the first retry in milliseconds, doubled for each later one, with jitter. A
+   * `Retry-After` header replaces it; one longer than `timeoutMs` fails the batch at once.
+   * Defaults to 1000.
+   */
+  backoffMs?: number;
   onError?: (error: Error) => void;
 };
 
@@ -40,6 +52,8 @@ export type ResolvedOtlpExporterOptions = {
   maxBatchSize: number;
   maxQueueSize: number;
   closeTimeoutMs: number;
+  retries: number;
+  backoffMs: number;
   onError: ((error: Error) => void) | undefined;
 };
 
@@ -47,6 +61,8 @@ const DEFAULT_TIMEOUT_MS = 10000;
 const DEFAULT_FLUSH_INTERVAL_MS = 1000;
 const DEFAULT_MAX_BATCH_SIZE = 512;
 const DEFAULT_MAX_QUEUE_SIZE = 2048;
+const DEFAULT_RETRIES = 2;
+const DEFAULT_BACKOFF_MS = 1000;
 const DEFAULT_SERVICE_NAME = 'phargus';
 
 function requirePositiveSafeInteger(name: string, value: number): void {
@@ -83,6 +99,14 @@ export function resolveOtlpExporterOptions(
       `closeTimeoutMs must be a non-negative safe integer, got ${String(closeTimeoutMs)}`,
     );
   }
+  const retries = options.retries ?? DEFAULT_RETRIES;
+  if (!Number.isSafeInteger(retries) || retries < 0) {
+    throw new RangeError(`retries must be a non-negative safe integer, got ${String(retries)}`);
+  }
+  const backoffMs = options.backoffMs ?? DEFAULT_BACKOFF_MS;
+  if (!Number.isSafeInteger(backoffMs) || backoffMs < 0) {
+    throw new RangeError(`backoffMs must be a non-negative safe integer, got ${String(backoffMs)}`);
+  }
   const headers = Object.fromEntries(resolveRequestHeaders('OTLP exporter', options.headers));
   const serviceName = options.serviceName ?? DEFAULT_SERVICE_NAME;
   if (typeof serviceName !== 'string' || serviceName.length === 0) {
@@ -95,6 +119,8 @@ export function resolveOtlpExporterOptions(
     maxBatchSize,
     maxQueueSize,
     closeTimeoutMs,
+    retries,
+    backoffMs,
     onError: options.onError,
   };
 }

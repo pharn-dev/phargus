@@ -617,6 +617,18 @@ await runner.close();
 - `toOtlpMetrics` — converts windows to an OTLP metrics request body
 - `toOtlpTraces` — converts spans to an OTLP traces request body
 
+**Retry options** (`OtlpExporterOptions`)
+
+- `retries` — extra attempts after a 429, 502, 503 or 504, a network error or a timeout (default
+  2). No other status is retried, and a redirect never is. `0` sends each batch once. A retry can
+  deliver a batch twice.
+- `backoffMs` — wait before the first retry, doubled for each later one, with jitter (default
+  1000). A `Retry-After` header replaces it; one longer than `timeoutMs` fails the batch at once.
+
+Each exporter also has `partialBatches` and `rejectedItems`: batches a 2xx answer accepted with a
+populated `partialSuccess` (never retried, reported once), and the spans or data points the
+endpoint rejected in them.
+
 **Types**
 
 - `OtlpExporterOptions` — options shared by both exporters

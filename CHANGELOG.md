@@ -7,6 +7,16 @@ All notable changes to Phargus are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The OTLP exporters take `retries` and `backoffMs`, named and validated as in the webhook sink
+  (CORE-602). A batch is sent again after a 429, 502, 503 or 504, a network error or a timeout;
+  the wait doubles from `backoffMs` with jitter and a `Retry-After` header replaces it (one longer
+  than `timeoutMs` fails the batch at once). Still one request open at a time; `close()` ends a
+  waiting retry. A failed batch is reported once, after its last attempt. A 2xx answer with a
+  populated `partialSuccess` is never retried: it is counted in the new `partialBatches` and
+  `rejectedItems` and reported once, without the server's message.
+
 ### Changed
 
 - `mapErrorFramesInProcess` keeps decoded source maps between calls (CORE-601), so a serverless
@@ -14,6 +24,12 @@ All notable changes to Phargus are recorded here. The format follows
   load. The cache is bounded (128 maps, an estimated 32 MiB of heap, least recently used out
   first), keyed by resolved root, `maxFileBytes` and built file, and a built file that changed on
   disk is read again. A loaded map no longer holds `sourcesContent`.
+
+- OTLP export now retries by default (`retries: 2`, `backoffMs: 1000`) instead of sending each
+  batch once, and a 2xx answer with a `partialSuccess` is no longer counted as a full success in
+  `exportedItems` (CORE-602). A retry after a timeout, a 502 or a 504 can deliver a batch twice,
+  and a metric sent with delta temporality is then counted twice. Pass `retries: 0` to keep the
+  previous at-most-once behaviour. `docs/LIMITS.md` states the limit.
 
 ### Fixed
 
