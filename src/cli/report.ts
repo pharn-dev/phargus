@@ -14,6 +14,9 @@ export type Counts = {
   droppedSpans: number;
   /** Errors whose frames could not be symbolized; present only with `--repo-root`. */
   symbolizeFailed?: number;
+  /** Windows dropped from, and failures of, window persistence; present only with `--persist`. */
+  persistDropped?: number;
+  persistFailed?: number;
   /** Errors the pharn.dev link did not deliver; present only with `PHARGUS_PHARN_KEY`. */
   pharnDropped?: number;
 };
@@ -40,6 +43,12 @@ export function formatCounts(counts: Counts): string {
     (counts.symbolizeFailed === undefined
       ? ''
       : ` collector.symbolizeFailed=${String(counts.symbolizeFailed)}`) +
+    (counts.persistDropped === undefined
+      ? ''
+      : ` collector.persistDropped=${String(counts.persistDropped)}`) +
+    (counts.persistFailed === undefined
+      ? ''
+      : ` collector.persistFailed=${String(counts.persistFailed)}`) +
     (counts.pharnDropped === undefined ? '' : ` pharn.dropped=${String(counts.pharnDropped)}`)
   );
 }

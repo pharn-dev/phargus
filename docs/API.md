@@ -338,6 +338,9 @@ When the next line would pass it, the file is rewritten with the newest windows 
 `maxQueueSize` (default 1024) is how many windows may wait for the disk; when full, the oldest is
 dropped and counted in `collector.persistence.dropped`. A disk failure never stops the collector:
 it is counted in `collector.persistence.failed` and reported as a process warning.
+`phargus serve --persist <file>` (or `PHARGUS_PERSIST`) builds the same option with
+`maxBytes` 16 MiB, so a CLI collector that restarts on each deploy keeps the previous commit's
+windows.
 
 **Commit comparison.** `collector.regression` compares the running commit (the newest window's)
 with the previous one (the newest earlier window that names another commit), over the windows the
