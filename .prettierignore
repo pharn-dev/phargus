@@ -1,9 +1,5 @@
 .claude/**
-pharn/**
 .pharn/
-.pharn-backup/**
-pharn.config.json
-pharn.records.json
 node_modules/
 .next/
 next-env.d.ts
@@ -15,6 +11,3 @@ package-lock.json
 # A Next.js server chunk and its map as Turbopack writes them (CORE-550).
 src/analyzer/fixtures/next-server/
 .tsbuildinfo
-# Files installed and rewritten by pharn (added by pharn)
-/LIMITS.md
-/THREAT-MODEL.md

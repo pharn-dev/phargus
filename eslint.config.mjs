@@ -8,11 +8,7 @@ export default tseslint.config(
     ignores: [
       '.claude/**',
       '.agents/**',
-      'pharn/**',
       '.pharn/**',
-      '.pharn-backup/**',
-      'pharn.config.json',
-      'pharn.records.json',
       'node_modules/**',
       '**/node_modules/**',
       '**/.next/**',
