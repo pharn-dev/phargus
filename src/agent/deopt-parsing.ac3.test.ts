@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-// SHA-256 of node22.txt, as pinned in pharn/features/deopt-parsing/PLAN.md Steps.
+// SHA-256 of node22.txt, pinned when the fixture was added (same pin as deopt-parsing.ac1).
 const NODE22_SHA256 = 'b7907407ed4ff66e3175644da4aa2994863689fa6f4ab3731aa6cb0d6fb2948d';
 
 function firstNode22Headline(): string {

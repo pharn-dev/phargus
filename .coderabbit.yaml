@@ -4,4 +4,3 @@ reviews:
     - '!**/.claude/**'
     - '!**/.phargus/**'
     - '!**/.pharn/**'
-    - '!**/pharn/**'

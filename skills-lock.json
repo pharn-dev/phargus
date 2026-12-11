@@ -71,13 +71,6 @@
       "skillPath": "plugins/pharn-ci/skills/pharn-ci-policy/SKILL.md",
       "computedHash": "827a2b7a24eb38e76a2deaa036d63620fb47519ef20588a54e55c599d62b4125"
     },
-    "pharn-cli": {
-      "source": "pharn-dev/skills",
-      "commit": "36ada26f27d0f8602c7bd86b48a53906ff1de165",
-      "sourceType": "github",
-      "skillPath": "plugins/pharn/skills/pharn-cli/SKILL.md",
-      "computedHash": "0a6ed422dea0dd8b0ed4cb458b34b186a68985ada9e58be47cbcd22d04b5159c"
-    },
     "security-audit": {
       "source": "cloudflare/security-audit-skill",
       "commit": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
