@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-// SHA-256 of each supplied capture, as pinned in pharn/features/deopt-parsing/PLAN.md Steps.
+// SHA-256 of each supplied capture, pinned when the fixtures were added.
 // A fixture that is altered, trimmed or re-wrapped turns these tests red.
 const FIXTURE_SHA256: Record<string, string> = {
   'node22.txt': 'b7907407ed4ff66e3175644da4aa2994863689fa6f4ab3731aa6cb0d6fb2948d',

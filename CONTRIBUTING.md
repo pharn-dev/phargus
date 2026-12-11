@@ -84,12 +84,6 @@ a merge. See `bench/README.md`.
 Phargus's own security design is in [`docs/THREAT-MODEL.md`](./docs/THREAT-MODEL.md) and its
 limits in [`docs/LIMITS.md`](./docs/LIMITS.md). A change that adds a network listener, a place data
 is written or sent, or parsing of untrusted input needs a row in the threat model in the same PR.
-(PHARN, the owner's development tooling, keeps its own threat model and limits in `pharn/`;
-`.gitattributes` marks `pharn/` and `.claude/` as vendored, and none of it ships in the package.)
-
-Completed records under `pharn/features/` are historical snapshots of the code at their recorded
-commits. Their original project names, test titles and hash pins are retained; current package
-names and configuration are documented in `README.md`.
 
 ## The rules that PRs are checked against
 
