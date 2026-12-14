@@ -516,7 +516,9 @@ the payload is built from an allow-list and checked against
 [`docs/schema/production-errors.v1.json`](./docs/schema/production-errors.v1.json). It speaks HTTPS
 only, follows no redirect, and a slow or failing pharn.dev costs `phargus serve` a counter
 (`pharn.dropped` on its `counts:` line), never your app's requests. The rules are in
-[`docs/decisions/0001-PHARN-DEV-LINK.md`](./docs/decisions/0001-PHARN-DEV-LINK.md), the in-process
+[`docs/decisions/0001-PHARN-DEV-LINK.md`](./docs/decisions/0001-PHARN-DEV-LINK.md) (Phargus as the
+Node.js client of pharn-observatory:
+[`0003-OBSERVATORY-CLIENT.md`](./docs/decisions/0003-OBSERVATORY-CLIENT.md)), the in-process
 API in [`docs/API.md`](./docs/API.md), and what the link cannot tell in
 [`docs/LIMITS.md`](./docs/LIMITS.md) section 6.
 

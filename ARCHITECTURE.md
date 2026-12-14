@@ -169,7 +169,9 @@ with an alert rule.
 - `src/otel` (`@pharn-dev/phargus/otel`) — opt-in OTLP/HTTP JSON metrics and trace export; Node core only,
   reads collector output. The agent never imports it.
 - `src/pharn` (`@pharn-dev/phargus/pharn`) — the opt-in link to pharn.dev
-  ([`docs/decisions/0001-PHARN-DEV-LINK.md`](./docs/decisions/0001-PHARN-DEV-LINK.md)): payload
+  ([`docs/decisions/0001-PHARN-DEV-LINK.md`](./docs/decisions/0001-PHARN-DEV-LINK.md); Phargus as the
+  Node.js client of pharn-observatory:
+  [`docs/decisions/0003-OBSERVATORY-CLIENT.md`](./docs/decisions/0003-OBSERVATORY-CLIENT.md)): payload
   builder, sender and collector listener. Node core and this package's own files only (it reuses
   the collector's error signature and request helpers); an ESLint rule enforces this. The agent never
   imports it, and a test reads the built agent to prove it holds no code that opens a connection.

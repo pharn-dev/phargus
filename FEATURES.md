@@ -253,6 +253,8 @@ Status legend:
 These stay out even in the full build, because they contradict what Phargus _is_
 (lightweight, dependency-free, local-first). Cutting them is not deferral:
 
-- A hosted/SaaS backend or a required external collector service.
+- A hosted/SaaS backend or a required external collector service. The optional link to pharn.dev,
+  off without a key, is not one: Phargus is the Node.js client of pharn-observatory
+  ([`docs/decisions/0003-OBSERVATORY-CLIENT.md`](./docs/decisions/0003-OBSERVATORY-CLIENT.md)).
 - A heavy framework-based dashboard or a build step for the UI.
 - Pulling any third-party APM/agent SDK into the agent (`src/agent`).
