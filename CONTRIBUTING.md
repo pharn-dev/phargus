@@ -50,14 +50,14 @@ loop lag show up live. Stop it with Ctrl-C.
 
 Every PR runs these as separate jobs, and all of them are required status checks on `main`:
 
-| Job          | Command                                                                                                  |
-| ------------ | -------------------------------------------------------------------------------------------------------- |
-| Format check | `npm run format:check`                                                                                   |
-| Lint         | `npm run lint`                                                                                           |
-| Typecheck    | `npm run typecheck`                                                                                      |
-| Test         | `npm run test:coverage`; on PRs, pharn-ci checks diff coverage (80%, `.pharn/ci.yml`) and test integrity |
-| Build        | build, exports, package contents, and `check:install` against the packed tarball                         |
-| Action pins  | `npm run check:pins` (every Action pinned to a SHA)                                                      |
+| Job          | Command                                                                                                    |
+| ------------ | ---------------------------------------------------------------------------------------------------------- |
+| Format check | `npm run format:check`                                                                                     |
+| Lint         | `npm run lint`                                                                                             |
+| Typecheck    | `npm run typecheck`                                                                                        |
+| Test         | `npm run test:coverage`; on PRs, pharn-gate checks diff coverage (80%, `.pharn/ci.yml`) and test integrity |
+| Build        | build, exports, package contents, and `check:install` against the packed tarball                           |
+| Action pins  | `npm run check:pins` (every Action pinned to a SHA)                                                        |
 
 Every job in `ci.yml` runs on the Node version in `.nvmrc`, which is the `engines` floor.
 
