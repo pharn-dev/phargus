@@ -73,9 +73,14 @@ jobs:
     runs-on: ubuntu-latest
     # pharn-gate posts its diff-coverage comment, so this one job needs `pull-requests: write`.
     # A job-level block replaces the workflow-level one, so `contents: read` is repeated.
+    # `id-token: write` lets pharn-gate fetch the org policy from pharn.dev and upload the redacted run
+    # (pharn-app docs/DOGFOOD.md §7, pattern A; CORE-1105). Job-level only: any step of this job can mint a
+    # token and runs the pull request's code, so nothing but pharn.dev may trust it (npm Trusted Publishing
+    # stays bound to publish.yml and the npm-publish environment). A fork's pull request gets no token.
     permissions:
       contents: read
       pull-requests: write
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -96,6 +101,10 @@ jobs:
         timeout-minutes: 5
         with:
           test-integrity: block
+          # Fails open: no Pharn App on the repository, no token or pharn.dev down -> nothing is uploaded and
+          # pharn-gate comments itself as before. Roll back with `upload: never` (and `policy: never`).
+          upload: auto
+          policy: auto
       # report.json for the explain and cover skills: the comment cuts long lists.
       - if: always() && steps.pharn-gate.outputs.report-path != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
