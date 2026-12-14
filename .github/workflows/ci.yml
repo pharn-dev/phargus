@@ -92,7 +92,7 @@ jobs:
       # Only on pull requests: on a push it would gate main against the previous commit.
       - id: pharn-ci
         if: github.event_name == 'pull_request'
-        uses: pharn-dev/pharn-ci@a370515e32f8040771ccf4b6f737d3d25f62749f # v0.12.0
+        uses: pharn-dev/pharn-ci@ac9a52e8f238c7756fe7dcde6b32034bf6452504 # v0.13.0
         timeout-minutes: 5
         with:
           test-integrity: block
