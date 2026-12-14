@@ -7,6 +7,8 @@ All notable changes to Phargus are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
 ### Added
 
 - `collector.regression` compares the running commit with the previous one, over the windows the
