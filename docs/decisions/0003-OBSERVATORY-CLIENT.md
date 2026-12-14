@@ -12,7 +12,8 @@ Phargus is the Node.js client of pharn-observatory, and it stays **one package**
 
 1. **The agent does not change its promise.** `@pharn-dev/phargus/agent` keeps importing Node core
    only and holds no code that opens a connection. The test on the built agent stays
-   (`src/release/agent-no-connection.integration.test.ts`).
+   (`src/release/agent-no-connection.integration.test.ts`). It is a regression test, not a proof: it
+   reads the built files lexically, so indirect access can pass it (CORE-1143 bans `child_process` too).
 2. **The observatory path is an opt-in entry point.** Network code lives in entry points the app
    loads only when it asks for them, as `@pharn-dev/phargus/pharn` does today (decision 0001). A new
    in-process entry runs the collector and the exporters inside the app's process, off the request
@@ -38,10 +39,10 @@ Phargus is the Node.js client of pharn-observatory, and it stays **one package**
 
 ## Alternatives
 
-| Option                                                                  | For                                                        | Against                                                                                                    |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| **One package, opt-in entry points (chosen)**                           | One version to keep; the no-connection test already exists | The package name says Phargus, not observatory                                                             |
-| A second package (for example `@pharn-dev/observatory-node`) on Phargus | A product name on npm                                      | Two versions that must match, for a guarantee a test already gives; decision 0001 rejected it for the link |
+| Option                                                                  | For                                                        | Against                                                                                                               |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| **One package, opt-in entry points (chosen)**                           | One version to keep; the no-connection test already exists | The package name says Phargus, not observatory                                                                        |
+| A second package (for example `@pharn-dev/observatory-node`) on Phargus | A product name on npm                                      | Two versions that must match, for a property a regression test already checks; decision 0001 rejected it for the link |
 
 Where the observatory's SDKs live under pharn-dev, and whether this package is renamed, is decided
 separately (CORE-1113). This decision does not depend on the answer.
