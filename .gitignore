@@ -5,7 +5,7 @@ coverage/
 .tsbuildinfo
 .claude/settings.local.json
 .claude/worktrees/
-# Local scratch under .pharn stays ignored; only the pharn-ci settings file is committed.
+# Local scratch under .pharn stays ignored; only the pharn-gate settings file is committed.
 /.pharn/*
 !/.pharn/ci.yml
 runs/
