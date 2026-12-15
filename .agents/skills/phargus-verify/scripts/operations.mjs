@@ -1,7 +1,16 @@
 import { open, stat, readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pipeline } from 'node:stream/promises';
-import { fileEvents, lines, classifyLine, quality, qualityTracker, object } from './records.mjs';
+import {
+  fileEvents,
+  lines,
+  classifyLine,
+  quality,
+  qualityTracker,
+  spacingTracker,
+  collectorAccepts,
+  object,
+} from './records.mjs';
 import { resolvePhargus } from './upstream.mjs';
 
 /** @typedef {import('./types.js').Event} Event */
@@ -24,14 +33,17 @@ async function statIfPresent(path) {
 }
 
 const ROTATED_AGAIN = 'NDJSON input rotated again before it was read; start a new collection';
+const REMOVED = 'NDJSON input was removed; start a new collection';
+const REPLACED = 'NDJSON input was replaced by another file, not rotated; start a new collection';
 
 /**
  * The file `path` names now, opened, when it is no longer the file with inode `identity` and that
  * file is now `<path>.1` (the agent rotated it); undefined when `path` still names that file or is
- * missing (briefly, between the agent's rename and its open, or for good when that open failed).
- * The decision reads the opened handle, not a separate stat of `path`, so a file swapped in
- * between cannot be adopted unchecked. When `<path>.1` is another file, a second rotation
- * replaced the unread one, and this throws, whether or not `path` exists.
+ * missing while `<path>.1` is that file (briefly, between the agent's rename and its open, or for
+ * good when that open failed). The decision reads the opened handle, not a separate stat of
+ * `path`, so a file swapped in between cannot be adopted unchecked. It throws when the file was
+ * lost: `<path>.1` is another file (a second rotation replaced the unread one), or no `<path>.1`
+ * exists (the file was deleted, or replaced without a rotation), whether or not `path` exists.
  * @param {string} path @param {number} identity
  */
 async function rotatedFile(path, identity) {
@@ -41,13 +53,17 @@ async function rotatedFile(path, identity) {
   } catch (error) {
     if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
     const renamed = await statIfPresent(path + '.1');
-    if (renamed && renamed.ino !== identity) throw new Error(ROTATED_AGAIN, { cause: error });
+    // The agent renames before it opens, so a rotation never leaves both names missing.
+    if (!renamed) throw new Error(REMOVED, { cause: error });
+    if (renamed.ino !== identity) throw new Error(ROTATED_AGAIN, { cause: error });
     return undefined;
   }
   let adopted = false;
   try {
     if ((await handle.stat()).ino === identity) return undefined;
-    if ((await statIfPresent(path + '.1'))?.ino !== identity) throw new Error(ROTATED_AGAIN);
+    const renamed = await statIfPresent(path + '.1');
+    if (!renamed) throw new Error(REPLACED);
+    if (renamed.ino !== identity) throw new Error(ROTATED_AGAIN);
     adopted = true;
     return handle;
   } finally {
@@ -118,6 +134,20 @@ async function* following(path, signal, status, allowLogs) {
       throw new Error('invalid NDJSON record while collecting');
     }
   }
+}
+
+/**
+ * The interval gaps and stalls were judged at, where it came from, and the observed spacing of raw
+ * samples (null without two of them). collect and rules read no manifest or conditions, so without
+ * --interval-ms they judge at 1000: an observed spacing far from it means --interval-ms is needed.
+ * @param {number} intervalMs @param {number | undefined} explicit @param {ReturnType<typeof spacingTracker>} spacing
+ */
+function sampling(intervalMs, explicit, spacing) {
+  return {
+    intervalMs,
+    source: explicit === undefined ? 'default' : 'flag',
+    observedIntervalMs: spacing.observedIntervalMs(),
+  };
 }
 
 const SINK_TYPES = ['file', 'webhook'];
@@ -226,7 +256,8 @@ export async function collect(options) {
     onIgnored(_record, reason) {
       if (!ignoredRecords[reason])
         process.stderr.write(JSON.stringify({ event: 'records-ignored', reason }) + '\n');
-      ignoredRecords[reason] = Math.min(Number.MAX_SAFE_INTEGER, ignoredRecords[reason] + 1);
+      // A reason added by a later Phargus 0.4.x starts at 0 instead of turning the count into NaN.
+      ignoredRecords[reason] = Math.min(Number.MAX_SAFE_INTEGER, (ignoredRecords[reason] ?? 0) + 1);
     },
   });
   // Arm the timer and abort listener only right before the region whose finally clears them;
@@ -238,7 +269,14 @@ export async function collect(options) {
   const timer = options.durationMs ? setTimeout(stop, options.durationMs) : undefined;
   let dashboard;
   const status = quality();
-  const tracker = qualityTracker(status, options.intervalMs ?? 1000);
+  const intervalMs = options.intervalMs ?? 1000;
+  const tracker = qualityTracker(status, intervalMs);
+  const spacing = spacingTracker();
+  // The collector follows the first pid of a sample, error or header it uses and skips the others'
+  // (other-process, in ignoredRecords). Quality judges only the records it uses from that process,
+  // as the windows do: two processes interleaved on one stream would otherwise read as gaps and
+  // counter resets, and a record it rejects (malformed) must not pick the process.
+  /** @type {number | undefined} */ let followedPid;
   try {
     dashboard = await dashboardApi.createDashboardServer({
       collector,
@@ -260,7 +298,16 @@ export async function collect(options) {
     async function* records() {
       for await (const record of input) {
         if (controller.signal.aborted) break;
-        tracker.add(record);
+        const pid =
+          record.event === 'header' || record.event === 'sample' || record.event === 'error'
+            ? record.data.pid
+            : undefined;
+        const used = collectorAccepts(record);
+        if (used) followedPid ??= pid;
+        if (used && (pid === undefined || pid === followedPid)) {
+          tracker.add(record);
+          spacing.add(record);
+        }
         if (record.event === 'header' || record.event === 'sample' || record.event === 'error')
           yield record.data;
         else if (record.event === 'span')
@@ -288,6 +335,7 @@ export async function collect(options) {
       sinkErrors,
       ignoredRecords,
       allowedHosts: options.allowedHosts ?? [],
+      sampling: sampling(intervalMs, options.intervalMs, spacing),
       quality: status,
     };
   } finally {
@@ -303,7 +351,7 @@ export async function collect(options) {
  * Unlike summarize, replay buffers every record and may run sandboxed code per window, so it
  * keeps a 10,000-event default; --max-events raises it. It fills the caller's quality record
  * through the shared tracker, which judges only the file's records, never the aggregated windows.
- * @param {string} file @param {import('./types.js').CollectorModule} api @param {number} windowMs @param {number} [maxEvents] @param {number} [intervalMs] @param {import('./types.js').Quality} [status] @returns {Promise<Window[]>}
+ * @param {string} file @param {import('./types.js').CollectorModule} api @param {number} windowMs @param {number} [maxEvents] @param {number} [intervalMs] @param {import('./types.js').Quality} [status] @param {ReturnType<typeof spacingTracker>} [spacing] @returns {Promise<Window[]>}
  */
 export async function readWindows(
   file,
@@ -312,6 +360,7 @@ export async function readWindows(
   maxEvents = 10_000,
   intervalMs = 1000,
   status = quality(),
+  spacing = spacingTracker(),
 ) {
   /** @type {Window[]} */ const windows = [];
   /** @type {(HeaderRecord | Sample | ErrorRecord)[]} */ const rawRecords = [];
@@ -320,6 +369,7 @@ export async function readWindows(
   const tracker = qualityTracker(status, intervalMs);
   for await (const record of fileEvents(file, status, { maxEvents })) {
     tracker.add(record);
+    spacing.add(record);
     if (record.event === 'window') windows.push(record.data);
     else if (record.event === 'sample') {
       sampleCount += 1;
@@ -341,6 +391,9 @@ export async function readWindows(
   }
   if (windows.length && sampleCount)
     throw new Error('rule replay cannot combine raw samples with already aggregated windows');
+  // Raw errors next to windows would be in no window's errors.count: replay would drop them.
+  if (windows.length && errorCount)
+    throw new Error('rule replay cannot combine raw errors with already aggregated windows');
   // An error alone opens a collector window (count 0); headers alone open none. Aggregated
   // windows in the input are replayed as they are.
   if (!windows.length && (sampleCount || errorCount)) {
@@ -391,13 +444,16 @@ export async function replayRules(options) {
     /** @type {unknown} */ (upstream.load('collector', ['createCollector', 'createAlertEvaluator']))
   );
   const status = quality();
+  const spacing = spacingTracker();
+  const intervalMs = options.intervalMs ?? 1000;
   const windows = await readWindows(
     options.file,
     api,
     options.windowMs ?? 1000,
     options.maxEvents,
-    options.intervalMs ?? 1000,
+    intervalMs,
     status,
+    spacing,
   );
   if (options.mode === 'alerts') {
     /** @type {Rule[]} */ const rules = JSON.parse(await readFile(options.rules, 'utf8'));
@@ -412,6 +468,7 @@ export async function replayRules(options) {
       mode: 'alerts',
       ok: true,
       windows: windows.length,
+      sampling: sampling(intervalMs, options.intervalMs, spacing),
       quality: status,
       alerts,
     };
@@ -434,6 +491,7 @@ export async function replayRules(options) {
       mode: 'sandbox',
       ok: Object.values(results).every((result) => result.ok),
       windows: windows.length,
+      sampling: sampling(intervalMs, options.intervalMs, spacing),
       quality: status,
       results,
     };

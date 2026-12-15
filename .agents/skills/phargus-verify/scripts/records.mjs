@@ -294,6 +294,30 @@ export function parseRecord(raw) {
   return /** @type {Event} */ ({ event: kind, data });
 }
 
+/** How far ahead of the clock Phargus's record guard accepts a sample or error timestamp. */
+const MAX_FUTURE_MS = 24 * 60 * 60 * 1000;
+const ERROR_CODE = /^[A-Za-z0-9_]{1,64}$/;
+const TRACE_ID = /^[0-9a-f]{32}$/;
+
+/**
+ * Whether Phargus's record guard (collector record-guard.ts, 0.4.0) uses a record that
+ * parseRecord accepted. It rejects a sample or error dated more than 24 hours ahead of now, and
+ * an error with an empty class, a code outside [A-Za-z0-9_]{1,64} or a trace id that is not 32
+ * lowercase hex digits. A record it rejects never sets the process it follows.
+ * @param {Event} record @param {number} [now]
+ */
+export function collectorAccepts(record, now = Date.now()) {
+  if (record.event === 'sample') return record.data.timestamp <= now + MAX_FUTURE_MS;
+  if (record.event !== 'error') return true;
+  const { timestamp, class: name, code, traceId } = record.data;
+  return (
+    timestamp <= now + MAX_FUTURE_MS &&
+    name !== '' &&
+    (code === undefined || ERROR_CODE.test(code)) &&
+    (traceId === undefined || TRACE_ID.test(traceId))
+  );
+}
+
 /** @returns {Quality} */
 export function quality() {
   return {
@@ -356,7 +380,7 @@ const recordKinds = ['header', 'sample', 'window', 'span', 'error', 'alert', 're
  * logs use both values.
  * @param {unknown} raw
  */
-function phargusShaped(raw) {
+function agentShaped(raw) {
   return (
     object(raw) &&
     (typeof raw.timestamp === 'number' ||
@@ -367,9 +391,35 @@ function phargusShaped(raw) {
       (raw.type === 'error' && (oneOf(ERROR_ORIGINS, raw.origin) || Array.isArray(raw.frames))) ||
       typeof raw.start === 'number' ||
       typeof raw.ruleId === 'string' ||
-      raw.kind === 'new-since-commit' ||
-      // A known event name with a data field is an envelope even when its payload is malformed.
-      (oneOf(recordKinds, raw.event) && Object.hasOwn(raw, 'data')))
+      raw.kind === 'new-since-commit')
+  );
+}
+
+/**
+ * agentShaped, or a known event name with a data field: an envelope even when its payload is
+ * malformed. "error" and "header" are common log event names too, so those envelopes count only
+ * when their payload would be Phargus data on a line of its own:
+ * {"event":"error","data":{"msg":"db timeout"}} and {"event":"header","data":{"pid":1}} are logs.
+ * @param {unknown} raw
+ */
+function phargusShaped(raw) {
+  if (agentShaped(raw)) return true;
+  if (!object(raw) || !oneOf(recordKinds, raw.event) || !Object.hasOwn(raw, 'data')) return false;
+  return (raw.event !== 'error' && raw.event !== 'header') || agentShaped(raw.data);
+}
+
+/**
+ * Whether a line that is not valid JSON looks like Phargus data, so it is corrupt rather than a
+ * log. An "event" key counts unless its value is "error" or "header", the event names that also
+ * need an agent field once parsed: a log cut mid-write, {"event":"error","data":{"msg":"db,
+ * stays a log.
+ * @param {string} line
+ */
+function unparsedPhargus(line) {
+  return (
+    line.trimStart().startsWith('{') &&
+    (/"(?:timestamp|type|eventLoop|ruleId|start)"\s*:|"kind"\s*:\s*"new-since-commit"/.test(line) ||
+      /"event"\s*:(?!\s*"(?:error|header)")/.test(line))
   );
 }
 
@@ -385,12 +435,7 @@ export function classifyLine(line) {
     raw = JSON.parse(line);
   } catch {
     // Preserve malformed Phargus JSON as corrupt data even when unrelated text logs are allowed.
-    const looksLikePhargus =
-      line.trimStart().startsWith('{') &&
-      /"(?:timestamp|event|type|eventLoop|ruleId|start)"\s*:|"kind"\s*:\s*"new-since-commit"/.test(
-        line,
-      );
-    return { kind: looksLikePhargus ? 'invalid' : 'log' };
+    return { kind: unparsedPhargus(line) ? 'invalid' : 'log' };
   }
   const record = parseRecord(raw);
   if (record) return { kind: 'record', record };
@@ -440,6 +485,41 @@ export async function* fileEvents(path, status, options = {}) {
   } finally {
     stream.destroy();
   }
+}
+
+/** @param {number[]} values */
+export function median(values) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
+}
+
+const SPACING_LIMIT = 1000;
+
+/**
+ * The median spacing of the first 1,000 raw sample timestamps, for a run that judges gaps at an
+ * interval it was given or defaulted (collect, rules). A median far from that interval can mean
+ * the agent samples at another one, or long stalls: the agent's configured interval tells which.
+ * The limit counts samples examined, so a later sample never changes the result.
+ */
+export function spacingTracker() {
+  /** @type {number[]} */ const spacing = [];
+  /** @type {number | undefined} */ let previous;
+  let examined = 0;
+  return {
+    /** @param {Event} record */
+    add(record) {
+      if (record.event !== 'sample' || examined >= SPACING_LIMIT) return;
+      examined += 1;
+      const { timestamp } = record.data;
+      if (previous !== undefined && timestamp > previous) spacing.push(timestamp - previous);
+      previous = timestamp;
+    },
+    observedIntervalMs() {
+      return median(spacing);
+    },
+  };
 }
 
 /**

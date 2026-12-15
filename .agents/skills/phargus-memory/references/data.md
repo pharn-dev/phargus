@@ -104,7 +104,10 @@ comparison inconclusive. Window records keep the contiguity rule and fold `windo
 Increases in `window.dropped` between windows with samples add to the loss delta, with the
 same reset rule, but only raw samples make loss known: a window reports 0 for a counter its
 samples did not carry. An errors-only window (count 0, opened by an error before any sample)
-carries zeros for memory and counters it never measured; summaries skip it for memory.
+carries zeros for memory and counters it never measured. Summaries skip it for memory, the
+event loop and the runtime period, and count its errors. It still counts in counts.windows,
+and its zero GC and backpressure counters are folded in: they raise no sum or maximum, but a
+summary with only errors-only windows reports 0 for them, which is not a measurement.
 Empty histograms can report zero. An absent span is not proof that no request ran.
 Counters do not expose every source of missing traces, and the collector's ring buffers
 can have evicted earlier records. A zero loss delta is not a guarantee of tracing coverage.
