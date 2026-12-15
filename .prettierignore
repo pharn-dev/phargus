@@ -1,4 +1,6 @@
 .claude/**
+# Agent skills installed by the Skills CLI. Their hashes are in skills-lock.json; reformatting breaks them.
+.agents/**
 .pharn/
 node_modules/
 .next/

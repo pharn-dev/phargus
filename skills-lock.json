@@ -1,82 +1,82 @@
 {
-  "version": 2,
   "skills": {
     "phargus-diagnose": {
-      "source": "pharn-dev/skills",
-      "sourceType": "github",
-      "skillPath": "plugins/phargus/skills/phargus-diagnose/SKILL.md",
+      "commit": "36ada26f27d0f8602c7bd86b48a53906ff1de165",
       "computedHash": "0e29ec1357da1415a87e7b4aaf8b02b9a52ad85c460059fb99e0f5a3a8034f96",
-      "commit": "36ada26f27d0f8602c7bd86b48a53906ff1de165"
+      "skillPath": "plugins/phargus/skills/phargus-diagnose/SKILL.md",
+      "source": "pharn-dev/skills",
+      "sourceType": "github"
     },
     "phargus-memory": {
-      "source": "pharn-dev/skills",
-      "sourceType": "github",
-      "skillPath": "plugins/phargus/skills/phargus-memory/SKILL.md",
+      "commit": "36ada26f27d0f8602c7bd86b48a53906ff1de165",
       "computedHash": "60aecf5121dc3da1e44914378d656906d1a3585cd20f827dc5955968895f1dc5",
-      "commit": "36ada26f27d0f8602c7bd86b48a53906ff1de165"
+      "skillPath": "plugins/phargus/skills/phargus-memory/SKILL.md",
+      "source": "pharn-dev/skills",
+      "sourceType": "github"
     },
     "phargus-rules": {
-      "source": "pharn-dev/skills",
-      "sourceType": "github",
-      "skillPath": "plugins/phargus/skills/phargus-rules/SKILL.md",
+      "commit": "36ada26f27d0f8602c7bd86b48a53906ff1de165",
       "computedHash": "8ef96b36827f0c4a81ef83a4bc878cc300dc2464e41d3d81f7f849b2b5748603",
-      "commit": "36ada26f27d0f8602c7bd86b48a53906ff1de165"
+      "skillPath": "plugins/phargus/skills/phargus-rules/SKILL.md",
+      "source": "pharn-dev/skills",
+      "sourceType": "github"
     },
     "phargus-setup": {
-      "source": "pharn-dev/skills",
-      "sourceType": "github",
-      "skillPath": "plugins/phargus/skills/phargus-setup/SKILL.md",
+      "commit": "36ada26f27d0f8602c7bd86b48a53906ff1de165",
       "computedHash": "fdfb602ee3f84eaa75a4191792a5a276e4c97bac4c88978d10d12a7b454fb33a",
-      "commit": "36ada26f27d0f8602c7bd86b48a53906ff1de165"
+      "skillPath": "plugins/phargus/skills/phargus-setup/SKILL.md",
+      "source": "pharn-dev/skills",
+      "sourceType": "github"
     },
     "phargus-verify": {
-      "source": "pharn-dev/skills",
-      "sourceType": "github",
-      "skillPath": "plugins/phargus/skills/phargus-verify/SKILL.md",
+      "commit": "36ada26f27d0f8602c7bd86b48a53906ff1de165",
       "computedHash": "a9cc0c07249b8a3ec74ce9eb2053ae28adbc76fd8b50bf39a6f62a3a256f5aca",
-      "commit": "36ada26f27d0f8602c7bd86b48a53906ff1de165"
-    },
-    "pharn-ci-cover": {
+      "skillPath": "plugins/phargus/skills/phargus-verify/SKILL.md",
       "source": "pharn-dev/skills",
-      "commit": "36ada26f27d0f8602c7bd86b48a53906ff1de165",
-      "sourceType": "github",
-      "skillPath": "plugins/pharn-ci/skills/pharn-ci-cover/SKILL.md",
-      "computedHash": "395568e1042a539bce6f4ccbdeda9b5088cbc11607b5b10d76492bbcb68d755a"
+      "sourceType": "github"
     },
-    "pharn-ci-explain": {
+    "pharn-gate-cover": {
+      "commit": "a9773f0ec19b6c0a1ef354d094bd8ac218f612c5",
+      "computedHash": "aa59063a7d9199d19bd86eabbb9cfea44fdfd8da6fe27afe00060c80c678ce8d",
+      "skillPath": "plugins/pharn-gate/skills/pharn-gate-cover/SKILL.md",
       "source": "pharn-dev/skills",
-      "commit": "36ada26f27d0f8602c7bd86b48a53906ff1de165",
-      "sourceType": "github",
-      "skillPath": "plugins/pharn-ci/skills/pharn-ci-explain/SKILL.md",
-      "computedHash": "149f3889967429f4898754b19c1d8b52d35991f3c039dea1d1cf8efae95c8866"
+      "sourceType": "github"
     },
-    "pharn-ci-fix": {
+    "pharn-gate-explain": {
+      "commit": "a9773f0ec19b6c0a1ef354d094bd8ac218f612c5",
+      "computedHash": "6473d168c77de0ff653c91da2f2e7b90a011e71f3d80c489e45952a38073990b",
+      "skillPath": "plugins/pharn-gate/skills/pharn-gate-explain/SKILL.md",
       "source": "pharn-dev/skills",
-      "commit": "36ada26f27d0f8602c7bd86b48a53906ff1de165",
-      "sourceType": "github",
-      "skillPath": "plugins/pharn-ci/skills/pharn-ci-fix/SKILL.md",
-      "computedHash": "12e0ba9e0355c52d26c9c0513bca6bf9eb2c82e559ac7e43f08ae6bce217fb21"
+      "sourceType": "github"
     },
-    "pharn-ci-install": {
+    "pharn-gate-fix": {
+      "commit": "a9773f0ec19b6c0a1ef354d094bd8ac218f612c5",
+      "computedHash": "631177e786003d0de4d09d1f1183f8ebd9361038e5eba216f10b2215f2ba55cb",
+      "skillPath": "plugins/pharn-gate/skills/pharn-gate-fix/SKILL.md",
       "source": "pharn-dev/skills",
-      "commit": "36ada26f27d0f8602c7bd86b48a53906ff1de165",
-      "sourceType": "github",
-      "skillPath": "plugins/pharn-ci/skills/pharn-ci-install/SKILL.md",
-      "computedHash": "1169b40fd727ab7565eece90df0ab7cecb0e4b914a4799ad7ba8bf9573cd5db6"
+      "sourceType": "github"
     },
-    "pharn-ci-policy": {
+    "pharn-gate-install": {
+      "commit": "a9773f0ec19b6c0a1ef354d094bd8ac218f612c5",
+      "computedHash": "14c6544e888f152e8573145b452804de6903cd493298c46da8991a4da8d3496e",
+      "skillPath": "plugins/pharn-gate/skills/pharn-gate-install/SKILL.md",
       "source": "pharn-dev/skills",
-      "commit": "36ada26f27d0f8602c7bd86b48a53906ff1de165",
-      "sourceType": "github",
-      "skillPath": "plugins/pharn-ci/skills/pharn-ci-policy/SKILL.md",
-      "computedHash": "827a2b7a24eb38e76a2deaa036d63620fb47519ef20588a54e55c599d62b4125"
+      "sourceType": "github"
+    },
+    "pharn-gate-policy": {
+      "commit": "a9773f0ec19b6c0a1ef354d094bd8ac218f612c5",
+      "computedHash": "2a8b568107a3f99f560b8ce51714310a0a63d2e61dc572aa00dafc15d5415557",
+      "skillPath": "plugins/pharn-gate/skills/pharn-gate-policy/SKILL.md",
+      "source": "pharn-dev/skills",
+      "sourceType": "github"
     },
     "security-audit": {
-      "source": "cloudflare/security-audit-skill",
       "commit": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
-      "sourceType": "github",
+      "computedHash": "8513eb3b2c39b8d05ef4f47b32ef4d18280b93a5efb91d8df6272f7435034af5",
       "skillPath": "skills/security-audit/SKILL.md",
-      "computedHash": "8513eb3b2c39b8d05ef4f47b32ef4d18280b93a5efb91d8df6272f7435034af5"
+      "source": "cloudflare/security-audit-skill",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
