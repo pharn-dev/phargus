@@ -15,6 +15,8 @@ runs/
 # Local agent copies. Not product surface. The agent skills in .agents/skills/ are committed, pinned by
 # skills-lock.json, so the links in .claude/skills/ resolve in a fresh clone.
 /AGENTS.md
+/.agents/*
+!/.agents/skills/
 /.codex/
 # Local benchmark and soak output (bench/README.md).
 bench-results/
