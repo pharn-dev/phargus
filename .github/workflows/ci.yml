@@ -95,9 +95,11 @@ jobs:
       - name: Test
         run: npm run test:coverage
       # Only on pull requests: on a push it would gate main against the previous commit.
+      # The repository is pharn-dev/pharn-guard since 2026-12-15, and GitHub does not redirect an action of a
+      # renamed repository, so the step names the new path (CORE-1221). The step id stays.
       - id: pharn-gate
         if: github.event_name == 'pull_request'
-        uses: pharn-dev/pharn-gate@8a54419776665de3ce43e6266586c069a7e80fe6 # v0.14.0
+        uses: pharn-dev/pharn-guard@8a3b43796c62706f94316c0f0fbb3c28763d2c45 # v0.15.0
         timeout-minutes: 5
         with:
           test-integrity: block
