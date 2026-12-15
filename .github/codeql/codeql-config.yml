@@ -2,5 +2,8 @@ name: phargus codeql config
 
 # `.pharn/` holds local pharn-gate settings and scratch, not Phargus source and not shipped in the npm
 # package. Same exclusion as eslint.config.mjs and .prettierignore.
+# `.agents/` holds agent skills vendored from pharn-dev/skills and cloudflare/security-audit-skill by the
+# Skills CLI (pinned in skills-lock.json); they are analysed in their own repositories, not shipped here.
 paths-ignore:
   - .pharn/**
+  - .agents/**
