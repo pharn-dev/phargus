@@ -5,49 +5,90 @@ if Phargus is already installed. Otherwise install the tested release from npm:
 
 ```bash
 cd /app
-npm install @pharn-dev/phargus@0.1.0
+npm install @pharn-dev/phargus@0.4.0
 ```
 
 Respect the application's existing package manager and lockfile; for example
-pnpm add @pharn-dev/phargus@0.1.0 or yarn add @pharn-dev/phargus@0.1.0. If the registry
+pnpm add @pharn-dev/phargus@0.4.0 or yarn add @pharn-dev/phargus@0.4.0. If the registry
 is unavailable, build the release tag from source and install its tarball:
 
 ```bash
-git clone --branch v0.1.0 --depth 1 https://github.com/pharn-dev/phargus.git /chosen/source/phargus
+git clone --branch v0.4.0 --depth 1 https://github.com/pharn-dev/phargus.git /chosen/source/phargus
 cd /chosen/source/phargus
 npm ci
 npm pack
 cd /app
-npm install /chosen/source/phargus/pharn-dev-phargus-0.1.0.tgz
+npm install /chosen/source/phargus/pharn-dev-phargus-0.4.0.tgz
 ```
 
 The source Phargus repository itself uses npm. If the user already supplied a compatible
-tarball (version >=0.1.0 <0.2.0), use it.
+tarball (version >=0.4.0 <0.5.0), use it.
 
 Load the agent before application code. CommonJS: node --require @pharn-dev/phargus/agent app.cjs.
-ESM: node --import @pharn-dev/phargus/agent app.mjs. These are Node commands, not a nonexistent
-Phargus CLI. Adapt wrappers such as tsx or framework runners to their actual Node launch.
+ESM: node --import @pharn-dev/phargus/agent app.mjs. Adapt wrappers such as tsx or
+framework runners to their actual Node launch. Only the main thread starts the agent;
+worker threads are left untouched.
 
-Prefer PHARGUS_OUTPUT=/absolute/app/.phargus/raw.ndjson so ordinary logs cannot corrupt the
-data stream. The parent directory must exist. PHARGUS_INTERVAL_MS defaults to 1000,
-PHARGUS_QUEUE_BOUND to 1024, PHARGUS_ENABLED to true. phargus.config.json has output,
-intervalMs, queueBound and enabled. Unknown PHARGUS_* variables warn; invalid values
-disable collection while the application continues. Check stderr as well as startup.
+Prefer PHARGUS_OUTPUT=/absolute/app/.phargus/raw.ndjson so ordinary logs cannot corrupt
+the data stream. The parent directory must exist. File output rotates at
+PHARGUS_OUTPUT_MAX_BYTES (default 67108864, 64 MiB; 0 disables rotation) by moving the
+file to `<file>.1`, keeping at most two files. Other agent settings:
+PHARGUS_INTERVAL_MS (default 1000), PHARGUS_QUEUE_BOUND (default 1024),
+PHARGUS_ENABLED (default true), PHARGUS_SPAN_BUFFER (default 1024; 0 switches HTTP
+tracing off while keeping samplers), PHARGUS_ERROR_MESSAGES (default false; keep off
+unless the user wants error messages on error lines, since messages can hold user data),
+and PHARGUS_COMMIT (7-40 hex SHA; overrides auto-detected VERCEL_GIT_COMMIT_SHA,
+RENDER_GIT_COMMIT, RAILWAY_GIT_COMMIT_SHA, HEROKU_BUILD_COMMIT and HEROKU_SLUG_COMMIT).
 
-The agent does not launch a dashboard. For a portable application-side collector,
-copy the entire bundled scripts directory to an application-owned location such as
-.phargus/tools, then create a diagnostic npm script invoking those local files. Preserve
-their sibling modules. Never leave an absolute path to a user's skill/plugin cache in
-the start command. Keep transient captures out of version control.
+Configuration files are JSON only: phargus.config.json in the working directory or an
+explicit .json path in PHARGUS_CONFIG (which never falls back). phargus.config.js is
+no longer read and emits a warning if present. Unknown PHARGUS_* variables warn (except
+CLI variables PHARGUS_TOKEN, PHARGUS_DEBUG, PHARGUS_REPO_ROOT, PHARGUS_PERSIST,
+PHARGUS_PHARN_KEY and PHARGUS_PHARN_URL); invalid config values disable collection while the application
+continues. Check stderr as well as startup.
 
-Start the application, then run the copied collect helper with --follow. Bind to
-127.0.0.1 by default. Non-loopback requires a nonempty token. The dashboard is HTTP;
-use a tunnel or TLS proxy for remote access. Scripts use Authorization: Bearer.
-The dashboard answers only its bind address (plus localhost names for loopback); any
-other Host header gets 421 and a cross-origin /events request gets 403. Behind a reverse
-proxy or container port mapping that forwards another name, pass --allowed-host NAME
-(repeatable; NAME or NAME:PORT) to the collect helper, or allowedHosts to
-createDashboardServer. An SSH tunnel to the loopback port needs no allowed host.
+The agent does not launch a dashboard. Two collector paths are supported:
+
+1. Built-in CLI (`npx phargus serve [file|-]`): pipes app stdout through the collector
+   while passing unrelated log lines through (unless --no-passthrough), or reads an
+   NDJSON file. Supports --port (default 7070), --host (default 127.0.0.1),
+   --token / PHARGUS_TOKEN, --allowed-host, --window-ms, --max-line-bytes,
+   --alert '<metric><op><threshold>[:<windows>]' (repeatable), and
+   --repo-root / PHARGUS_REPO_ROOT to symbolize error frames through source maps.
+   Phargus 0.4+ adds --persist <file> / PHARGUS_PERSIST: each closed window is appended to
+   the file (at most 16 MiB) and restored when serve starts, so a serve that
+   restarts on each deploy keeps the previous commit's windows. Without it, the first
+   commit after a restart is a baseline: no "new since this commit" alert and no
+   regression report until a later commit. A path that is not a file in an existing
+   directory exits 1 before anything binds. A missing file is created with mode 0600; an
+   existing file keeps its mode, so check it (`chmod 600 <file>`) before passing it.
+2. Application-owned helper (`.phargus/tools/phargus.mjs collect --follow`): copy the
+   entire bundled scripts directory to an application-owned location such as
+   .phargus/tools, preserving sibling modules, and add an npm script invoking it. Use
+   this path when tailing a dedicated file with structured JSON verification or
+   configuring file/webhook alert sinks via --rules and --sinks. --follow keeps reading
+   across the agent's rotation (it finishes `<file>.1`, then reads the new file); a
+   truncated file stops the run. Never leave an absolute
+   path to a user's skill/plugin cache in the start command. Keep transient captures out
+   of version control.
+
+Bind the dashboard to 127.0.0.1 by default. Non-loopback --host, OR any non-loopback
+--allowed-host even when bound to 127.0.0.1, requires a token of at least 16 characters.
+The dashboard is HTTP; use a tunnel or TLS proxy for remote access. Browsers sign in at
+`/login#token=<token>` (the fragment never reaches the server; `/?token=` is rejected
+with 401 and sets no cookie). Scripts use `Authorization: Bearer <token>`. The dashboard
+answers only its bind address (plus localhost names for loopback); any other Host header
+gets 421, a cross-origin /events request gets 403, and past 64 concurrent SSE clients new
+connections receive 503. An SSH tunnel to the loopback port needs no allowed host.
+
+Uncaught exceptions and unhandled rejections are recorded automatically. To record
+handled errors in frameworks, call `captureError(err)` from `@pharn-dev/phargus/agent`
+in an Express error handler, Fastify `onError` hook, or long-lived Next.js
+`instrumentation.ts` (`onRequestError`). On serverless Next.js (where no long-lived
+collector runs), only when the user opts into pharn.dev with `PHARGUS_PHARN_KEY`,
+wire `reportNextError` from `@pharn-dev/phargus/pharn` in `onRequestError` (inside
+`waitUntil` if the platform requires it) and `addNextServerSourceMapsToTraces` from
+`@pharn-dev/phargus/analyzer` in `next.config`.
 
 Exercise an existing harmless application endpoint or its representative test workload,
 wait for samples, and capture /events. Check metrics and expected incoming request spans.
@@ -61,6 +102,9 @@ not /app/.phargus/tool-result.json or a file in the capture directory. .phargus/
 data, captures and copied tools, never a result the user asked for elsewhere. Check that
 the named file exists before reporting setup as verified.
 
-Under the Node permission model, grant the required output file access. Tracing and
-samplers add measurable overhead, especially promise-heavy work on Node 22. Use an
-application workload to quantify it; a successful setup is not a zero-overhead claim.
+Under the Node permission model (`--permission`), grant `--allow-fs-write=<file>` (plus
+`--allow-fs-write=<file>.1` and `--allow-fs-read=<file>` unless `PHARGUS_OUTPUT_MAX_BYTES=0`).
+`sampleAllocations` also requires `--allow-inspector`, which is unavailable under
+`--permission` on Node 22. Tracing and samplers add measurable overhead, especially
+promise-heavy work on Node 22. Use an application workload to quantify it; a successful
+setup is not a zero-overhead claim.

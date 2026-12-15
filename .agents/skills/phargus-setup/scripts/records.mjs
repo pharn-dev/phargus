@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
 
 /** @typedef {import('./types.js').Event} Event */
+/** @typedef {import('./types.js').LossCounters} LossCounters */
 /** @typedef {import('./types.js').Quality} Quality */
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
@@ -31,9 +32,124 @@ export function integer(value) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
+/** @param {unknown} value @returns {value is number} */
+export function positiveInteger(value) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
 /** @param {unknown} value @param {string[]} paths */
 function integers(value, paths) {
   return paths.every((key) => integer(at(value, key)));
+}
+
+const COMMIT_PATTERN = /^[0-9a-fA-F]{7,40}$/;
+const ERROR_ORIGINS = ['uncaught', 'rejection', 'handled'];
+
+/**
+ * Whether `value` is one of `values`, without coercing it: String() on a parsed object such as
+ * {"toString":null} throws, which would abort a whole read over one bad line.
+ * @param {readonly string[]} values @param {unknown} value
+ */
+function oneOf(values, value) {
+  return typeof value === 'string' && values.includes(value);
+}
+
+/** @param {unknown} value */
+function optionalCommit(value) {
+  return value === undefined || (typeof value === 'string' && COMMIT_PATTERN.test(value));
+}
+
+/** @param {unknown} hotspots */
+function validHotspots(hotspots) {
+  return (
+    Array.isArray(hotspots) &&
+    hotspots.every(
+      (h) => typeof at(h, 'site') === 'string' && integers(h, ['events', 'totalStall', 'maxStall']),
+    )
+  );
+}
+
+/** @param {unknown} dropped */
+function validDropped(dropped) {
+  return (
+    integers(dropped, ['samples', 'spans']) &&
+    (at(dropped, 'errors') === undefined || integer(at(dropped, 'errors')))
+  );
+}
+
+/** @param {unknown} frame */
+function validErrorFrame(frame) {
+  return (
+    object(frame) &&
+    typeof frame.file === 'string' &&
+    positiveInteger(frame.line) &&
+    positiveInteger(frame.column) &&
+    (frame.function === undefined || typeof frame.function === 'string') &&
+    (frame.inApp === undefined || typeof frame.inApp === 'boolean') &&
+    (frame.path === undefined || typeof frame.path === 'string') &&
+    (frame.unmapped === undefined || frame.unmapped === true)
+  );
+}
+
+/** @param {unknown} item */
+function validWindowError(item) {
+  return (
+    object(item) &&
+    integer(item.timestamp) &&
+    oneOf(ERROR_ORIGINS, item.origin) &&
+    typeof item.class === 'string' &&
+    typeof item.signature === 'string' &&
+    Array.isArray(item.frames) &&
+    item.frames.every(validErrorFrame) &&
+    (item.code === undefined || typeof item.code === 'string') &&
+    (item.message === undefined || typeof item.message === 'string') &&
+    (item.traceId === undefined || typeof item.traceId === 'string') &&
+    optionalCommit(item.commit) &&
+    (item.signatureFlags === undefined ||
+      (Array.isArray(item.signatureFlags) &&
+        item.signatureFlags.every((flag) => typeof flag === 'string')))
+  );
+}
+
+/** @param {Record<string, unknown>} data */
+function validNewSinceCommit(data) {
+  return (
+    data.kind === 'new-since-commit' &&
+    data.state === 'firing' &&
+    ['signature', 'class', 'commit', 'previousCommit'].every(
+      (key) => typeof data[key] === 'string',
+    ) &&
+    integers(data, ['requests', 'windowStart', 'windowEnd']) &&
+    oneOf(['persisted', 'since-start'], data.memory)
+  );
+}
+
+/** @param {unknown} side */
+function validCommitMeasure(side) {
+  return (
+    object(side) &&
+    typeof side.commit === 'string' &&
+    typeof side.value === 'number' &&
+    Number.isFinite(side.value) &&
+    side.value >= 0 &&
+    integer(side.windows)
+  );
+}
+
+/** @param {Record<string, unknown>} data */
+function validRegression(data) {
+  return (
+    data.advisory === true &&
+    Array.isArray(data.comparisons) &&
+    data.comparisons.every(
+      (item) =>
+        object(item) &&
+        oneOf(['eventLoop.p99', 'heapAfterGc'], item.measure) &&
+        oneOf(['regression', 'no-regression', 'not-enough-data'], item.verdict) &&
+        validCommitMeasure(item.previous) &&
+        validCommitMeasure(item.current),
+    )
+  );
 }
 
 const shared = [
@@ -58,14 +174,26 @@ export function parseRecord(raw) {
     ? raw.event
     : data.type === 'span'
       ? 'span'
-      : Object.hasOwn(data, 'timestamp')
-        ? 'sample'
-        : Object.hasOwn(data, 'start')
-          ? 'window'
-          : Object.hasOwn(data, 'ruleId')
-            ? 'alert'
-            : '';
-  if (kind === 'sample') {
+      : data.type === 'header'
+        ? 'header'
+        : data.type === 'error'
+          ? 'error'
+          : data.type === undefined && Object.hasOwn(data, 'timestamp')
+            ? 'sample'
+            : Object.hasOwn(data, 'start')
+              ? 'window'
+              : Object.hasOwn(data, 'ruleId') || data.kind === 'new-since-commit'
+                ? 'alert'
+                : '';
+  if (kind === 'header') {
+    if (
+      data.type !== 'header' ||
+      !integer(data.pid) ||
+      !optionalCommit(data.commit) ||
+      (data.commitIgnored !== undefined && !integer(data.commitIgnored))
+    )
+      return null;
+  } else if (kind === 'sample') {
     if (
       !integers(data, [
         'timestamp',
@@ -80,17 +208,11 @@ export function parseRecord(raw) {
       ])
     )
       return null;
-    if (data.dropped !== undefined && !integers(data.dropped, ['samples', 'spans'])) return null;
+    if (data.pid !== undefined && !integer(data.pid)) return null;
+    if (data.suspendedMs !== undefined && !positiveInteger(data.suspendedMs)) return null;
+    if (data.dropped !== undefined && !validDropped(data.dropped)) return null;
     const hotspots = at(data, 'backpressure.hotspots');
-    if (
-      hotspots !== undefined &&
-      (!Array.isArray(hotspots) ||
-        !hotspots.every(
-          (h) =>
-            typeof at(h, 'site') === 'string' && integers(h, ['events', 'totalStall', 'maxStall']),
-        ))
-    )
-      return null;
+    if (hotspots !== undefined && !validHotspots(hotspots)) return null;
   } else if (kind === 'window') {
     if (
       !integers(data, [
@@ -107,19 +229,62 @@ export function parseRecord(raw) {
       Number(data.end) <= Number(data.start)
     )
       return null;
+    const hotspots = at(data, 'backpressure.hotspots');
+    if (hotspots !== undefined && !validHotspots(hotspots)) return null;
+    if (data.dropped !== undefined && !validDropped(data.dropped)) return null;
+    if (!optionalCommit(data.commit)) return null;
+    if (
+      data.suspended !== undefined &&
+      (!object(data.suspended) ||
+        !positiveInteger(data.suspended.count) ||
+        !positiveInteger(data.suspended.totalMs))
+    )
+      return null;
+    if (
+      data.errors !== undefined &&
+      (!object(data.errors) ||
+        !integer(data.errors.count) ||
+        !Array.isArray(data.errors.items) ||
+        !data.errors.items.every(validWindowError))
+    )
+      return null;
   } else if (kind === 'span') {
     if (
       !integers(data, ['startTimeMs', 'durationNs', 'statusCode']) ||
-      !['traceId', 'spanId', 'name', 'method', 'path'].every((key) => typeof data[key] === 'string')
+      !['traceId', 'spanId', 'name', 'method', 'path'].every(
+        (key) => typeof data[key] === 'string',
+      ) ||
+      (data.parentSpanId !== undefined && typeof data.parentSpanId !== 'string') ||
+      (data.aborted !== undefined && data.aborted !== true) ||
+      !optionalCommit(data.commit)
     )
       return null;
+  } else if (kind === 'error') {
+    if (
+      data.type !== 'error' ||
+      !integers(data, ['pid', 'timestamp']) ||
+      !oneOf(ERROR_ORIGINS, data.origin) ||
+      typeof data.class !== 'string' ||
+      !Array.isArray(data.frames) ||
+      !data.frames.every(validErrorFrame) ||
+      (data.code !== undefined && typeof data.code !== 'string') ||
+      (data.message !== undefined && typeof data.message !== 'string') ||
+      (data.traceId !== undefined && typeof data.traceId !== 'string') ||
+      !optionalCommit(data.commit)
+    )
+      return null;
+  } else if (kind === 'alert' && data.kind !== undefined) {
+    if (!validNewSinceCommit(data)) return null;
+  } else if (kind === 'regression') {
+    // Only the dashboard sends it, always inside an SSE envelope.
+    if (!envelope || !validRegression(data)) return null;
   } else if (kind === 'alert') {
     if (
       !integers(data, ['threshold', 'observed', 'windowStart', 'windowEnd']) ||
       typeof data.ruleId !== 'string' ||
       typeof data.metric !== 'string' ||
-      !['>', '>='].includes(String(data.comparison)) ||
-      !['firing', 'resolved'].includes(String(data.state))
+      !oneOf(['>', '>='], data.comparison) ||
+      !oneOf(['firing', 'resolved'], data.state)
     )
       return null;
   } else {
@@ -138,6 +303,8 @@ export function quality() {
     gaps: 0,
     stalledSamples: 0,
     stalledMs: 0,
+    suspendedSamples: 0,
+    suspendedMs: 0,
     loss: { known: false, initial: null, delta: { samples: 0, spans: 0 }, resets: 0 },
   };
 }
@@ -180,11 +347,13 @@ export async function* lines(input) {
   else if (pending.trim()) yield pending.replace(/\r$/, '');
 }
 
-const recordKinds = ['sample', 'window', 'span', 'alert'];
+const recordKinds = ['header', 'sample', 'window', 'span', 'error', 'alert', 'regression'];
 
 /**
  * True when a JSON object carries a Phargus field with the type Phargus writes. A string
- * timestamp or an unrelated "type" belongs to an ordinary structured log.
+ * timestamp or an unrelated "type" belongs to an ordinary structured log: `type: "error"` or
+ * `type: "header"` counts only with a field the agent writes on that line, since application
+ * logs use both values.
  * @param {unknown} raw
  */
 function phargusShaped(raw) {
@@ -193,9 +362,14 @@ function phargusShaped(raw) {
     (typeof raw.timestamp === 'number' ||
       object(raw.eventLoop) ||
       raw.type === 'span' ||
+      (raw.type === 'header' &&
+        (typeof raw.pid === 'number' || typeof raw.commitIgnored === 'number')) ||
+      (raw.type === 'error' && (oneOf(ERROR_ORIGINS, raw.origin) || Array.isArray(raw.frames))) ||
       typeof raw.start === 'number' ||
       typeof raw.ruleId === 'string' ||
-      (recordKinds.includes(String(raw.event)) && object(raw.data)))
+      raw.kind === 'new-since-commit' ||
+      // A known event name with a data field is an envelope even when its payload is malformed.
+      (oneOf(recordKinds, raw.event) && Object.hasOwn(raw, 'data')))
   );
 }
 
@@ -213,7 +387,9 @@ export function classifyLine(line) {
     // Preserve malformed Phargus JSON as corrupt data even when unrelated text logs are allowed.
     const looksLikePhargus =
       line.trimStart().startsWith('{') &&
-      /"(?:timestamp|event|type|eventLoop|ruleId|start)"\s*:/.test(line);
+      /"(?:timestamp|event|type|eventLoop|ruleId|start)"\s*:|"kind"\s*:\s*"new-since-commit"/.test(
+        line,
+      );
     return { kind: looksLikePhargus ? 'invalid' : 'log' };
   }
   const record = parseRecord(raw);
@@ -275,11 +451,6 @@ export function sampleInterval(timestamp, intervalMs) {
   return { startMs: timestamp - intervalMs, endMs: timestamp };
 }
 
-/** @param {unknown} value @returns {value is number} */
-export function positiveInteger(value) {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
-}
-
 /**
  * Raw sample interval: explicit flag, then the interval a capture recorded in its manifest,
  * then declared conditions.intervalMs, then 1000.
@@ -295,28 +466,71 @@ export function samplingInterval(explicit, conditions, recorded) {
 }
 
 /**
- * A raw sample that is late but explained by its own eventLoop.max is stalled, not a gap.
+ * A raw sample that is late but explained by its own eventLoop.max is stalled, not a gap;
+ * a resumed sample carrying suspendedMs was stopped externally and counts as suspended.
+ * Increases in the cumulative `dropped` counters of consecutive samples, or of consecutive
+ * windows with samples (a window carries its last sample's counters), add to the loss delta. Only raw
+ * samples can make loss known: a window reports 0 for a counter its samples did not carry.
  * @param {Quality} status @param {number} intervalMs
  */
 export function qualityTracker(status, intervalMs) {
-  /** @type {{samples: number, spans: number} | undefined} */ let previousLoss;
+  /** @type {LossCounters | undefined} */ let previousLoss;
+  /** @type {LossCounters | undefined} */ let previousWindowLoss;
   /** @type {number | undefined} */ let previousSample;
   /** @type {number | undefined} */ let previousWindowEnd;
   let samples = 0;
   let withLoss = 0;
+  /**
+   * Add the increase from `previous` to `dropped`; after a counter reset the producer restarted
+   * from 0, so its current counters are all records dropped since the restart.
+   * @param {LossCounters | undefined} previous @param {LossCounters} dropped
+   */
+  const addLoss = (previous, dropped) => {
+    if (!previous) return;
+    const prevErrors = previous.errors ?? 0;
+    const currErrors = dropped.errors ?? 0;
+    const reset =
+      dropped.samples < previous.samples ||
+      dropped.spans < previous.spans ||
+      currErrors < prevErrors;
+    if (reset) status.loss.resets += 1;
+    const base = reset ? { samples: 0, spans: 0 } : previous;
+    status.loss.delta.samples = Math.min(
+      Number.MAX_SAFE_INTEGER,
+      status.loss.delta.samples + dropped.samples - base.samples,
+    );
+    status.loss.delta.spans = Math.min(
+      Number.MAX_SAFE_INTEGER,
+      status.loss.delta.spans + dropped.spans - base.spans,
+    );
+    if (dropped.errors !== undefined || status.loss.delta.errors !== undefined) {
+      const baseErrors = reset ? 0 : prevErrors;
+      status.loss.delta.errors = Math.min(
+        Number.MAX_SAFE_INTEGER,
+        (status.loss.delta.errors ?? 0) + currErrors - baseErrors,
+      );
+    }
+  };
   return {
     /** @param {Event} record */
     add(record) {
       if (record.event === 'sample') {
         samples += 1;
-        const { timestamp, dropped } = record.data;
+        const { timestamp, dropped, suspendedMs } = record.data;
+        if (suspendedMs !== undefined) {
+          status.suspendedSamples += 1;
+          status.suspendedMs = Math.min(Number.MAX_SAFE_INTEGER, status.suspendedMs + suspendedMs);
+        }
         if (previousSample !== undefined) {
           const lateness = timestamp - previousSample - intervalMs;
           if (timestamp <= previousSample) status.gaps += 1;
           else if (lateness > intervalMs * 0.5) {
-            // eventLoop.max is in nanoseconds; lateness is in milliseconds.
-            if (lateness > record.data.eventLoop.max / 1e6 + intervalMs * 0.5) status.gaps += 1;
-            else {
+            if (suspendedMs !== undefined) {
+              if (lateness > suspendedMs + intervalMs * 0.5) status.gaps += 1;
+            } else if (lateness > record.data.eventLoop.max / 1e6 + intervalMs * 0.5) {
+              // eventLoop.max is in nanoseconds; lateness is in milliseconds.
+              status.gaps += 1;
+            } else {
               status.stalledSamples += 1;
               status.stalledMs = Math.min(Number.MAX_SAFE_INTEGER, status.stalledMs + lateness);
             }
@@ -326,28 +540,29 @@ export function qualityTracker(status, intervalMs) {
         if (dropped) {
           withLoss += 1;
           status.loss.initial ??= { ...dropped };
-          if (previousLoss) {
-            // After a counter reset the producer restarted from 0, so its current counters are
-            // all records dropped since the restart.
-            const reset =
-              dropped.samples < previousLoss.samples || dropped.spans < previousLoss.spans;
-            if (reset) status.loss.resets += 1;
-            const base = reset ? { samples: 0, spans: 0 } : previousLoss;
-            status.loss.delta.samples = Math.min(
-              Number.MAX_SAFE_INTEGER,
-              status.loss.delta.samples + dropped.samples - base.samples,
-            );
-            status.loss.delta.spans = Math.min(
-              Number.MAX_SAFE_INTEGER,
-              status.loss.delta.spans + dropped.spans - base.spans,
-            );
-          }
+          addLoss(previousLoss, dropped);
           previousLoss = dropped;
         }
       } else if (record.event === 'window') {
         if (previousWindowEnd !== undefined && record.data.start !== previousWindowEnd)
           status.gaps += 1;
         previousWindowEnd = record.data.end;
+        // An errors-only window (count 0, opened by an error before any sample) has no sample
+        // to take counters from, so its zeros are not the agent's counters.
+        if (record.data.dropped && record.data.count > 0) {
+          addLoss(previousWindowLoss, record.data.dropped);
+          previousWindowLoss = record.data.dropped;
+        }
+        if (record.data.suspended) {
+          status.suspendedSamples = Math.min(
+            Number.MAX_SAFE_INTEGER,
+            status.suspendedSamples + record.data.suspended.count,
+          );
+          status.suspendedMs = Math.min(
+            Number.MAX_SAFE_INTEGER,
+            status.suspendedMs + record.data.suspended.totalMs,
+          );
+        }
       }
       status.loss.known = samples > 0 && withLoss === samples;
     },

@@ -16,10 +16,11 @@ Use [tools](references/tools.md) for capture, summarize and compare.
 2. Record workload, concurrency, requests, warmupMs, durationMs, nodeVersion, machine,
    intervalMs and windowMs in capture conditions. Record application/config revisions.
 3. Reproduce matching conditions after the change. Keep both data files and manifests.
-4. Run compare with both manifests. Different conditions, missing data, truncation or
-   unknown loss yield an inconclusive result; obtain a controlled raw capture to resolve
-   it. Live capture stops at 10,000 events by default: for a high-rate service pass
-   --max-events or a shorter --duration-ms. compare reads files without an event-count cap.
+4. Run compare with both manifests. Different conditions, missing data, process
+   suspensions, truncation or unknown loss yield an inconclusive result; obtain a
+   controlled raw capture to resolve it. Live capture stops at 10,000 events by default:
+   for a high-rate service pass --max-events or a shorter --duration-ms. compare reads
+   files without an event-count cap.
 5. For comparable measurements, assess deltas against the goal and inspect collateral
    heap/RSS, GC and backpressure changes. Repeat if normal variation can change the verdict.
 
