@@ -20,14 +20,21 @@ export const LIVE_MAX_EVENTS = 10_000;
 /** @param {Event} record @param {number} intervalMs */
 export function eventEnd(record, intervalMs) {
   switch (record.event) {
+    case 'header':
+      return 0;
     case 'sample':
       return sampleInterval(record.data.timestamp, intervalMs).endMs;
     case 'window':
       return record.data.end;
     case 'span':
       return record.data.startTimeMs + record.data.durationNs / 1_000_000;
+    case 'error':
+      return record.data.timestamp;
     case 'alert':
       return record.data.windowEnd;
+    case 'regression':
+      // A report has no time of its own; the dashboard replays the last one to each new client.
+      return 0;
   }
 }
 
@@ -111,7 +118,12 @@ export async function* sseEvents(source, manifest, options) {
         const record = parseRecord(event ? { event, data: payload } : payload);
         event = '';
         data = [];
-        if (!record || record.event === 'sample') {
+        if (
+          !record ||
+          record.event === 'sample' ||
+          record.event === 'header' ||
+          record.event === 'error'
+        ) {
           manifest.quality.invalidRecords += 1;
           continue;
         }

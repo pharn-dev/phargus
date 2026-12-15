@@ -7,34 +7,101 @@ import { resolvePhargus } from './upstream.mjs';
 /** @typedef {import('./types.js').Event} Event */
 /** @typedef {import('./types.js').Window} Window */
 /** @typedef {import('./types.js').Rule} Rule */
+/** @typedef {import('./types.js').AlertSink} AlertSink */
+/** @typedef {import('./types.js').HeaderRecord} HeaderRecord */
+/** @typedef {import('./types.js').Sample} Sample */
+/** @typedef {import('./types.js').Span} Span */
+/** @typedef {import('./types.js').ErrorRecord} ErrorRecord */
 
-/** @param {string} path @param {AbortSignal} signal */
-async function* tail(path, signal) {
-  const handle = await open(path, 'r');
-  const identity = await handle.stat();
+/** @param {string} path */
+async function statIfPresent(path) {
+  try {
+    return await stat(path);
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
+const ROTATED_AGAIN = 'NDJSON input rotated again before it was read; start a new collection';
+
+/**
+ * The file `path` names now, opened, when it is no longer the file with inode `identity` and that
+ * file is now `<path>.1` (the agent rotated it); undefined when `path` still names that file or is
+ * missing (briefly, between the agent's rename and its open, or for good when that open failed).
+ * The decision reads the opened handle, not a separate stat of `path`, so a file swapped in
+ * between cannot be adopted unchecked. When `<path>.1` is another file, a second rotation
+ * replaced the unread one, and this throws, whether or not `path` exists.
+ * @param {string} path @param {number} identity
+ */
+async function rotatedFile(path, identity) {
+  /** @type {import('node:fs/promises').FileHandle} */ let handle;
+  try {
+    handle = await open(path, 'r');
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
+    const renamed = await statIfPresent(path + '.1');
+    if (renamed && renamed.ino !== identity) throw new Error(ROTATED_AGAIN, { cause: error });
+    return undefined;
+  }
+  let adopted = false;
+  try {
+    if ((await handle.stat()).ino === identity) return undefined;
+    if ((await statIfPresent(path + '.1'))?.ino !== identity) throw new Error(ROTATED_AGAIN);
+    adopted = true;
+    return handle;
+  } finally {
+    if (!adopted) await handle.close();
+  }
+}
+
+/**
+ * Follow `path` across the agent's own rotation, which closes a full file, renames it to
+ * `<file>.1` and opens a new `<file>`, between lines: the open handle reads the renamed file to
+ * its end, then reading continues from the start of the new one. A file that shrinks in place
+ * (truncation), or a second rotation before the renamed file was read, would lose records, so
+ * either one fails.
+ * @param {string} path @param {AbortSignal} signal
+ */
+export async function* tail(path, signal) {
+  let handle = await open(path, 'r');
+  let identity = (await handle.stat()).ino;
   let position = 0;
+  /** @type {import('node:fs/promises').FileHandle | undefined} */ let next;
   // One scratch buffer for the whole tail. Reuse is safe because the only consumer, lines(),
   // decodes each yielded chunk synchronously (StringDecoder copies any partial character)
   // before it asks this generator for the next read.
   const buffer = Buffer.alloc(64 * 1024);
   try {
     while (!signal.aborted) {
-      const current = await stat(path);
-      if (current.ino !== identity.ino || current.size < position)
-        throw new Error('NDJSON input was rotated or truncated; start a new collection');
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
       if (bytesRead) {
         position += bytesRead;
         yield buffer.subarray(0, bytesRead);
-      } else {
-        try {
-          await sleep(100, undefined, { signal });
-        } catch (error) {
-          if (!signal.aborted) throw error;
-        }
+        continue;
+      }
+      if ((await handle.stat()).size < position)
+        throw new Error('NDJSON input was truncated; start a new collection');
+      if (next) {
+        // The renamed file is read to its end; the agent closed it before the rename.
+        await handle.close();
+        handle = next;
+        next = undefined;
+        identity = (await handle.stat()).ino;
+        position = 0;
+        continue;
+      }
+      next = await rotatedFile(path, identity);
+      // Lines the agent wrote after the read above are still in the renamed file: read them first.
+      if (next) continue;
+      try {
+        await sleep(100, undefined, { signal });
+      } catch (error) {
+        if (!signal.aborted) throw error;
       }
     }
   } finally {
+    await next?.close();
     await handle.close();
   }
 }
@@ -65,7 +132,7 @@ export async function readSinks(path) {
   if (!Array.isArray(input) || !input.length)
     throw new Error('--sinks must be a non-empty JSON array of sink configs');
   return input.map((entry, index) => {
-    if (!object(entry) || !SINK_TYPES.includes(String(entry.type)))
+    if (!object(entry) || typeof entry.type !== 'string' || !SINK_TYPES.includes(entry.type))
       throw new Error('sink ' + index + ': type must be file or webhook');
     return entry;
   });
@@ -80,6 +147,43 @@ function describeSinks(sinks) {
   }));
 }
 
+/**
+ * Build ready AlertSink instances from validated --sinks config objects using Phargus 0.3+
+ * sink factories.
+ * @param {Record<string, unknown>[]} configs
+ * @param {import('./types.js').CollectorModule} api
+ * @param {(error: Error) => void} onError
+ * @returns {AlertSink[]}
+ */
+function buildSinks(configs, api, onError) {
+  return configs.map((entry) => {
+    const name = typeof entry.name === 'string' ? entry.name : undefined;
+    if (entry.type === 'file') {
+      return api.createFileSink({
+        path: /** @type {string} */ (entry.path),
+        ...(name !== undefined ? { name } : {}),
+        onError,
+      });
+    }
+    const { url, headers, timeoutMs, retries, backoffMs, maxInFlight, closeTimeoutMs } = entry;
+    return api.createWebhookSink({
+      url: /** @type {string} */ (url),
+      ...(name !== undefined ? { name } : {}),
+      ...(headers !== undefined
+        ? { headers: /** @type {Record<string, string>} */ (headers) }
+        : {}),
+      ...(timeoutMs !== undefined ? { timeoutMs: /** @type {number} */ (timeoutMs) } : {}),
+      ...(retries !== undefined ? { retries: /** @type {number} */ (retries) } : {}),
+      ...(backoffMs !== undefined ? { backoffMs: /** @type {number} */ (backoffMs) } : {}),
+      ...(maxInFlight !== undefined ? { maxInFlight: /** @type {number} */ (maxInFlight) } : {}),
+      ...(closeTimeoutMs !== undefined
+        ? { closeTimeoutMs: /** @type {number} */ (closeTimeoutMs) }
+        : {}),
+      onError,
+    });
+  });
+}
+
 /** @param {{project: string, packageName?: string, file: string, follow?: boolean, allowLogs?: boolean, host?: string, port?: number, windowMs?: number, intervalMs?: number, capacity?: number, durationMs?: number, token?: string, alerts?: string, sinks?: string, allowedHosts?: string[], signal?: AbortSignal}} options */
 export async function collect(options) {
   // Read and validate inputs before arming the duration timer and abort listener, so a bad
@@ -87,33 +191,43 @@ export async function collect(options) {
   /** @type {Rule[] | undefined} */ const alerts = options.alerts
     ? JSON.parse(await readFile(options.alerts, 'utf8'))
     : undefined;
-  const sinks = options.sinks ? await readSinks(options.sinks) : undefined;
+  const sinkConfigs = options.sinks ? await readSinks(options.sinks) : undefined;
   const upstream = await resolvePhargus(options.project, options.packageName);
-  const collectorApi = /** @type {unknown} */ (upstream.load('collector', ['createCollector']));
-  const dashboardApi = /** @type {unknown} */ (
-    upstream.load('dashboard', ['createDashboardServer'])
+  const collectorApi = /** @type {import('./types.js').CollectorModule} */ (
+    /** @type {unknown} */ (
+      upstream.load(
+        'collector',
+        sinkConfigs
+          ? ['createCollector', 'createFileSink', 'createWebhookSink']
+          : ['createCollector'],
+      )
+    )
   );
-  const { createCollector } = /** @type {import('./types.js').CollectorModule} */ (collectorApi);
-  const { createDashboardServer } = /** @type {import('./types.js').DashboardModule} */ (
-    dashboardApi
+  const dashboardApi = /** @type {import('./types.js').DashboardModule} */ (
+    /** @type {unknown} */ (upstream.load('dashboard', ['createDashboardServer']))
   );
   let sinkErrors = 0;
-  const collector = createCollector({
+  /** @param {Error} error */
+  const onSinkError = (error) => {
+    sinkErrors += 1;
+    process.stderr.write(JSON.stringify({ event: 'sink-error', message: error.message }) + '\n');
+  };
+  const alertSinks = sinkConfigs ? buildSinks(sinkConfigs, collectorApi, onSinkError) : undefined;
+  // Records the collector skipped: other-process (a second pid on the stream, such as a restart
+  // appending to the file or workers sharing it), malformed or foreign. They are not in the
+  // windows, so the run reports them, and stderr says so the first time each reason occurs.
+  /** @type {Record<import('./types.js').IgnoredReason, number>} */
+  const ignoredRecords = { 'other-process': 0, malformed: 0, foreign: 0 };
+  const collector = collectorApi.createCollector({
     windowMs: options.windowMs ?? 1000,
     capacity: options.capacity ?? 300,
     alerts,
-    ...(sinks
-      ? {
-          sinks,
-          /** @param {Error} error */
-          onSinkError: (error) => {
-            sinkErrors += 1;
-            process.stderr.write(
-              JSON.stringify({ event: 'sink-error', message: error.message }) + '\n',
-            );
-          },
-        }
-      : {}),
+    ...(alertSinks ? { sinks: alertSinks, onSinkError } : {}),
+    onIgnored(_record, reason) {
+      if (!ignoredRecords[reason])
+        process.stderr.write(JSON.stringify({ event: 'records-ignored', reason }) + '\n');
+      ignoredRecords[reason] = Math.min(Number.MAX_SAFE_INTEGER, ignoredRecords[reason] + 1);
+    },
   });
   // Arm the timer and abort listener only right before the region whose finally clears them;
   // createCollector can still throw (for example on invalid alert rules).
@@ -126,7 +240,7 @@ export async function collect(options) {
   const status = quality();
   const tracker = qualityTracker(status, options.intervalMs ?? 1000);
   try {
-    dashboard = await createDashboardServer({
+    dashboard = await dashboardApi.createDashboardServer({
       collector,
       host: options.host ?? '127.0.0.1',
       port: options.port ?? 7070,
@@ -142,20 +256,22 @@ export async function collect(options) {
           maxEvents: Number.MAX_SAFE_INTEGER,
           allowLogs: options.allowLogs,
         });
-    async function* samples() {
+    /** @returns {AsyncGenerator<HeaderRecord | Sample | Span | ErrorRecord>} */
+    async function* records() {
       for await (const record of input) {
         if (controller.signal.aborted) break;
         tracker.add(record);
-        if (record.event === 'sample') yield record.data;
+        if (record.event === 'header' || record.event === 'sample' || record.event === 'error')
+          yield record.data;
         else if (record.event === 'span')
           yield { ...record.data, type: /** @type {const} */ ('span') };
         else
           throw new Error(
-            'collect accepts raw samples and spans; use capture for persisted windows',
+            'collect accepts raw headers, samples, spans and errors; use capture for persisted windows',
           );
       }
     }
-    await collector.consume(samples());
+    await collector.consume(records());
     if (status.invalidRecords) throw new Error('invalid input records: ' + status.invalidRecords);
     if (!controller.signal.aborted)
       await new Promise((resolve) =>
@@ -168,8 +284,9 @@ export async function collect(options) {
       windows: collector.windows.snapshot().length,
       spans: collector.spans.snapshot().length,
       alerts: collector.alerts.snapshot().length,
-      sinks: sinks ? describeSinks(sinks) : [],
+      sinks: sinkConfigs ? describeSinks(sinkConfigs) : [],
       sinkErrors,
+      ignoredRecords,
       allowedHosts: options.allowedHosts ?? [],
       quality: status,
     };
@@ -197,12 +314,22 @@ export async function readWindows(
   status = quality(),
 ) {
   /** @type {Window[]} */ const windows = [];
-  /** @type {import('./types.js').Sample[]} */ const samples = [];
+  /** @type {(HeaderRecord | Sample | ErrorRecord)[]} */ const rawRecords = [];
+  let sampleCount = 0;
+  let errorCount = 0;
   const tracker = qualityTracker(status, intervalMs);
   for await (const record of fileEvents(file, status, { maxEvents })) {
     tracker.add(record);
     if (record.event === 'window') windows.push(record.data);
-    else if (record.event === 'sample') samples.push(record.data);
+    else if (record.event === 'sample') {
+      sampleCount += 1;
+      rawRecords.push(record.data);
+    } else if (record.event === 'error') {
+      errorCount += 1;
+      rawRecords.push(record.data);
+    } else if (record.event === 'header') {
+      rawRecords.push(record.data);
+    }
   }
   if (status.invalidRecords || status.truncated) {
     const causes = [];
@@ -212,12 +339,44 @@ export async function readWindows(
       causes.push('the ' + maxEvents + '-event cap was reached (raise it with --max-events)');
     throw new Error('rule replay requires valid, untruncated input: ' + causes.join('; '));
   }
-  if (windows.length && samples.length)
+  if (windows.length && sampleCount)
     throw new Error('rule replay cannot combine raw samples with already aggregated windows');
-  if (samples.length) {
-    await pipeline(samples, api.createWindowAggregator({ windowMs }), async (output) => {
-      for await (const window of output) windows.push(/** @type {Window} */ (window));
+  // An error alone opens a collector window (count 0); headers alone open none. Aggregated
+  // windows in the input are replayed as they are.
+  if (!windows.length && (sampleCount || errorCount)) {
+    /** @type {Partial<Record<import('./types.js').IgnoredReason, number>>} */ const ignored = {};
+    const collector = api.createCollector({
+      windowMs,
+      capacity: 1,
+      onIgnored(_record, reason) {
+        ignored[reason] = (ignored[reason] ?? 0) + 1;
+      },
     });
+    const unsubscribe = collector.subscribe({
+      window(window) {
+        windows.push(window);
+      },
+    });
+    try {
+      await collector.consume(
+        (async function* () {
+          yield* rawRecords;
+        })(),
+      );
+    } finally {
+      unsubscribe();
+      await collector.close();
+    }
+    // The collector follows the first pid it sees and skips the rest: windows built from part of
+    // the input would replay rules over evidence that is silently incomplete.
+    const skipped = Object.entries(ignored);
+    if (skipped.length)
+      throw new Error(
+        'rule replay requires records the collector uses: it skipped ' +
+          skipped.map(([reason, count]) => count + ' ' + reason).join(', ') +
+          ' (other-process means more than one pid, such as a restart appending to the file;' +
+          ' replay one process at a time)',
+      );
   }
   if (!windows.length) throw new Error('no windows available for rule replay');
   return windows;
@@ -229,9 +388,7 @@ export async function replayRules(options) {
     throw new Error('--mode must be alerts or sandbox');
   const upstream = await resolvePhargus(options.project, options.packageName);
   const api = /** @type {import('./types.js').CollectorModule} */ (
-    /** @type {unknown} */ (
-      upstream.load('collector', ['createWindowAggregator', 'createAlertEvaluator'])
-    )
+    /** @type {unknown} */ (upstream.load('collector', ['createCollector', 'createAlertEvaluator']))
   );
   const status = quality();
   const windows = await readWindows(

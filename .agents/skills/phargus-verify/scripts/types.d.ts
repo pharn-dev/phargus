@@ -1,5 +1,41 @@
+export type LossCounters = { samples: number; spans: number; errors?: number };
+export type HeaderRecord = {
+  type: 'header';
+  pid: number;
+  commit?: string;
+  commitIgnored?: number;
+};
+export type ErrorOrigin = 'uncaught' | 'rejection' | 'handled';
+export type ErrorFrame = {
+  file: string;
+  line: number;
+  column: number;
+  function?: string;
+  inApp?: boolean;
+  path?: string;
+  unmapped?: true;
+};
+export type ErrorRecord = {
+  type: 'error';
+  pid: number;
+  timestamp: number;
+  origin: ErrorOrigin;
+  class: string;
+  code?: string;
+  message?: string;
+  traceId?: string;
+  frames: ErrorFrame[];
+  commit?: string;
+};
+export type WindowError = Omit<ErrorRecord, 'type' | 'pid'> & {
+  signature: string;
+  signatureFlags?: string[];
+};
+export type WindowErrors = { count: number; items: WindowError[] };
 export type Sample = {
   timestamp: number;
+  pid?: number;
+  suspendedMs?: number;
   eventLoop: { min: number; max: number; mean: number; p50: number; p99: number };
   memory: {
     heapUsed: number;
@@ -11,7 +47,7 @@ export type Sample = {
   heapSpaces?: unknown;
   gc: { count: number; totalPause: number; maxPause: number; kinds?: unknown };
   backpressure: { events: number; totalStall: number; maxStall: number; hotspots?: Hotspot[] };
-  dropped?: { samples: number; spans: number };
+  dropped?: LossCounters;
 };
 export type Hotspot = { site: string; events: number; totalStall: number; maxStall: number };
 export type Window = {
@@ -22,20 +58,27 @@ export type Window = {
   eventLoop: { max: number; p99: number; mean: number };
   memory: { heapUsedLast: number; heapUsedMax: number; rssLast: number; rssMax: number };
   gc: { count: number; totalPause: number; maxPause: number };
-  backpressure: { events: number; totalStall: number; maxStall: number };
+  backpressure: { events: number; totalStall: number; maxStall: number; hotspots?: Hotspot[] };
+  dropped?: LossCounters;
+  commit?: string;
+  errors?: WindowErrors;
+  suspended?: { count: number; totalMs: number };
 };
 export type Span = {
   type?: 'span';
   traceId: string;
   spanId: string;
+  parentSpanId?: string;
   name: string;
   method: string;
   path: string;
   statusCode: number;
   startTimeMs: number;
   durationNs: number;
+  aborted?: true;
+  commit?: string;
 };
-export type Alert = {
+export type ThresholdAlert = {
   ruleId: string;
   metric: string;
   comparison: '>' | '>=';
@@ -45,11 +88,41 @@ export type Alert = {
   windowEnd: number;
   state: 'firing' | 'resolved';
 };
+/** Phargus 0.4+: an error signature seen on a commit and not on the previous one. */
+export type NewSinceCommitAlert = {
+  kind: 'new-since-commit';
+  state: 'firing';
+  signature: string;
+  class: string;
+  commit: string;
+  previousCommit: string;
+  requests: number;
+  memory: 'persisted' | 'since-start';
+  windowStart: number;
+  windowEnd: number;
+};
+export type Alert = ThresholdAlert | NewSinceCommitAlert;
+export type CommitMeasure = { commit: string; value: number; windows: number };
+export type CommitComparison = {
+  measure: 'eventLoop.p99' | 'heapAfterGc';
+  verdict: 'regression' | 'no-regression' | 'not-enough-data';
+  previous: CommitMeasure;
+  current: CommitMeasure;
+};
+/** Phargus 0.4+ dashboard SSE `event: regression`; always advisory. */
+export type CommitRegressionReport = { advisory: true; comparisons: CommitComparison[] };
+export type NewSinceCommit = Pick<
+  NewSinceCommitAlert,
+  'signature' | 'class' | 'commit' | 'previousCommit' | 'requests' | 'memory'
+>;
 export type Event =
+  | { event: 'header'; data: HeaderRecord }
   | { event: 'sample'; data: Sample }
   | { event: 'window'; data: Window }
   | { event: 'span'; data: Span }
-  | { event: 'alert'; data: Alert };
+  | { event: 'error'; data: ErrorRecord }
+  | { event: 'alert'; data: Alert }
+  | { event: 'regression'; data: CommitRegressionReport };
 export type Quality = {
   invalidRecords: number;
   ignoredLogs: number;
@@ -57,10 +130,12 @@ export type Quality = {
   gaps: number;
   stalledSamples: number;
   stalledMs: number;
+  suspendedSamples: number;
+  suspendedMs: number;
   loss: {
     known: boolean;
-    initial: { samples: number; spans: number } | null;
-    delta: { samples: number; spans: number };
+    initial: LossCounters | null;
+    delta: LossCounters;
     resets: number;
   };
 };
@@ -87,12 +162,28 @@ export type Route = {
   maxNs: number;
   serverErrors: number;
 };
+export type ErrorSummary = {
+  count: number;
+  /** Errors byOrigin and classes describe; below count when windows listed only their first 10. */
+  itemized: number;
+  byOrigin: Record<ErrorOrigin, number>;
+  /** Top 20 by count; past 1,000 distinct classes, later classes are counted as one (other). */
+  classes: { class: string; count: number }[];
+};
 export type Summary = {
   schemaVersion: 1;
   command: 'summarize';
   source: string;
   period: { startMs: number | null; endMs: number | null; durationMs: number };
-  counts: { samples: number; windows: number; spans: number; alerts: number };
+  counts: {
+    samples: number;
+    windows: number;
+    spans: number;
+    alerts: number;
+    headers: number;
+    errors: number;
+    regressions: number;
+  };
   coverage: {
     format: 'samples' | 'windows' | null;
     samplingIntervalMs: number | null;
@@ -114,6 +205,12 @@ export type Summary = {
   metrics: Record<string, number | null>;
   memory: { first: Record<string, number> | null; last: Record<string, number> | null };
   hotspots: Hotspot[];
+  commits: string[];
+  /** The first 10 "new since this commit" alerts. */
+  newSinceCommit: NewSinceCommit[];
+  /** The last regression report's comparisons; null when none was seen. */
+  regression: CommitComparison[] | null;
+  errors: ErrorSummary;
   conditions: Record<string, unknown> | null;
 };
 export type Rule = {
@@ -130,22 +227,54 @@ export type Runner = {
   run(source: string, windows: readonly Window[]): Promise<RuleResult>;
   close(): Promise<void>;
 };
+export type AlertSink = {
+  type: string;
+  name?: string;
+  failed: number;
+  dropped: number;
+  send(alert: Alert): Promise<void>;
+  close(): Promise<void>;
+};
+export type CollectorListener = {
+  window?(window: Window): void;
+  alert?(alert: Alert): void;
+  span?(span: Span): void;
+  error?(error: ErrorRecord): void;
+};
 export type Collector = {
   windows: { snapshot(): Window[] };
   spans: { snapshot(): Span[] };
   alerts: { snapshot(): Alert[] };
-  consume(source: AsyncIterable<Sample | Span>): Promise<void>;
+  subscribe(listener: CollectorListener): () => void;
+  consume(source: AsyncIterable<HeaderRecord | Sample | Span | ErrorRecord>): Promise<void>;
   close(): Promise<void>;
 };
+export type IgnoredReason = 'foreign' | 'malformed' | 'other-process';
 export type CollectorModule = {
   createCollector(options: {
     windowMs: number;
     capacity: number;
     alerts?: Rule[];
-    sinks?: Record<string, unknown>[];
+    sinks?: AlertSink[];
     onSinkError?: (error: Error) => void;
+    onIgnored?: (record: unknown, reason: IgnoredReason) => void;
   }): Collector;
-  createWindowAggregator(options: { windowMs: number }): import('node:stream').Transform;
+  createFileSink(options: {
+    path: string;
+    name?: string;
+    onError?: (error: Error) => void;
+  }): AlertSink;
+  createWebhookSink(options: {
+    url: string;
+    name?: string;
+    headers?: Record<string, string>;
+    timeoutMs?: number;
+    retries?: number;
+    backoffMs?: number;
+    maxInFlight?: number;
+    closeTimeoutMs?: number;
+    onError?: (error: Error) => void;
+  }): AlertSink;
   createAlertEvaluator(rules: Rule[]): import('node:stream').Transform;
 };
 export type DashboardModule = {

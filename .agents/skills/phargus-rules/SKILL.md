@@ -17,10 +17,14 @@ Read [rules](references/rules.md), [data semantics](references/data.md) and
    forWindows deliberately, with thresholds in the metric's native units.
 3. Use a sandbox .js function body for multi-metric/trend logic. Return findings with
    windowStart and message; the host must not evaluate or import rule text.
-4. Run rules on normal and incident data. Inspect equality boundaries, sustained-window
-   behavior, firing/resolved transitions and false alarms. Explain any input gaps.
+4. Run rules on normal and incident data. Inspect equality boundaries, adjacent-window
+   sustained behavior (`forWindows` resets on gaps in Phargus 0.3+), firing/resolved
+   transitions and false alarms. Explain any input gaps.
 5. Treat missing isolated-vm or ok: false as execution failures. Close runners and provide
-   the actual collector/plugin activation recipe after replay passes.
+   the actual collector/plugin activation recipe (using `createFileSink` /
+   `createWebhookSink` / `createStdoutSink` or `phargus serve --alert`) after replay passes.
+   Sinks on Phargus 0.4+ also receive the built-in `new-since-commit` alert, which has no
+   `ruleId` (references/rules.md).
 
 Return the rule files, threshold rationale, both replay results and activation steps.
 Avoid describing a heuristic finding (such as rising heap) as proof of a root cause.
