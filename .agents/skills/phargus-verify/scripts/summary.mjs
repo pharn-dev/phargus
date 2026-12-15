@@ -9,6 +9,7 @@ import {
   samplingInterval,
   sampleInterval,
   shorten,
+  median,
 } from './records.mjs';
 
 /** @typedef {import('./types.js').Summary} Summary */
@@ -29,14 +30,6 @@ export function percentile(values, p) {
 /** @param {number} before @param {number} after */
 export function percentage(before, after) {
   return before === 0 ? null : ((after - before) / before) * 100;
-}
-
-/** @param {number[]} values */
-function median(values) {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[middle] : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
 }
 
 const ROUTE_LIMIT = 20;
@@ -253,11 +246,12 @@ export async function summarizeEvents(events, source, status, intervalMs, interv
           fold(metrics, 'lagMeanWeight', 1, 'sum');
         }
       } else {
-        start = Math.min(start, record.data.start);
-        end = Math.max(end, record.data.end);
         // An errors-only window (count 0, opened by an error before any sample) reports zeros
-        // for memory it never measured.
+        // for memory it never measured, and its span was not measured either: like a raw error,
+        // it does not widen the runtime period.
         if (record.data.count > 0) {
+          start = Math.min(start, record.data.start);
+          end = Math.max(end, record.data.end);
           lastWindow = {
             heapUsed: record.data.memory.heapUsedLast,
             rss: record.data.memory.rssLast,
@@ -398,6 +392,9 @@ export async function summarizeEvents(events, source, status, intervalMs, interv
     quality: { ...status, shortenedValues },
     metrics: {
       ...metrics,
+      // Missing when every sample was suspended: no event-loop value was measured.
+      eventLoopMaxNs: metrics.eventLoopMaxNs ?? null,
+      maxSampleP99Ns: metrics.maxSampleP99Ns ?? null,
       eventLoopMeanNs: mean,
       externalMaxBytes: metrics.externalMaxBytes ?? null,
       arrayBuffersMaxBytes: metrics.arrayBuffersMaxBytes ?? null,

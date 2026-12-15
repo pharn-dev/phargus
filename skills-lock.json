@@ -1,36 +1,36 @@
 {
   "skills": {
     "phargus-diagnose": {
-      "commit": "1455971773eca201035cb09610d22c6f7768ab7b",
-      "computedHash": "42366d10438e093636fb1e916d5947d3aabf56cb3df7499209ff2b9a5d29c925",
+      "commit": "473dc9ed90873bb4a42331fd2a406739fe83dfe8",
+      "computedHash": "57de6d694277ad9798b83e7834728639284bfeaeb63a5b2be0a253bb86030530",
       "skillPath": "plugins/phargus/skills/phargus-diagnose/SKILL.md",
       "source": "pharn-dev/skills",
       "sourceType": "github"
     },
     "phargus-memory": {
-      "commit": "1455971773eca201035cb09610d22c6f7768ab7b",
-      "computedHash": "53789b23bd6ff046e724a5dbb2d3142804418f49134dd78306c38aa38d594419",
+      "commit": "473dc9ed90873bb4a42331fd2a406739fe83dfe8",
+      "computedHash": "ca40f78ac41d7ca6f026b387686adc6122df4d2eac8508b1fb7b98480a98c74d",
       "skillPath": "plugins/phargus/skills/phargus-memory/SKILL.md",
       "source": "pharn-dev/skills",
       "sourceType": "github"
     },
     "phargus-rules": {
-      "commit": "1455971773eca201035cb09610d22c6f7768ab7b",
-      "computedHash": "07c30e7c9f366eb68723b637b7b97a067188ae5cb2fe9a359558ec9821076450",
+      "commit": "473dc9ed90873bb4a42331fd2a406739fe83dfe8",
+      "computedHash": "3e5823b6929d6b05252f8f77d4dd6f275aee19799d9ff023cf279dd55b2da004",
       "skillPath": "plugins/phargus/skills/phargus-rules/SKILL.md",
       "source": "pharn-dev/skills",
       "sourceType": "github"
     },
     "phargus-setup": {
-      "commit": "1455971773eca201035cb09610d22c6f7768ab7b",
-      "computedHash": "8688c77a44a77efde1e48a7d5561eac7a4dc4731b0b03718188d369b0ffb69c5",
+      "commit": "473dc9ed90873bb4a42331fd2a406739fe83dfe8",
+      "computedHash": "061fedacf34af27a0b2cd57e77b956a3e5ada728c64103dd1021177a6fcb3b1c",
       "skillPath": "plugins/phargus/skills/phargus-setup/SKILL.md",
       "source": "pharn-dev/skills",
       "sourceType": "github"
     },
     "phargus-verify": {
-      "commit": "1455971773eca201035cb09610d22c6f7768ab7b",
-      "computedHash": "d1e01958037f7028f7f3e370cca22dbd1d317ad8d7e342fb76a8ae5ea2679e27",
+      "commit": "473dc9ed90873bb4a42331fd2a406739fe83dfe8",
+      "computedHash": "4c2b8c24683786f173eca9cc391902a562624bb741250345c9a5f071c279e50b",
       "skillPath": "plugins/phargus/skills/phargus-verify/SKILL.md",
       "source": "pharn-dev/skills",
       "sourceType": "github"
