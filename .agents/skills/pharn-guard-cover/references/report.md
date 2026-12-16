@@ -1,15 +1,17 @@
-# Getting and reading a Pharn Guard report (pharn-ci 0.1.x Report v1, pharn-ci 0.2.x to 0.13.x, pharn-gate 0.14.x and pharn-guard 0.15.x Report v2)
+# Getting and reading a Pharn Guard report (pharn-ci 0.1.x Report v1, pharn-ci 0.2.x to 0.13.x, pharn-gate 0.14.x and pharn-guard 0.15.x to 0.16.x Report v2)
 
 Pharn Guard was named pharn-ci up to 0.13.x and pharn-gate in 0.14.x; from 0.15.0 its repository is
-`pharn-dev/pharn-guard` and its CLI is on npm as `pharn-guard`: the same check,
-codes, settings and report. Source: pharn-ci 0.1.0 (`schema/report.v1.json`), pharn-ci 0.2.0 at commit
+`pharn-dev/pharn-guard` and its CLI is on npm as `pharn-guard`, and from 0.16.0 its
+report, comment and log lines say pharn-guard too: the same check, codes,
+settings and report. Source: pharn-ci 0.1.0 (`schema/report.v1.json`), pharn-ci 0.2.0 at commit
 `0873ce23f3595a3497325635b7bf3ee93ea77687` (`schema/report.v2.json`), v0.3.0
 at `ad3b75f9f2b9863806055897e99430b06db7fd1c`, v0.4.0 at
 `a9314e9fda1ae220e42fa0d7e6ff5c0a04e1d756`, v0.12.0 at
 `a370515e32f8040771ccf4b6f737d3d25f62749f`, v0.13.0 at
 `ac9a52e8f238c7756fe7dcde6b32034bf6452504`, pharn-gate v0.14.0 at
-`8a54419776665de3ce43e6266586c069a7e80fe6` and pharn-guard v0.15.0 at
-`8a3b43796c62706f94316c0f0fbb3c28763d2c45` (`action.yml`, README, `docs/`, CHANGELOG,
+`8a54419776665de3ce43e6266586c069a7e80fe6`, pharn-guard v0.15.0 at
+`8a3b43796c62706f94316c0f0fbb3c28763d2c45` and v0.16.0 at
+`94ef53047465529255121bdc5ed6c1c597a6c2e4` (`action.yml`, README, `docs/`, CHANGELOG,
 `docs/LIMITS.md`, `packages/core/src/report.ts`, `render/markdown.ts` and
 `fix/`). This file is shared by the `pharn-guard-explain` and `pharn-guard-cover`
 skills; keep the copies identical.
@@ -20,7 +22,7 @@ Switch on `schemaVersion`, never on `tool.version`:
 
 - `"1"`, a **string**: Report v1, written by pharn-ci 0.1.x.
 - `2`, a **number**: Report v2, written by pharn-ci 0.2.x to 0.13.x,
-  pharn-gate 0.14.x and pharn-guard 0.15.x. It is v1
+  pharn-gate 0.14.x and pharn-guard 0.15.x to 0.16.x. It is v1
   plus a `testIntegrity` block on every report and, from the Action, a `meta`
   block. Every v1 field keeps its name, type and meaning, and no v1 code
   changed. A v2 report does not validate against `report.v1.json`. Within v2
@@ -34,11 +36,12 @@ Switch on `schemaVersion`, never on `tool.version`:
   0.13.0 adds the optional top-level `changes` (the files of the diff with the
   positions of their added lines and hunks) and `flaky.unquarantined`. 0.14.0
   adds no field: `tool.name` becomes `"pharn-gate"`. 0.14.1 and 0.15.0 add no
-  field, and 0.15.0 keeps `tool.name` `"pharn-gate"`.
+  field, and 0.15.0 keeps `tool.name` `"pharn-gate"`. 0.16.0 adds no field:
+  `tool.name` becomes `"pharn-guard"`.
 
-`tool.name` is `"pharn-ci"` up to 0.13.x and `"pharn-gate"` from 0.14.0
-(pharn-guard 0.15.x too); read both the same way. `tool.version` says the
-release (`0.15.0` for the current tag), but the
+`tool.name` is `"pharn-ci"` up to 0.13.x, `"pharn-gate"` from 0.14.0 to
+0.15.x and `"pharn-guard"` from 0.16.0; read all three the same way. `tool.version` says the
+release (`0.16.0` for the current tag), but the
 `schemaVersion` is what a tool should switch on. Any other `schemaVersion`:
 say this skill does not know it, and read only the fields named here.
 
@@ -62,12 +65,12 @@ rendering that drops detail.
      0.14.0 is on npm as `pharn-gate` and 0.13.0 as `pharn-ci`, the last
      release under each name (both deprecated); 0.14.1 and 0.1.x to 0.12.x are
      not on npm. `npx pharn-guard` downloads and runs it: ask the person first,
-     and name the version the workflow pins (`npx pharn-guard@0.15.0 check`,
+     and name the version the workflow pins (`npx pharn-guard@0.16.0 check`,
      `npx pharn-gate@0.14.0 check` for a 0.14.0 pin, or
      `npx pharn-ci@0.13.0 check` for a 0.13.0 pin), since another release can
      give another result. Never clone, build or install it without asking the
      person first.
-   - `pharn-gate check --format json [--base <ref>]` reads files and runs git;
+   - `pharn-guard check --format json [--base <ref>]` reads files and runs git;
      it writes nothing. `--base` defaults to `origin/main`; pass the PR's base
      branch when it is another one. From 0.13.0, without `--base`, it falls
      back to `origin/master`, `main` and `master` when `origin/main` is
@@ -76,7 +79,7 @@ rendering that drops detail.
      already wrote and does not run them.
    - Exit `0` pass or warn, `1` fail (the report is still printed), `2` usage
      or runtime error: stdout is empty and the reason is on stderr after
-     `pharn-gate:` (`pharn-ci:` before 0.14.0). A `coverage: ... (auto-detected)` line on stderr says which
+     `pharn-guard:` (`pharn-gate:` in 0.14.0 to 0.15.x, `pharn-ci:` before). A `coverage: ... (auto-detected)` line on stderr says which
      file and format were read.
    - It accepts the same settings as the workflow (`--coverage`,
      `--coverage-root`, `--threshold`, `--exclude`, `--config`, from 0.2.x
@@ -91,15 +94,17 @@ rendering that drops detail.
      PR a reviewer accepted still shows its block findings as errors. Only the
      Action's report and comment show an accepted PR.
 3. **CI, through `gh`** (read-only calls):
-   - **The sticky PR comment.** Its body starts with `<!-- pharn-gate -->`
-     (`<!-- pharn-ci -->` before 0.14.0; 0.14.0 takes over a comment with the
-     old marker and rewrites it with the new one); the second line,
-     `<!-- pharn-gate scope: <workflow>/<job> -->` (`<!-- pharn-ci scope: ...`),
-     names the workflow and job (URL-encoded) that own it. List candidates with:
+   - **The sticky PR comment.** Its body starts with `<!-- pharn-guard -->`
+     from 0.16.0 (`<!-- pharn-gate -->` in 0.14.0 to 0.15.x, `<!-- pharn-ci -->`
+     before; a release takes over a comment with an older marker and rewrites
+     it with its own); the second line,
+     `<!-- pharn-guard scope: <workflow>/<job> -->` (`<!-- pharn-gate scope: ...`,
+     `<!-- pharn-ci scope: ...`), names the workflow and job (URL-encoded) that
+     own it. List candidates with:
 
      ```bash
      gh api "repos/{owner}/{repo}/issues/<pr>/comments" --paginate \
-       --jq '.[] | select(.body | startswith("<!-- pharn-gate -->") or startswith("<!-- pharn-ci -->")) | {id, login: .user.login, updated_at, body}'
+       --jq '.[] | select(.body | startswith("<!-- pharn-guard -->") or startswith("<!-- pharn-gate -->") or startswith("<!-- pharn-ci -->")) | {id, login: .user.login, updated_at, body}'
      ```
 
      Anyone can post a comment with that
@@ -116,13 +121,14 @@ rendering that drops detail.
      `pharn-ci-report`; read the workflow's step for its name), fetch it with
      `gh run download <run-id> -n <artifact> -D "$(mktemp -d)"`.
    - **The job log.** `gh run view <run-id> --log-failed` (or `--log`) shows
-     the `coverage:` lines, `pharn-gate verdict: <verdict>` and, when the step
-     failed, `pharn-gate: <error texts>` (`pharn-ci verdict:` and `pharn-ci:`
-     before 0.14.0). From 0.2.x, `accept label honoured` or
+     the `coverage:` lines, `pharn-guard verdict: <verdict>` and, when the step
+     failed, `pharn-guard: <error texts>` (`pharn-gate verdict:` and
+     `pharn-gate:` in 0.14.0 to 0.15.x, `pharn-ci verdict:` and `pharn-ci:`
+     before). From 0.2.x, `accept label honoured` or
      `accept label ignored: <author|not-user|no-event|unreadable>` (from 0.13.0
      also `stale`, followed by `accept label removed: stale` when the Action
      removed it) says what the Action made of the accept label. From 0.4.x, lines that start with
-     `pharn-gate:` (`pharn-ci:`) also say that the org policy request failed (with the request
+     `pharn-guard:` (`pharn-gate:`, `pharn-ci:`) also say that the org policy request failed (with the request
      id the app sent), that the run was or was not uploaded to pharn.dev, and
      that the Pharn GitHub App comments on the pull request for this run. A
      step that failed before it built a
@@ -143,8 +149,8 @@ rendering that drops detail.
 
 ## Reading the comment when there is no JSON
 
-- Heading: `## 🛡️ pharn-gate · <icon> Pass|Warn|Fail` (`pharn-ci` before
-  0.14.0), then a callout with the
+- Heading: `## 🛡️ Pharn Guard · <icon> Pass|Warn|Fail` from 0.16.0
+  (`pharn-gate` in 0.14.0 to 0.15.x, `pharn-ci` before), then a callout with the
   numbers (in v2 it also says `N test-integrity findings, M blocking` when
   there are findings), then a summary table `| Verdict | Diff coverage | Test
   integrity | Agent setup |` (v1: no Test integrity column). The Test
@@ -208,7 +214,7 @@ rendering that drops detail.
 ## Report v1 fields
 
 These are in every v1 and v2 report. `tool.name` is `"pharn-ci"` up to
-0.13.x and `"pharn-gate"` from 0.14.0 (0.15.0 keeps it). Within a
+0.13.x, `"pharn-gate"` from 0.14.0 to 0.15.x and `"pharn-guard"` from 0.16.0. Within a
 schema version fields are only added, and new message codes, setup kinds and
 tool names may appear: tolerate keys and values you do not know.
 

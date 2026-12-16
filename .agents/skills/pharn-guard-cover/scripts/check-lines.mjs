@@ -41,7 +41,7 @@ const MAX_REPORT_BYTES = 32 * 1024 * 1024;
 // Ported from pharn-ci 0.1.0 (a88e62a8febf5cd9a77b8e0252cd060c3b94782c, Apache-2.0): packages/core/src/paths.ts,
 // coverage/xml.ts, coverage/detect.ts, coverage/lcov.ts, coverage/cobertura.ts and coverage/merge.ts, so a
 // coverage file is detected, read and mapped to repository paths the way pharn-guard does it. These files are
-// unchanged in pharn-guard 0.15.0 (8a3b43796c62706f94316c0f0fbb3c28763d2c45), apart from opt-in scanXml options
+// unchanged in pharn-guard 0.16.0 (94ef53047465529255121bdc5ed6c1c597a6c2e4), apart from opt-in scanXml options
 // in coverage/xml.ts that the coverage readers do not use, and the opt-in literalBackslashes option of
 // coverage/lcov.ts and coverage/cobertura.ts (0.12.0, CORE-101), which this block does not port: it reads every
 // backslash in a coverage path as a separator, as releases before 0.12.0 did, so a tracked file whose name holds
@@ -684,16 +684,15 @@ export function parseCli(argv) {
 
 /**
  * The report versions this helper reads: Report v1 (pharn-ci 0.1.x, the string "1") and Report v2 (pharn-ci 0.2.x to
- * 0.13.x, pharn-gate 0.14.x and pharn-guard 0.15.x, the number 2). v2 takes `diffCoverage` from v1 unchanged, and that is all this helper reads.
+ * 0.13.x, pharn-gate 0.14.x and pharn-guard 0.15.x to 0.16.x, the number 2). v2 takes `diffCoverage` from v1 unchanged, and that is all this helper reads.
  */
 export function isKnownSchemaVersion(v) {
   return v === "1" || v === 2;
 }
 
 /**
- * The names a report's `tool.name` has: "pharn-ci" up to 0.13.x, "pharn-gate" from 0.14.0 (0.15.0 keeps it), and
- * "pharn-guard", the name a release after 0.15.0 is to write (CORE-1223). A report under any of them is read the same
- * way, so this helper reads that release's reports before it comes out.
+ * The names a report's `tool.name` has: "pharn-ci" up to 0.13.x, "pharn-gate" from 0.14.0 to 0.15.x, and
+ * "pharn-guard" from 0.16.0 (CORE-1223). A report under any of them is read the same way.
  */
 export const TOOL_NAMES = new Set(["pharn-ci", "pharn-gate", "pharn-guard"]);
 

@@ -1,11 +1,12 @@
-# Org policy (pharn-ci 0.4.x to 0.13.x, pharn-gate 0.14.x, pharn-guard 0.15.x)
+# Org policy (pharn-ci 0.4.x to 0.13.x, pharn-gate 0.14.x, pharn-guard 0.15.x to 0.16.x)
 
 Source: pharn-ci v0.4.0 at commit `a9314e9fda1ae220e42fa0d7e6ff5c0a04e1d756`,
 v0.12.0 at `a370515e32f8040771ccf4b6f737d3d25f62749f`, v0.13.0 at
 `ac9a52e8f238c7756fe7dcde6b32034bf6452504`, pharn-gate v0.14.0 at
 `8a54419776665de3ce43e6266586c069a7e80fe6` (which renamed the tool and changed no
-rule) and pharn-guard v0.15.0 at `8a3b43796c62706f94316c0f0fbb3c28763d2c45`
-(which renamed the repository and npm package and changed no rule): README, `docs/policy.md` ("Org policy", "P13",
+rule), pharn-guard v0.15.0 at `8a3b43796c62706f94316c0f0fbb3c28763d2c45`
+(which renamed the repository and npm package and changed no rule) and v0.16.0 at
+`94ef53047465529255121bdc5ed6c1c597a6c2e4` (which renamed the product in its output and changed no rule): README, `docs/policy.md` ("Org policy", "P13",
 "P14", "Policy mode", "Agent PRs", "Prompt-injection scan", "Dependency safety",
 "Flaky tests and JUnit results"), CHANGELOG, `schema/report.v2.json`,
 `schema/policy.v1.json`, `packages/core/src/policy/` and `docs/LIMITS.md`.

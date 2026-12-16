@@ -1,6 +1,6 @@
 ---
 name: pharn-guard-fix
-description: Act on the fix hints of a pharn-guard 0.15.x, pharn-gate 0.14.x or pharn-ci 0.9.x to 0.13.x report (pharn-ci and pharn-gate are its names before 0.14.0 and 0.15.0), where each message and finding carries a `fix` object (add-test, restore-test, revert-config, request-review, none and others). Lists them with a bundled helper, makes the changes an agent may and hands the rest to a person. Use when asked to act on the report's fix hints, fix what pharn-guard, pharn-gate or pharn-ci reported, or work through its findings by kind. Not for diff coverage below the threshold alone (pharn-guard-cover), or a why question or a report without fix objects (pharn-guard-explain).
+description: Act on the fix hints of a pharn-guard 0.15.x to 0.16.x, pharn-gate 0.14.x or pharn-ci 0.9.x to 0.13.x report (pharn-ci and pharn-gate are its names before 0.14.0 and 0.15.0), where each message and finding carries a `fix` object (add-test, restore-test, revert-config, request-review, none and others). Lists them with a bundled helper, makes the changes an agent may and hands the rest to a person. Use when asked to act on the report's fix hints, fix what pharn-guard, pharn-gate or pharn-ci reported, or work through its findings by kind. Not for diff coverage below the threshold alone (pharn-guard-cover), or a why question or a report without fix objects (pharn-guard-explain).
 compatibility: Node.js >=22 for scripts/list-fixes.mjs; git; the project's own test runner.
 ---
 
@@ -9,8 +9,9 @@ compatibility: Node.js >=22 for scripts/list-fixes.mjs; git; the project's own t
 Works through a Pharn Guard report the way its fix hints ask, and no further.
 Pharn Guard (`pharn-guard`) was named pharn-ci up to 0.13.x and pharn-gate in
 0.14.x; a report says `tool.name` `"pharn-ci"` up to 0.13.x and
-`"pharn-gate"` from 0.14.0 (0.15.0 keeps it); both read the same.
-Written for pharn-ci 0.9.x to 0.13.x, pharn-gate 0.14.x and pharn-guard 0.15.x: since 0.9.0 every message and every finding of
+`"pharn-gate"` from 0.14.0 to 0.15.x and `"pharn-guard"` from 0.16.0; all
+three read the same.
+Written for pharn-ci 0.9.x to 0.13.x, pharn-gate 0.14.x and pharn-guard 0.15.x to 0.16.x: since 0.9.0 every message and every finding of
 Report v2 carries an optional `fix` object. A report from 0.8.x or earlier has
 none; use `pharn-guard-explain` for it.
 

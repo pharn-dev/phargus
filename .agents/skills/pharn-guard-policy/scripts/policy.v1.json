@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pharn.dev/schemas/ci/policy.v1.json",
-  "title": "pharn-gate policy document, version 1",
-  "description": "An organization's policy for pharn-gate: what safe to merge means for a repository. Served by pharn.dev (the policy field of the GET /policy response) or read from a JSON file in the repository. Untrusted input: every object is closed, every list and string is bounded. Every key except version is optional, and this schema implies no default. Tighten rules describe how item 20 merges layers; nothing in this schema merges.",
+  "title": "pharn-guard policy document, version 1",
+  "description": "An organization's policy for pharn-guard: what safe to merge means for a repository. Served by pharn.dev (the policy field of the GET /policy response) or read from a JSON file in the repository. Untrusted input: every object is closed, every list and string is bounded. Every key except version is optional, and this schema implies no default. Tighten rules describe how item 20 merges layers; nothing in this schema merges.",
   "type": "object",
   "required": ["version"],
   "additionalProperties": false,

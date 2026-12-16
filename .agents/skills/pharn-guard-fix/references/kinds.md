@@ -1,6 +1,6 @@
 # The eight fix kinds
 
-pharn-ci 0.9.0 and later (pharn-gate from 0.14.0 and pharn-guard from 0.15.0, unchanged) give every message and every finding one `kind` from a closed
+pharn-ci 0.9.0 and later (pharn-gate from 0.14.0 and pharn-guard from 0.15.0, unchanged through 0.16.0) give every message and every finding one `kind` from a closed
 list, and one fixed `hint` sentence for its message code or signal id. Both
 come from two fixed tables in Pharn Guard's core
 (`packages/core/src/fix/table.ts`); they are never written by a model and
