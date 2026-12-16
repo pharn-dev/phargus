@@ -1,10 +1,11 @@
-# Policy keys, rules and default levels (pharn-ci 0.4.x to 0.13.x, pharn-gate 0.14.x, pharn-guard 0.15.x)
+# Policy keys, rules and default levels (pharn-ci 0.4.x to 0.13.x, pharn-gate 0.14.x, pharn-guard 0.15.x to 0.16.x)
 
 Source: pharn-ci v0.4.0 at commit `a9314e9fda1ae220e42fa0d7e6ff5c0a04e1d756`,
 v0.12.0 at `a370515e32f8040771ccf4b6f737d3d25f62749f`, v0.13.0 at
 `ac9a52e8f238c7756fe7dcde6b32034bf6452504`, pharn-gate v0.14.0 at
-`8a54419776665de3ce43e6266586c069a7e80fe6` and pharn-guard v0.15.0 at `8a3b43796c62706f94316c0f0fbb3c28763d2c45`: `schema/policy.v1.json`
-(the bundled `scripts/policy.v1.json` is a byte copy of v0.14.0's, unchanged in v0.15.0, with the keys of v0.12.0 and v0.13.0), README and `docs/policy.md` ("Org
+`8a54419776665de3ce43e6266586c069a7e80fe6`, pharn-guard v0.15.0 at `8a3b43796c62706f94316c0f0fbb3c28763d2c45` and v0.16.0 at
+`94ef53047465529255121bdc5ed6c1c597a6c2e4`: `schema/policy.v1.json`
+(the bundled `scripts/policy.v1.json` is a byte copy of v0.16.0's, with the keys of v0.12.0 and v0.13.0), README and `docs/policy.md` ("Org
 policy", "P13", "P14", "Prompt-injection scan", "Dependency safety", "Flaky
 tests and JUnit results", "Config"), CHANGELOG and `docs/LIMITS.md`. pharn-ci
 0.1.x to 0.3.x read no policy. The schema closes every object

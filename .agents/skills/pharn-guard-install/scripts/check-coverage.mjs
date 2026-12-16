@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Check a repository's coverage output the way pharn-guard (pharn-ci 0.1.x to 0.13.x, pharn-gate 0.14.x, pharn-guard 0.15.x) will read it, before it runs in CI:
+// Check a repository's coverage output the way pharn-guard (pharn-ci 0.1.x to 0.13.x, pharn-gate 0.14.x, pharn-guard 0.15.x to 0.16.x) will read it, before it runs in CI:
 // which report auto-discovery would pick, the format of each file, whether its paths match tracked files,
 // and the coverage root they look relative to. Node core only; reads files and runs read-only git commands,
 // writes nothing.
@@ -34,7 +34,7 @@ export class UsageError extends Error {}
 // Ported from pharn-ci 0.1.0 (a88e62a8febf5cd9a77b8e0252cd060c3b94782c, Apache-2.0): packages/core/src/paths.ts,
 // coverage/xml.ts, coverage/detect.ts, coverage/lcov.ts, coverage/cobertura.ts and coverage/merge.ts, so a
 // coverage file is detected, read and mapped to repository paths the way pharn-guard does it. These files are
-// unchanged in pharn-guard 0.15.0 (8a3b43796c62706f94316c0f0fbb3c28763d2c45), apart from opt-in scanXml options
+// unchanged in pharn-guard 0.16.0 (94ef53047465529255121bdc5ed6c1c597a6c2e4), apart from opt-in scanXml options
 // in coverage/xml.ts that the coverage readers do not use, and the opt-in literalBackslashes option of
 // coverage/lcov.ts and coverage/cobertura.ts (0.12.0, CORE-101), which this block does not port: it reads every
 // backslash in a coverage path as a separator, as releases before 0.12.0 did, so a tracked file whose name holds

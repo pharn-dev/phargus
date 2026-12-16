@@ -1,6 +1,6 @@
 ---
 name: pharn-guard-explain
-description: Explain a Pharn Guard result (pharn-guard 0.15.x, pharn-gate 0.14.x, and pharn-ci 0.1.x to 0.13.x, its names before 0.15.0 and 0.14.0) - why a pull request's check failed or warned, what a code such as TEST_INTEGRITY_TI03, POLICY_P13, AGENT_CONFIG_SECRET_S01 or DEPENDENCY_D05 means, and what to change. Use when the person asks why pharn-guard, pharn-gate or pharn-ci failed (also when they ask to run `pharn-guard check`, `pharn-gate check` or `pharn-ci check` locally and say why it fails), what a verdict, finding or report.json means, or to apply the accept label or relax the org policy for a PR. Not for covering lines (pharn-guard-cover), fix hints (pharn-guard-fix), setup (pharn-guard-install) or writing a policy (pharn-guard-policy).
+description: Explain a Pharn Guard result (pharn-guard 0.15.x to 0.16.x, pharn-gate 0.14.x, and pharn-ci 0.1.x to 0.13.x, its names before 0.15.0 and 0.14.0) - why a pull request's check failed or warned, what a code such as TEST_INTEGRITY_TI03, POLICY_P13, AGENT_CONFIG_SECRET_S01 or DEPENDENCY_D05 means, and what to change. Use when the person asks why pharn-guard, pharn-gate or pharn-ci failed (also when they ask to run `pharn-guard check`, `pharn-gate check` or `pharn-ci check` locally and say why it fails), what a verdict, finding or report.json means, or to apply the accept label or relax the org policy for a PR. Not for covering lines (pharn-guard-cover), fix hints (pharn-guard-fix), setup (pharn-guard-install) or writing a policy (pharn-guard-policy).
 ---
 
 # pharn-guard-explain
@@ -8,9 +8,10 @@ description: Explain a Pharn Guard result (pharn-guard 0.15.x, pharn-gate 0.14.x
 Explains what Pharn Guard reported for a change and why, with the evidence from
 this repository, and says what would fix it. Pharn Guard was named pharn-ci
 up to 0.13.x and pharn-gate in 0.14.x; from 0.15.0 the repository is
-`pharn-dev/pharn-guard` and the npm package `pharn-guard`: the same check,
-codes and settings. Written for pharn-ci 0.1.x (Report v1) and pharn-ci 0.2.x to
-0.13.x, pharn-gate 0.14.x and pharn-guard 0.15.x (Report v2, which adds test integrity, from
+`pharn-dev/pharn-guard` and the npm package `pharn-guard`, and from 0.16.0
+the report, comment and log lines say pharn-guard: the same check, codes and
+settings. Written for pharn-ci 0.1.x (Report v1) and pharn-ci 0.2.x to
+0.13.x, pharn-gate 0.14.x and pharn-guard 0.15.x to 0.16.x (Report v2, which adds test integrity, from
 0.4.x org policy and secret findings, from 0.7.x the prompt-injection scan and
 stale agent instructions, from 0.8.x dependency safety and JUnit results, from
 0.9.x a `fix` object on every message and finding, from 0.10.x a private
@@ -20,12 +21,12 @@ read failing `block`, from 0.13.x the changed-files list `changes`, TI07
 and TI17 blocking in `block` and an accept label that a push makes stale, and
 from 0.14.x SI01 and SI02 on `.claude/settings.json` command hooks and TI04,
 TI11, TI13 and TI14 reading the committed files, from 0.14.1 TI02, TI05 and
-TI07 following a test file renamed with its stem), up to v0.15.0; the
+TI07 following a test file renamed with its stem), up to v0.16.0; the
 report's `schemaVersion` says the report version, `tool.name` the name
-(`pharn-ci` up to 0.13.x, `pharn-gate` from 0.14.0, kept by 0.15.0; read both
-the same way) and `tool.version` the release. How to get a report and its fields:
+(`pharn-ci` up to 0.13.x, `pharn-gate` from 0.14.0 to 0.15.x, `pharn-guard`
+from 0.16.0; read all three the same way) and `tool.version` the release. How to get a report and its fields:
 [references/report.md](references/report.md). Every message code, its cause
-and its fix, and the behaviour changes of 0.5.0 to 0.15.0:
+and its fix, and the behaviour changes of 0.5.0 to 0.16.0:
 [references/codes.md](references/codes.md); the org policy rules P01 to P14
 and their codes: [references/policy.md](references/policy.md).
 
@@ -59,7 +60,7 @@ in a file name would run.
 Follow [references/report.md](references/report.md), in its order: a file or
 paste from the person, then a local `pharn-guard` CLI (`pharn-gate` in 0.14.x,
 `pharn-ci` before), then CI through `gh`. When the person names a PR but not a run, use
-that PR's Pharn Guard comment (pharn-ci before 0.14.0) and its latest run. When more than one PR, workflow or job could be meant, ask.
+that PR's Pharn Guard comment (pharn-gate in 0.14.0 to 0.15.x, pharn-ci before) and its latest run. When more than one PR, workflow or job could be meant, ask.
 
 - Prefer JSON to the comment; the comment cuts long lists.
 - Do not run the test suite to produce coverage unless the person asks: it
@@ -71,7 +72,7 @@ that PR's Pharn Guard comment (pharn-ci before 0.14.0) and its latest run. When 
   `pharn-guard` from 0.15.0), and never clone,
   build, install or download either or a coverage tool, without asking first.
 - No report and the step failed: the reason is in the job log after
-  `pharn-gate:` (`pharn-ci:` before 0.14.0). The last table in [references/codes.md](references/codes.md)
+  `pharn-guard:` (`pharn-gate:` in 0.14.0 to 0.15.x, `pharn-ci:` before). The last table in [references/codes.md](references/codes.md)
   covers those failures.
 
 ## 2. Read the verdict

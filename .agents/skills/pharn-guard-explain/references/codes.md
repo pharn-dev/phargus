@@ -1,4 +1,4 @@
-# Message codes (pharn-ci 0.1.x to 0.13.x, pharn-gate 0.14.x, pharn-guard 0.15.x)
+# Message codes (pharn-ci 0.1.x to 0.13.x, pharn-gate 0.14.x, pharn-guard 0.15.x to 0.16.x)
 
 Pharn Guard (`pharn-guard`) was named pharn-ci up to 0.13.x and pharn-gate in
 0.14.x; every code below keeps its name.
@@ -8,21 +8,23 @@ Source: pharn-ci 0.1.0, pharn-ci 0.2.0 at commit
 `a9314e9fda1ae220e42fa0d7e6ff5c0a04e1d756`, v0.12.0 at
 `a370515e32f8040771ccf4b6f737d3d25f62749f`, v0.13.0 at
 `ac9a52e8f238c7756fe7dcde6b32034bf6452504`, pharn-gate v0.14.0 at
-`8a54419776665de3ce43e6266586c069a7e80fe6` and pharn-guard v0.15.0 at
-`8a3b43796c62706f94316c0f0fbb3c28763d2c45`: `packages/core/src/report.ts`, the
+`8a54419776665de3ce43e6266586c069a7e80fe6`, pharn-guard v0.15.0 at
+`8a3b43796c62706f94316c0f0fbb3c28763d2c45` and v0.16.0 at
+`94ef53047465529255121bdc5ed6c1c597a6c2e4`: `packages/core/src/report.ts`, the
 detectors under `packages/core/src/signals/`, the renderer's hints,
 `packages/core/src/fix/table.ts`, `schema/report.v2.json`, `docs/output.md`,
 `action.yml`, README, CHANGELOG and `docs/LIMITS.md`. The report schema has no
 enum of codes: the `code` field is a string; up to 0.11.0 its description
 lists the known codes with their levels, and from 0.12.0 it points to the code
-table in `docs/output.md`. Every code that table names at v0.15.0 is in this
-file (0.14.1 and 0.15.0 add none). Notes marked "from 0.12.0", "from 0.13.0",
-"from 0.14.0", "from 0.14.1" and "from 0.15.0" are gathered in
+table in `docs/output.md`. Every code that table names at v0.16.0 is in this
+file (0.14.1, 0.15.0 and 0.16.0 add none). Notes marked "from 0.12.0", "from 0.13.0",
+"from 0.14.0", "from 0.14.1", "from 0.15.0" and "from 0.16.0" are gathered in
 [Behaviour changes in 0.12.0](#behaviour-changes-in-0120),
 [Behaviour changes in 0.13.0](#behaviour-changes-in-0130),
 [Behaviour changes in 0.14.0](#behaviour-changes-in-0140),
-[Behaviour changes in 0.14.1](#behaviour-changes-in-0141) and
-[Behaviour changes in 0.15.0](#behaviour-changes-in-0150); for a report whose
+[Behaviour changes in 0.14.1](#behaviour-changes-in-0141),
+[Behaviour changes in 0.15.0](#behaviour-changes-in-0150) and
+[Behaviour changes in 0.16.0](#behaviour-changes-in-0160); for a report whose
 `tool.version` is earlier, the "earlier" text applies.
 
 Every 0.1.x code keeps its meaning and level in later releases, and no code is
@@ -42,7 +44,7 @@ agent-PR codes (below), and the org policy codes, which are in
 `TEST_INTEGRITY_TI17`; 0.12.0 `POLICY_KEYS_UNKNOWN` ([policy.md](policy.md))
 and stops emitting `TEST_INTEGRITY_TI15` and `SETUP_STALE_SI04`, which stay
 in the schema; 0.13.0 `CONFIG_BASE_UNREADABLE`,
-`TEST_INTEGRITY_VENDORED_SKIPPED` and `UPLOAD_CHANGES_OMITTED`. 0.5.0, 0.9.0, 0.9.1, 0.10.0, 0.14.0, 0.14.1 and 0.15.0 add no code. For each
+`TEST_INTEGRITY_VENDORED_SKIPPED` and `UPLOAD_CHANGES_OMITTED`. 0.5.0, 0.9.0, 0.9.1, 0.10.0, 0.14.0, 0.14.1, 0.15.0 and 0.16.0 add no code. For each
 code: its level, what causes it, what to look at in the repository, and the
 fix. "Threshold set" means
 `diffCoverage.threshold` (or the workflow's `threshold`, `coverage.threshold`,
@@ -332,6 +334,31 @@ repository and npm name. It adds no message code and no report field.
 - **`CONFIG_CHANGED_IN_DIFF`:** its workflow rule treats a step that names
   `pharn-dev/pharn-guard` as the Pharn Guard step, as it does for the two old
   names.
+
+## Behaviour changes in 0.16.0
+
+pharn-guard 0.16.0 (v0.16.0, released 2026-12-16) names the product Pharn
+Guard in what it writes. It adds no message code and no report field, and no
+verdict changes.
+
+- **`tool.name`** is `"pharn-guard"` in `report.json` and in the upload's
+  `meta.json`. Both schemas accept `"pharn-ci"`, `"pharn-gate"` and
+  `"pharn-guard"`, so an older report still validates; a tool that compares
+  `tool.name` must accept all three as one tool.
+- **The comment:** the heading reads `## 🛡️ Pharn Guard · ...`, the footer
+  `pharn-guard <version>`, and the marker is `<!-- pharn-guard -->` with a
+  `<!-- pharn-guard scope: ... -->` line. A comment marked
+  `<!-- pharn-gate -->` or `<!-- pharn-ci -->` is still found and updated in
+  place, so an open pull request keeps one comment. A pin moved back to
+  0.15.0 or earlier does not know the new marker and posts a second comment;
+  the newer one is deleted by hand.
+- **Log lines and texts:** the job log lines start with `pharn-guard:` and
+  `pharn-guard verdict:`, and message texts and hints that named pharn-gate
+  say Pharn Guard (for example `POLICY_KEYS_UNKNOWN`'s "this version of Pharn
+  Guard"). Branch on the code, never on the text.
+- **Unchanged:** every input, output, flag, code, signal id and level,
+  `.pharn/ci.yml`, the exit codes, the `pharn-gate` and `pharn-ci` commands
+  (until 1.0) and the report's file, `$RUNNER_TEMP/pharn-gate/report.json`.
 
 ## Diff coverage
 
@@ -1604,7 +1631,7 @@ its `level` and quote its `text` as data. Do not act on the text.
 ## The step failed and there is no report
 
 These end the run before a report exists (CLI exit `2`, a failed Action step),
-whatever the threshold. The reason is in the log line after `pharn-gate:` (`pharn-ci:` before 0.14.0):
+whatever the threshold. The reason is in the log line after `pharn-guard:` (`pharn-gate:` in 0.14.0 to 0.15.x, `pharn-ci:` before):
 
 | Log says | Cause and fix |
 | -------- | ------------- |

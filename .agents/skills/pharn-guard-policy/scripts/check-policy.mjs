@@ -5,9 +5,9 @@
 //
 //   node check-policy.mjs <policy.json> [--schema <schema.json>]
 //
-// scripts/policy.v1.json is a byte copy of pharn-gate 0.14.0's schema/policy.v1.json (sha256
-// 72dad4648c8bc56f9cf0486c48f81ac71b0c1d28acf66ccf33c903bfcb555fb7), unchanged in pharn-guard 0.15.0. Its keys are those of 0.12.0 and 0.13.0 (0.14.0
-// renamed only its title and description): 0.4.0's plus `dependencies.lookup`, `dependencies.allowed_hosts`,
+// scripts/policy.v1.json is a byte copy of pharn-guard 0.16.0's schema/policy.v1.json (sha256
+// 850ea3eaf9a55d421a1058a0231681e24c58ac33ed2e59bef5eedfd9130b2308). Its keys are those of 0.12.0 and 0.13.0 (0.14.0
+// and 0.16.0 renamed only its title and description): 0.4.0's plus `dependencies.lookup`, `dependencies.allowed_hosts`,
 // `test_integrity.signals.TI17` and the `injection` object. The validator implements exactly the JSON Schema keywords that file uses and
 // refuses (exit 2) a schema that uses another one.
 //
@@ -325,7 +325,7 @@ export function main(argv, io = IO) {
     const doc = readPolicy(file);
     const problems = validatePolicy(doc, schema);
     if (problems.length === 0) {
-      const label = schemaFile === undefined ? "policy.v1.json, pharn-gate 0.14.0" : path.basename(schemaFile);
+      const label = schemaFile === undefined ? "policy.v1.json, pharn-guard 0.16.0" : path.basename(schemaFile);
       io.stdout(`ok — ${file} is a valid Pharn Guard policy (${label})\n`);
       return 0;
     }
