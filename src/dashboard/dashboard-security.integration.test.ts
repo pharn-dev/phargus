@@ -233,6 +233,23 @@ describe('dashboard Host and Origin validation (DNS rebinding)', () => {
       expect(events.status, `GET /events Origin: ${origin}`).toBe(200);
     }
   });
+
+  it('answers 403 to an /events request a browser marks as cross-origin, and still serves links to /', async () => {
+    const server = await start();
+    const host = `127.0.0.1:${server.port}`;
+    for (const site of ['cross-site', 'same-site']) {
+      const events = await send(server.port, '/events', { host, 'sec-fetch-site': site });
+      expect(events.status, `GET /events Sec-Fetch-Site: ${site}`).toBe(403);
+      expectErrorHeaders(`GET /events Sec-Fetch-Site: ${site}`, events.headers);
+    }
+    expect(server.clientCount).toBe(0);
+    for (const site of ['same-origin', 'none']) {
+      const events = await send(server.port, '/events', { host, 'sec-fetch-site': site });
+      expect(events.status, `GET /events Sec-Fetch-Site: ${site}`).toBe(200);
+    }
+    const page = await send(server.port, '/', { host, 'sec-fetch-site': 'cross-site' });
+    expect(page.status, 'a link from another site to the page').toBe(200);
+  });
 });
 
 describe('dashboard token exchange (no token in URLs)', () => {

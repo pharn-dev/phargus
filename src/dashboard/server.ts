@@ -289,11 +289,15 @@ export async function createDashboardServer(
       plain(res, 400, 'bad request\n');
       return;
     }
-    const origin = req.headers.origin;
+    const dataRoute = url.pathname === '/events' || url.pathname === '/windows';
+    const { origin } = req.headers;
+    // Browsers send no Origin on a no-cors GET; Sec-Fetch-Site still says who started it.
+    const site = req.headers['sec-fetch-site'];
     if (
-      origin !== undefined &&
-      (url.pathname === '/events' || url.pathname === '/windows' || req.method !== 'GET') &&
-      !hostPolicy.originAllowed(origin)
+      (origin !== undefined &&
+        (dataRoute || req.method !== 'GET') &&
+        !hostPolicy.originAllowed(origin)) ||
+      (dataRoute && site !== undefined && site !== 'same-origin' && site !== 'none')
     ) {
       plain(res, 403, 'forbidden\n');
       return;

@@ -1,5 +1,6 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { request, type IncomingHttpHeaders } from 'node:http';
+import { connect, type Socket } from 'node:net';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, tempDir, waitFor } from '../../test/support.js';
@@ -14,8 +15,12 @@ type Result = { status: number; headers: IncomingHttpHeaders; body: string };
 type Setup = { server: DashboardServer; collector: Collector; path: string; errors: Error[] };
 
 const servers: DashboardServer[] = [];
+const openSockets: Socket[] = [];
 
 afterEach(async () => {
+  for (const socket of openSockets.splice(0)) {
+    socket.destroy();
+  }
   for (const server of servers.splice(0)) {
     await server.close();
   }
@@ -85,26 +90,62 @@ function send(
   });
 }
 
+/** Logs in with the token; the `Cookie` header value of the session. */
+async function sessionCookie(port: number): Promise<string> {
+  const login = await send(port, '/session', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token: TOKEN }),
+  });
+  return login.headers['set-cookie']?.[0]?.split(';')[0] ?? '';
+}
+
 function startsOf(result: Result): number[] {
   const { windows } = JSON.parse(result.body) as { windows: AggregatedWindow[] };
   return windows.map((w) => w.start);
 }
 
-/** Holds every readBefore of the collector until `release` is called. */
-function holdReads(collector: Collector): { calls: () => number; release: () => void } {
+/** Sends one GET per path at once over a new connection, and never reads an answer. */
+function openSocket(port: number, ...paths: string[]): Socket {
+  const socket = connect({ host: '127.0.0.1', port });
+  openSockets.push(socket);
+  socket.on('error', () => {
+    // The connection is cut on purpose, by the test or by the server.
+  });
+  socket.write(
+    paths.map((path) => `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`).join(''),
+  );
+  return socket;
+}
+
+/**
+ * Holds every readBefore of the collector until `release` is called or its signal aborts, as the
+ * real one does. The signal also aborts once an answer is finished, so `aborted` counts stopped
+ * reads only while a read is held.
+ */
+function holdReads(
+  collector: Collector,
+  window: AggregatedWindow = makeWindow(1000),
+): { calls: () => number; aborted: () => number; release: () => void } {
   const { persistence } = collector;
   if (persistence === undefined) {
     throw new Error('the collector does not persist');
   }
   const releases: (() => void)[] = [];
+  let aborted = 0;
   const spy = vi.spyOn(persistence, 'readBefore').mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        releases.push(() => resolve([makeWindow(1000)]));
+    (_before, _limit, signal) =>
+      new Promise((resolve, reject) => {
+        releases.push(() => resolve([window]));
+        signal?.addEventListener('abort', () => {
+          aborted += 1;
+          reject(signal.reason as Error);
+        });
       }),
   );
   return {
     calls: () => spy.mock.calls.length,
+    aborted: () => aborted,
     release: () => releases.splice(0).forEach((release) => release()),
   };
 }
@@ -138,6 +179,22 @@ describe('dashboard GET /windows', () => {
       headers: { origin: 'http://evil.example.com' },
     });
     expect(foreignOrigin.status).toBe(403);
+    // A no-cors request carries no Origin.
+    const crossSite = await send(server.port, path, {
+      headers: { 'sec-fetch-site': 'cross-site' },
+    });
+    expect(crossSite.status).toBe(403);
+    expect(reads.calls()).toBe(0);
+  });
+
+  it('refuses a same-site request from another origin, even with the session cookie', async () => {
+    const { server, collector } = await start(2, TOKEN);
+    const reads = holdReads(collector);
+    const cookie = await sessionCookie(server.port);
+    const sameSite = await send(server.port, '/windows?before=5000', {
+      headers: { cookie, 'sec-fetch-site': 'same-site' },
+    });
+    expect(sameSite.status).toBe(403);
     expect(reads.calls()).toBe(0);
   });
 
@@ -148,12 +205,7 @@ describe('dashboard GET /windows', () => {
     expect((await send(server.port, `${path}&token=${TOKEN}`)).status).toBe(401);
     const bearer = await send(server.port, path, { headers: { authorization: `Bearer ${TOKEN}` } });
     expect(bearer.status).toBe(200);
-    const login = await send(server.port, '/session', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token: TOKEN }),
-    });
-    const cookie = login.headers['set-cookie']?.[0]?.split(';')[0] ?? '';
+    const cookie = await sessionCookie(server.port);
     const withCookie = await send(server.port, path, { headers: { cookie } });
     expect(withCookie.status).toBe(200);
     expect(startsOf(withCookie)).toEqual([0, 1000]);
@@ -206,47 +258,97 @@ describe('dashboard GET /windows', () => {
     expect((await next).status).toBe(200);
   });
 
-  it('a failed read is reported once, answered 500 without the path, and does not block the next', async () => {
+  it('reports the first of a run of failed reads, answers 500 without the path, and recovers', async () => {
     const { server, path, errors } = await start(1);
+    // One more than the limit on unfinished answers: failed and finished answers free their place.
+    const five = async (): Promise<Result[]> => {
+      const results: Result[] = [];
+      for (let i = 0; i < 5; i += 1) {
+        results.push(await send(server.port, '/windows?before=5000'));
+      }
+      return results;
+    };
+    const codes = (): unknown[] => errors.map((error) => (error as NodeJS.ErrnoException).code);
     await rm(path);
     await mkdir(path);
-    const failed = await send(server.port, '/windows?before=5000');
-    expect(failed.status).toBe(500);
-    expect(failed.body).toBe('could not read the persisted windows\n');
-    expect(errors.map((error) => (error as NodeJS.ErrnoException).code)).toEqual(['EISDIR']);
+    for (const failed of await five()) {
+      expect(failed.status).toBe(500);
+      expect(failed.body).toBe('could not read the persisted windows\n');
+    }
+    expect(codes()).toEqual(['EISDIR']);
 
     await rm(path, { recursive: true });
-    const next = await send(server.port, '/windows?before=5000');
-    expect(next.status).toBe(200);
-    expect(startsOf(next)).toEqual([]);
+    for (const next of await five()) {
+      expect(next.status).toBe(200);
+      expect(startsOf(next)).toEqual([]);
+    }
     expect(errors).toHaveLength(1);
+
+    await mkdir(path);
+    expect((await five()).map((result) => result.status)).toEqual(Array(5).fill(500));
+    expect(codes(), 'a new run of failures').toEqual(['EISDIR', 'EISDIR']);
   });
 
-  it('a client that leaves during the read is not an error', async () => {
+  it('a client that leaves stops its read, which is not an error', async () => {
     const { server, collector, errors } = await start(1);
     const reads = holdReads(collector);
-    const req = request({
-      host: '127.0.0.1',
-      port: server.port,
-      path: '/windows?before=5000',
-      agent: false,
-    });
-    req.on('error', () => {
-      // The request is destroyed on purpose.
-    });
-    req.end();
+    const socket = openSocket(server.port, '/windows?before=5000');
     await waitFor(() => reads.calls() === 1, 5_000, 'the read');
-    const closed = new Promise((resolve) => req.once('close', resolve));
-    req.destroy();
-    await closed;
-    // One round trip, so the server has had a turn to see the connection close.
-    expect((await send(server.port, '/')).status).toBe(200);
-    reads.release();
+    expect(reads.aborted()).toBe(0);
+    socket.destroy();
+    await waitFor(() => reads.aborted() === 1, 5_000, 'the read to stop');
 
+    // The first read was never released: stopping it freed the one read that may run.
     const next = send(server.port, '/windows?before=5000');
     await waitFor(() => reads.calls() === 2, 5_000, 'the next read');
     reads.release();
     expect((await next).status).toBe(200);
     expect(errors).toEqual([]);
+  });
+
+  it('closing the server stops a running read', async () => {
+    const { server, collector, errors } = await start(1);
+    const reads = holdReads(collector);
+    openSocket(server.port, '/windows?before=5000');
+    await waitFor(() => reads.calls() === 1, 5_000, 'the read');
+    await server.close();
+    await waitFor(() => reads.aborted() === 1, 5_000, 'the read to stop');
+    expect(errors).toEqual([]);
+  });
+
+  it('holds at most 4 unfinished answers and frees a place when a connection closes', async () => {
+    const { server, collector, errors } = await start(1);
+    const reads = holdReads(collector);
+    const sockets: Socket[] = [];
+    for (let i = 1; i <= 4; i += 1) {
+      // The answer waits behind an event stream that never ends, so it can never be sent.
+      sockets.push(openSocket(server.port, '/events', '/windows?before=5000'));
+      await waitFor(() => reads.calls() === i, 5_000, `read ${i}`);
+      reads.release();
+    }
+    const refused = await send(server.port, '/windows?before=5000');
+    expect(refused.status).toBe(503);
+    expect(refused.body).toBe('too many unfinished answers\n');
+    expect(reads.calls()).toBe(4);
+
+    sockets[0]?.destroy();
+    await waitFor(() => server.clientCount === 3, 5_000, 'the connection to close');
+    const next = send(server.port, '/windows?before=5000');
+    await waitFor(() => reads.calls() === 5, 5_000, 'the next read');
+    reads.release();
+    expect((await next).status).toBe(200);
+    expect(errors).toEqual([]);
+  });
+
+  it('leaves the errors out', async () => {
+    const { server, collector } = await start(1);
+    const reads = holdReads(collector, {
+      ...makeWindow(1000),
+      errors: { count: 1, items: [] },
+    });
+    const result = send(server.port, '/windows?before=5000');
+    await waitFor(() => reads.calls() === 1, 5_000, 'the read');
+    reads.release();
+    expect(JSON.parse((await result).body)).toEqual({ windows: [makeWindow(1000)] });
   });
 });

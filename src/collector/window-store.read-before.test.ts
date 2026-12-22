@@ -86,6 +86,28 @@ describe('window store — readBefore', () => {
     expect(await store.readBefore(800_000, 1000)).toEqual(windows);
   });
 
+  it('skips windows that hold only errors, and they do not use up the limit', async () => {
+    const store = newStore();
+    for (const start of [1000, 2000]) {
+      await store.append(makeWindow(start));
+    }
+    for (const start of [3000, 4000, 5000]) {
+      await store.append({ ...makeWindow(start), count: 0 });
+    }
+    expect(starts(await store.readBefore(9000, 2))).toEqual([1000, 2000]);
+    await store.close();
+  });
+
+  it('rejects when the signal aborts', async () => {
+    const store = newStore();
+    const windows = Array.from({ length: 800 }, (_, i) => makeWindow(i * 1000));
+    await writeFile(store.path, windows.map(serializeWindow).join(''));
+    const controller = new AbortController();
+    const read = store.readBefore(800_000, 10, controller.signal);
+    controller.abort();
+    await expect(read).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('rejects when the path cannot be read', async () => {
     const path = tempDir('phargus-read-before-dir-');
     const store = createWindowStore({ path, maxBytes: 1000, capacity: 4 });

@@ -26,8 +26,11 @@ export type WindowStore = {
   readonly restored: number;
   readonly bytes: number;
   restore(): Promise<AggregatedWindow[]>;
-  /** The newest `limit` persisted windows whose `start` is below `before`, in file order. */
-  readBefore(before: number, limit: number): Promise<AggregatedWindow[]>;
+  /**
+   * The newest `limit` persisted windows that hold samples (one of only errors is skipped) and whose
+   * `start` is below `before`, in file order. Rejects when `signal` aborts.
+   */
+  readBefore(before: number, limit: number, signal?: AbortSignal): Promise<AggregatedWindow[]>;
   /**
    * Appends one window; call it again only once the previous call settled (the collector's
    * persistence queue appends one at a time). Rejects after `close()`, and never reopens the file.
@@ -177,28 +180,36 @@ export function createWindowStore(options: PersistOptions & { capacity: number }
       restored = out.length;
       return out;
     },
-    async readBefore(before: number, limit: number): Promise<AggregatedWindow[]> {
+    async readBefore(
+      before: number,
+      limit: number,
+      signal?: AbortSignal,
+    ): Promise<AggregatedWindow[]> {
       const found = createRingBuffer<AggregatedWindow>(limit);
       const take = (line: string): void => {
         const window = parseWindowLine(line);
-        if (window !== undefined && window.start < before) {
+        if (window !== undefined && window.count > 0 && window.start < before) {
           found.push(window);
         }
       };
       try {
-        await pipeline(createReadStream(path, 'utf8'), async (chunks: AsyncIterable<string>) => {
-          // Only the new chunk is split: splitting an accumulated text again would be quadratic on
-          // a file without newlines.
-          let rest = '';
-          for await (const chunk of chunks) {
-            const lines = chunk.split('\n');
-            lines[0] = rest + (lines[0] as string);
-            rest = lines.pop() as string;
-            lines.forEach(take);
-          }
-          // A line without its newline: whole, or cut by a crash or an append still running.
-          take(rest);
-        });
+        await pipeline(
+          createReadStream(path, 'utf8'),
+          async (chunks: AsyncIterable<string>) => {
+            // Only the new chunk is split: splitting an accumulated text again would be quadratic on
+            // a file without newlines.
+            let rest = '';
+            for await (const chunk of chunks) {
+              const lines = chunk.split('\n');
+              lines[0] = rest + (lines[0] as string);
+              rest = lines.pop() as string;
+              lines.forEach(take);
+            }
+            // A line without its newline: whole, or cut by a crash or an append still running.
+            take(rest);
+          },
+          { signal },
+        );
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
           return [];

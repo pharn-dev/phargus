@@ -21,10 +21,17 @@ All notable changes to Phargus are recorded here. The format follows
 - The dashboard can show a picked time range instead of the latest window (CORE-1326): drag across
   any sparkline, or move the two handles under "Time range" with the pointer or the keyboard. Every
   card then shows the figures of the picked windows: the highest window p99 and maximum lag, peak
-  heap and RSS, summed GC and backpressure, and merged call sites. Live updates keep arriving, and
-  "Back to live" returns to the latest window. With `--persist`, "Load older windows" fetches up to
-  300 earlier windows at a time from the file, through the new `GET /windows?before=<ms>` (same
-  `Host`, `Origin` and token checks as `/events`) and `collector.persistence.readBefore()`.
+  heap and RSS, summed GC (counts by kind included) and backpressure, and merged call sites. Live
+  updates keep arriving, and "Back to live" returns to the latest window. With `--persist`, "Load
+  older windows" fetches up to 300 earlier windows at a time from the file, through the new
+  `GET /windows?before=<ms>` (same `Host`, cross-origin and token checks as `/events`) and
+  `collector.persistence.readBefore()`.
+
+### Security
+
+- The dashboard answers `403` to a request to `/events` or `/windows` that a browser marks as coming
+  from another site or origin (`Sec-Fetch-Site`). A foreign page could open event streams with
+  no-cors requests, which carry no `Origin` (CORE-1326).
 
 ## [0.4.0] - 2026-12-14
 

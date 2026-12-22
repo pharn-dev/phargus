@@ -25,7 +25,14 @@ type DomElement = {
   click(): void;
 };
 
-type PointerInit = { pointerId: number; clientX: number; button: number; isPrimary: boolean };
+type PointerInit = {
+  pointerId: number;
+  clientX: number;
+  button: number;
+  isPrimary: boolean;
+  buttons?: number;
+  ctrlKey?: boolean;
+};
 
 type TestWindow = {
   document: {
@@ -142,10 +149,12 @@ async function openPage(html: string = renderPage()): Promise<Page> {
       frames.push(callback);
       return frames.length;
     },
-    fetch: (url: string) => {
+    fetch: (url: string, init: { signal?: AbortSignal }) => {
       if (new URL(url).pathname === '/windows') {
         olderUrls.push(url);
-        return new Promise((resolve) => {
+        return new Promise((resolve, reject) => {
+          // As in a browser; an answer after this changes nothing, the promise is settled.
+          init.signal?.addEventListener('abort', () => reject(init.signal?.reason as Error));
           pending.push(({ status, windows }) => {
             resolve({
               status,
@@ -276,13 +285,23 @@ function highlights(page: Page): [string | null, string | null][] {
   ]);
 }
 
-function pointer(page: Page, id: string, type: string, clientX: number, button = 0): void {
-  const init = { pointerId: 1, clientX, button, isPrimary: true };
+function pointer(
+  page: Page,
+  id: string,
+  type: string,
+  clientX: number,
+  button = 0,
+  more: Partial<PointerInit> = {},
+): void {
+  const buttons = type === 'up' || type === 'cancel' ? 0 : 1;
+  const init = { pointerId: 1, clientX, button, isPrimary: true, buttons, ...more };
   svgOf(page, id).dispatchEvent(new page.window.PointerEvent('pointer' + type, init));
 }
 
+/** Moves over 3 px away first, so it is a drag and not a click however near it ends. */
 function drag(page: Page, id: string, fromX: number, toX: number): void {
   pointer(page, id, 'down', fromX);
+  pointer(page, id, 'move', fromX + 4);
   pointer(page, id, 'move', toX);
   pointer(page, id, 'up', toX);
 }
@@ -421,6 +440,112 @@ describe('dashboard time range — picking on a sparkline', () => {
       pointer(page, 'lag', 'up', 299);
       expect(figures(page), 'after the cancel').toEqual(live);
       expect(text(page, 'range-text')).toMatch(/^Live:/);
+    }));
+
+  it('a press that is not a drag picks exactly the pressed window', () =>
+    withPage(async (page) => {
+      await page.send(windowFrames(range(0, 10)));
+      for (const offset of [2, -2, 3]) {
+        pointer(page, 'lag', 'down', 294);
+        pointer(page, 'lag', 'move', 294 + offset);
+        pointer(page, 'lag', 'up', 294 + offset);
+        expect(handles(page), String(offset)).toEqual([4, 4]);
+      }
+    }));
+
+  it('a release over 3 px away is a drag even without a move', () =>
+    withPage(async (page) => {
+      await page.send(windowFrames(range(0, 10)));
+      pointer(page, 'lag', 'down', 292);
+      pointer(page, 'lag', 'up', 296);
+      expect(handles(page)).toEqual([2, 6]);
+    }));
+
+  it.each([
+    [10, 4],
+    [300, 100],
+  ])(
+    'a live window between press and release does not change the pick (%i windows)',
+    (count, pressed) =>
+      withPage(async (page) => {
+        await page.send(windowFrames(range(0, count)));
+        const x = 300 - count + pressed;
+        pointer(page, 'lag', 'down', x);
+        await page.send(windowFrames([makeWindow(count)]));
+        pointer(page, 'lag', 'up', x);
+        expect(windowEnds(page)[0]).toBe(
+          '1 window, ' + iso(pressed * 1000) + ' to ' + iso(pressed * 1000 + 1000),
+        );
+      }),
+  );
+
+  it('a click on the oldest window picks nothing when a live window pushed it out first', () =>
+    withPage(async (page) => {
+      await page.send(windowFrames(range(0, 300)));
+      pointer(page, 'lag', 'down', 0);
+      await page.send(windowFrames([makeWindow(300)]));
+      pointer(page, 'lag', 'up', 0);
+      expect(text(page, 'range-text')).toMatch(/^Live:/);
+    }));
+
+  it('a cancel after a move restores what was shown before the press', () =>
+    withPage(async (page) => {
+      await page.send(windowFrames(range(0, 10)));
+      const live = figures(page);
+      pointer(page, 'lag', 'down', 292);
+      pointer(page, 'lag', 'move', 297);
+      expect(figures(page)).not.toEqual(live);
+      pointer(page, 'lag', 'cancel', 0);
+      page.runFrames();
+      expect(figures(page)).toEqual(live);
+      expect(text(page, 'range-text')).toMatch(/^Live:/);
+
+      drag(page, 'lag', 292, 295);
+      const picked = figures(page);
+      pointer(page, 'lag', 'down', 298);
+      pointer(page, 'lag', 'move', 291);
+      expect(handles(page)).toEqual([1, 8]);
+      pointer(page, 'lag', 'cancel', 0);
+      expect(handles(page)).toEqual([2, 5]);
+      expect(figures(page)).toEqual(picked);
+    }));
+
+  it('a Ctrl press and a lost release do not pick', () =>
+    withPage(async (page) => {
+      await page.send(windowFrames(range(0, 10)));
+      const live = figures(page);
+      for (const type of ['down', 'move', 'up']) {
+        pointer(page, 'lag', type, type === 'down' ? 292 : 297, 0, { ctrlKey: true });
+      }
+      expect(figures(page), 'Ctrl press').toEqual(live);
+
+      pointer(page, 'lag', 'down', 292);
+      pointer(page, 'lag', 'move', 297);
+      pointer(page, 'lag', 'move', 295);
+      pointer(page, 'lag', 'move', 299, 0, { buttons: 0 });
+      pointer(page, 'lag', 'move', 290);
+      expect(handles(page), 'lost release').toEqual([2, 5]);
+    }));
+
+  it('sums the GC counts by kind of the windows that carry them, and hides them when none does', () =>
+    withPage(async (page) => {
+      const windows = range(0, 10).map((w, i) =>
+        i < 3
+          ? w
+          : { ...w, gc: { ...w.gc, kinds: { minor: i, major: 1, incremental: 0, weakcb: 2 } } },
+      );
+      await page.send(windowFrames(windows));
+      const kinds = el(page, 'gc-kinds');
+
+      drag(page, 'lag', 292, 295);
+      expect(kinds.hidden).toBe(false);
+      expect(kinds.textContent).toBe('12 minor · 3 major · 0 incremental · 6 weakcb');
+      drag(page, 'lag', 290, 292);
+      expect(kinds.hidden, 'no window carries them').toBe(true);
+
+      el(page, 'range-reset').click();
+      expect(kinds.hidden).toBe(false);
+      expect(kinds.textContent).toBe('9 minor · 1 major · 0 incremental · 2 weakcb');
     }));
 
   it('the range starts at the pressed window when a live window shifts a full page first', () =>
@@ -588,7 +713,7 @@ describe('dashboard time range — keyboard', () => {
         Array(4).fill('9 windows, ' + iso(1000) + ' to ' + iso(10_000)),
       );
       expect(text(page, 'lag')).toBe('p99 10.0 ms · max 20.0 ms');
-      expect(el(page, 'range-from').getAttribute('aria-valuetext')).toBe(iso(2000));
+      expect(el(page, 'range-from').getAttribute('aria-valuetext')).toBe(iso(1000));
       expect(el(page, 'range-to').getAttribute('aria-valuetext')).toBe(iso(10_000));
 
       setHandle(page, 'range-to', 4);
@@ -658,7 +783,7 @@ describe('dashboard time range — older windows', () => {
       expect(pointCount(page, 'lag')).toBe(300);
     }, HTML));
 
-  it('while live it picks everything first, asks below the smallest start, and drops empty windows', () =>
+  it('while live it picks everything first and asks below the smallest start', () =>
     withPage(async (page) => {
       el(page, 'load-older').click();
       expect(page.olderUrls, 'nothing on the page yet').toEqual([]);
@@ -668,10 +793,8 @@ describe('dashboard time range — older windows', () => {
       el(page, 'load-older').click();
       expect(page.olderUrls).toEqual(['http://dashboard.test/windows?before=12000']);
       expect(handles(page)).toEqual([0, 2]);
-      await page.answer({
-        status: 200,
-        windows: [makeWindow(9), makeWindow(10, { count: 0 }), makeWindow(11)],
-      });
+      expect(windowEnds(page)[0]).toBe('3 windows, ' + iso(12_000) + ' to ' + iso(21_000));
+      await page.answer({ status: 200, windows: [makeWindow(9), makeWindow(11)] });
       expect(text(page, 'load-older-status')).toBe('Loaded 2 older windows');
       expect(pointCount(page, 'lag')).toBe(5);
       expect(handles(page)).toEqual([2, 4]);
@@ -697,6 +820,28 @@ describe('dashboard time range — older windows', () => {
       await page.answer({ status: 200, windows: range(0, 10) });
       expect(handles(page)).toEqual([3, 9]);
       expect(pointCount(page, 'lag')).toBe(10);
+    }, HTML));
+
+  it('a reset aborts the request and the next click asks again', () =>
+    withPage(async (page) => {
+      const logged = vi.fn();
+      Object.assign(page.window, { console: { error: logged } });
+      await page.send(windowFrames(range(10, 20)));
+      el(page, 'load-older').click();
+      el(page, 'range-reset').click();
+      page.runFrames();
+      el(page, 'load-older').click();
+      expect(page.olderUrls.length).toBe(2);
+
+      await page.answer({ status: 200, windows: range(0, 10) });
+      expect(text(page, 'load-older-status')).toBe('Loading older windows');
+      expect(pointCount(page, 'lag')).toBe(10);
+      el(page, 'load-older').click();
+      expect(page.olderUrls.length, 'the second request still runs').toBe(2);
+      await page.answer({ status: 200, windows: range(5, 10) });
+      expect(text(page, 'load-older-status')).toBe('Loaded 5 older windows');
+      expect(pointCount(page, 'lag')).toBe(15);
+      expect(logged).not.toHaveBeenCalled();
     }, HTML));
 
   it('says why a load failed, keeps the range, and can try again', () =>
@@ -782,5 +927,33 @@ describe('summarizeRange', () => {
     });
     expect(JSON.stringify(windows)).toBe(before);
     expect(() => summarizeRange([])).toThrow(RangeError);
+  });
+
+  it('sums the GC kinds of the windows that carry them, and leaves them out when none does', () => {
+    const withKinds = (i: number): AggregatedWindow =>
+      makeWindow(i, {
+        gc: {
+          count: 9,
+          totalPause: 1,
+          maxPause: 1,
+          kinds: { minor: i, major: 1, incremental: 2, weakcb: 3 },
+        },
+      });
+    const windows = [withKinds(1), makeWindow(2), withKinds(3)];
+    const before = JSON.stringify(windows);
+    expect(summarizeRange(windows).gc.kinds).toEqual({
+      minor: 4,
+      major: 2,
+      incremental: 4,
+      weakcb: 6,
+    });
+    expect(JSON.stringify(windows)).toBe(before);
+    expect('kinds' in summarizeRange([makeWindow(0)]).gc).toBe(false);
+  });
+
+  it('spans the smallest start to the largest end when the monitored clock stepped back', () => {
+    const summary = summarizeRange([makeWindow(20), makeWindow(12), makeWindow(13)]);
+    expect(summary).toMatchObject({ windows: 3, start: 12_000, end: 21_000 });
+    expect(summary.memory.heapUsedLast).toBe(14 * MIB);
   });
 });

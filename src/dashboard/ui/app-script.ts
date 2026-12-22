@@ -222,7 +222,7 @@ export const APP_SCRIPT: string =
       renderCommit(w.commit);
     }
 
-    /** The latest window's collections by kind; hidden for a window that does not carry them. */
+    /** The collections by kind of the window or range on the cards; hidden when it carries none. */
     function renderGcKinds(kinds) {
       gcKindsEl.hidden = !kinds;
       gcKindsEl.textContent = kinds
@@ -365,13 +365,10 @@ export const APP_SCRIPT: string =
     }
 
     /** Sets one handle. The maximum goes first: a value above the current maximum is clamped. */
-    function setHandle(handleEl, last, index, liveText) {
+    function setHandle(handleEl, last, index, valueText) {
       handleEl.max = String(last);
       handleEl.value = String(index);
-      handleEl.setAttribute(
-        'aria-valuetext',
-        range === null ? liveText : formatTime(shown[index].window.end),
-      );
+      handleEl.setAttribute('aria-valuetext', valueText);
     }
 
     /** The handles, the highlight on every sparkline and the line that says what the cards show. */
@@ -379,8 +376,18 @@ export const APP_SCRIPT: string =
       var last = Math.max(0, shown.length - 1);
       var from = range === null ? 0 : range.from;
       var to = range === null ? last : range.to;
-      setHandle(rangeFromEl, last, from, 'oldest window');
-      setHandle(rangeToEl, last, to, 'latest window');
+      setHandle(
+        rangeFromEl,
+        last,
+        from,
+        range === null ? 'oldest window' : formatTime(shown[from].window.start),
+      );
+      setHandle(
+        rangeToEl,
+        last,
+        to,
+        range === null ? 'latest window' : formatTime(shown[to].window.end),
+      );
       // Half a slot on each side, so a range of one window still has a width.
       var x = slotCount() - shown.length + from - 0.5;
       for (var t = 0; t < trends.length; t += 1) {
@@ -435,6 +442,10 @@ export const APP_SCRIPT: string =
         return;
       }
       range = null;
+      if (olderRequest !== null) {
+        olderRequest.abort();
+        olderRequest = null;
+      }
       if (loadOlderStatusEl) {
         loadOlderStatusEl.textContent = '';
       }
@@ -455,77 +466,99 @@ export const APP_SCRIPT: string =
     function addDrag(svg) {
       var drag = null;
 
+      /** True for the pressed pointer; notes when it has moved far enough to be a drag. */
+      function follows(event) {
+        if (drag === null || event.pointerId !== drag.pointerId) {
+          return false;
+        }
+        drag.moved = drag.moved || Math.abs(event.clientX - drag.clientX) > DRAG_MIN_PX;
+        return true;
+      }
+
       function pickTo(clientX) {
-        // A reconnect during the drag can empty the sparklines.
-        if (shown.length === 0) {
+        var pressed = shown.indexOf(drag.anchor);
+        // The pressed window can leave the page during the press: a live window pushes it out of a
+        // full page, or a reconnect clears it. A drag then starts at the oldest, a click picks nothing.
+        if (shown.length === 0 || (pressed === -1 && !drag.moved)) {
           return;
         }
-        var anchor = Math.max(0, shown.indexOf(drag.anchor));
-        var index = indexAt(svg, clientX);
+        var anchor = Math.max(0, pressed);
+        var index = drag.moved ? indexAt(svg, clientX) : anchor;
         pick(Math.min(anchor, index), Math.max(anchor, index));
       }
 
       svg.addEventListener('pointerdown', function (event) {
-        if (event.button !== 0 || !event.isPrimary || shown.length === 0) {
+        // Ctrl+click opens the context menu on macOS, and its release may never arrive.
+        if (event.button !== 0 || event.ctrlKey || !event.isPrimary || shown.length === 0) {
           return;
         }
-        // The pressed entry, not its index: live windows shift the indexes until the first pick.
+        // Entries, not indexes: live windows shift the indexes until the first pick.
         drag = {
           pointerId: event.pointerId,
           clientX: event.clientX,
           anchor: shown[indexAt(svg, event.clientX)],
+          before: range === null ? null : { from: shown[range.from], to: shown[range.to] },
           moved: false,
         };
         svg.setPointerCapture(event.pointerId);
       });
       svg.addEventListener('pointermove', function (event) {
-        if (drag === null || event.pointerId !== drag.pointerId) {
+        if (!follows(event)) {
           return;
         }
-        drag.moved = drag.moved || Math.abs(event.clientX - drag.clientX) > DRAG_MIN_PX;
-        if (drag.moved) {
+        if (event.buttons === 0) {
+          // The release was lost; the pointer only hovers now.
+          drag = null;
+        } else if (drag.moved) {
           pickTo(event.clientX);
         }
       });
       svg.addEventListener('pointerup', function (event) {
-        if (drag === null || event.pointerId !== drag.pointerId) {
+        if (follows(event)) {
+          pickTo(event.clientX);
+          drag = null;
+        }
+      });
+      // The browser took the gesture over, for example to scroll: back to what was shown before.
+      svg.addEventListener('pointercancel', function (event) {
+        if (!follows(event)) {
           return;
         }
-        pickTo(event.clientX);
+        var before = drag.before;
         drag = null;
-      });
-      svg.addEventListener('pointercancel', function (event) {
-        if (drag !== null && event.pointerId === drag.pointerId) {
-          drag = null;
+        var from = before === null ? -1 : shown.indexOf(before.from);
+        if (from === -1) {
+          resetRange();
+        } else {
+          pick(from, shown.indexOf(before.to));
         }
       });
     }
 
-    var loadingOlder = false;
+    /** The running request for older windows, or null. */
+    var olderRequest = null;
 
     /** Asks the server for persisted windows older than the ones on screen and prepends them. */
     function loadOlder() {
-      if (loadingOlder || shown.length === 0) {
+      if (olderRequest !== null || shown.length === 0) {
         return;
       }
       if (range === null) {
         pick(0, shown.length - 1);
       }
-      var view = shown;
       // The smallest start, not the first: starts step back when the monitored clock does.
-      var before = view[0].window.start;
-      for (var i = 1; i < view.length; i += 1) {
-        before = Math.min(before, view[i].window.start);
+      var before = shown[0].window.start;
+      for (var i = 1; i < shown.length; i += 1) {
+        before = Math.min(before, shown[i].window.start);
       }
-      // False once the range was reset: the answer no longer belongs to what is on screen.
-      function isCurrent() {
-        return range !== null && shown === view;
-      }
-      loadingOlder = true;
+      // A reset aborts it: the answer no longer belongs to what is on screen.
+      var request = new AbortController();
+      olderRequest = request;
       loadOlderStatusEl.textContent = 'Loading older windows';
       fetch(new URL('windows?before=' + before, document.baseURI).href, {
         cache: 'no-store',
         credentials: 'same-origin',
+        signal: request.signal,
       })
         .then(function (response) {
           if (!response.ok) {
@@ -534,33 +567,28 @@ export const APP_SCRIPT: string =
           return response.json();
         })
         .then(function (body) {
-          if (!isCurrent()) {
-            return;
-          }
-          // As on the live path: a window that holds only errors has no figures to show.
-          var older = body.windows
-            .filter(function (w) {
-              return w.count !== 0;
-            })
-            .map(trendPoint);
+          var older = body.windows.map(trendPoint);
           if (older.length === 0) {
             loadOlderStatusEl.textContent = 'No older windows are kept';
             return;
           }
-          shown = older.concat(view);
+          shown = older.concat(shown);
           range = { from: range.from + older.length, to: range.to + older.length };
           drawTrends();
           loadOlderStatusEl.textContent =
             'Loaded ' + older.length + ' older ' + (older.length === 1 ? 'window' : 'windows');
         })
         .catch(function (error) {
-          console.error('phargus dashboard: loading older windows failed', error);
-          if (isCurrent()) {
-            loadOlderStatusEl.textContent = 'Could not load older windows: ' + error.message;
+          if (request.signal.aborted) {
+            return;
           }
+          console.error('phargus dashboard: loading older windows failed', error);
+          loadOlderStatusEl.textContent = 'Could not load older windows: ' + error.message;
         })
         .then(function () {
-          loadingOlder = false;
+          if (olderRequest === request) {
+            olderRequest = null;
+          }
         });
     }
 
