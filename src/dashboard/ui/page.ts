@@ -35,6 +35,7 @@ export function renderPage(): string {
 <section>
 <h2>GC</h2>
 <p id="gc" class="figure">–</p>
+<p id="gc-kinds" hidden></p>
 <p class="window-end"></p>
 </section>
 <section>

@@ -27,6 +27,8 @@ describe('collector: suspended samples', () => {
         { id: 'loop-p99', metric: 'eventLoop.p99', comparison: '>', threshold: 1_000_000_000 },
         { id: 'loop-max', metric: 'eventLoop.max', comparison: '>', threshold: 1_000_000_000 },
         { id: 'loop-mean', metric: 'eventLoop.mean', comparison: '>', threshold: 1_000_000_000 },
+        { id: 'loop-min', metric: 'eventLoop.min', comparison: '>', threshold: 1_000_000_000 },
+        { id: 'loop-p50', metric: 'eventLoop.p50', comparison: '>', threshold: 1_000_000_000 },
       ],
     });
     await collector.consume(
@@ -42,8 +44,9 @@ describe('collector: suspended samples', () => {
 
     const windows = collector.windows.snapshot();
     const resumed = windows.find((window) => window.start === 11_000);
-    // Only the other sample of the window feeds its event-loop figures: max 40, p99 18, mean 10.
-    expect(resumed?.eventLoop).toEqual({ max: 40, p99: 18, mean: 10 });
+    // Only the other sample of the window feeds its event-loop figures: min 1, max 40, p50 9,
+    // p99 18, mean 10.
+    expect(resumed?.eventLoop).toEqual({ min: 1, max: 40, p50: 9, p99: 18, mean: 10 });
     expect(resumed?.count).toBe(2);
     expect(resumed?.suspended).toEqual({ count: 1, totalMs: 9900 });
     // Everything but the event loop still counts.
@@ -55,7 +58,9 @@ describe('collector: suspended samples', () => {
     const collector = createCollector({ windowMs: 1000, capacity: 20 });
     await collector.consume(Readable.from([resumedSample(5100, 4000), resumedSample(5900, 2000)]));
     const [window] = collector.windows.snapshot();
-    expect(window?.eventLoop).toEqual({ max: 0, p99: 0, mean: 0 });
+    expect(window?.eventLoop).toEqual({ min: 0, max: 0, p50: 0, p99: 0, mean: 0 });
+    // Their collections still count, by kind as well.
+    expect(window?.gc.kinds).toEqual({ minor: 2, major: 0, incremental: 0, weakcb: 0 });
     expect(window?.suspended).toEqual({ count: 2, totalMs: 6000 });
   });
 
