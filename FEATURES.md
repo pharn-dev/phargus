@@ -170,14 +170,17 @@ Status legend:
   shows the latest window's stall count, total and maximum stall, and its top 5 call sites.
 - ✅ Recent trend per card: the page keeps the last 300 windows it received and draws a sparkline
   of event loop p99, heap used and RSS, GC total pause, and backpressure total stall, labelled with
-  the line's maximum. The figures show the latest window.
+  the line's maximum. The figures show the latest window unless a range is picked.
 - ✅ Trace detail / waterfall view of recent requests.
 - ✅ The header shows the short sha of the commit the latest window's process ran, or "commit
   unknown" when it named none.
 - ✅ A dashed line on every sparkline marks the window where the commit changes, and "Since the
   last commit change" lists the collector's advisory commit comparison.
-- ⬜ Time-range scrubbing of recent windows: the sparklines cover the last 300 windows, with no
-  way to pick a range.
+- ✅ Time-range scrubbing of recent windows: drag across any sparkline, or move the two handles under
+  "Time range" with the pointer or the keyboard, and every card shows the figures of the picked
+  windows. The p99 is the highest window p99, memory shows the peaks, GC and backpressure are summed,
+  and call sites are merged. Live updates keep arriving; "Back to live" returns to the latest window.
+  With `--persist`, "Load older windows" fetches up to 300 earlier windows at a time from the file.
 - ✅ Exposure/auth model: loopback without a token, any other bind requires one; `Host`/`Origin`
   allowlist (`allowedHosts`); a `/login#token=` fragment link exchanged once through `POST /session` for an `HttpOnly`, `SameSite=Strict` cookie;
   `Authorization: Bearer` for API clients.
@@ -232,7 +235,8 @@ Status legend:
   `0600`. Written off the critical path through a bounded drop-oldest queue (`maxQueueSize`,
   default 1024) with `dropped` and `failed` counters on `collector.persistence`, drained on
   `close()`. A persistence failure is counted in `failed` and reported as one process warning per
-  run of consecutive failures; it is never fatal to windows, alerts or `consume()`.
+  run of consecutive failures; it is never fatal to windows, alerts or `consume()`. Older windows
+  can be read back from the file (`collector.persistence.readBefore()`, `GET /windows`).
 
 ## 10. Examples (ship with the repo)
 

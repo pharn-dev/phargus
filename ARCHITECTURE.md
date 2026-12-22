@@ -127,7 +127,8 @@ with an alert rule.
    `pipeline(input, createNdjsonDecoder(), (records) => collector.consume(records))`.
 4. **Delivery (dashboard).** `createDashboardServer({ collector, host, port })` subscribes to the
    collector and serves the UI and an SSE endpoint. Each SSE client has its own bounded queue; a
-   stalled client loses its oldest events, never the server's memory.
+   stalled client loses its oldest events, never the server's memory. When the collector persists
+   windows, `GET /windows?before=<ms>` reads up to 300 older ones from the file, one read at a time.
 5. **Export and rules (optional).** `@pharn-dev/phargus/otel` exporters do not subscribe themselves: your code
    calls `collector.subscribe(exporter.listener)`, and they send windows as OTLP metrics and spans
    as OTLP traces. `@pharn-dev/phargus/pharn`'s exporter subscribes the same way (`phargus serve`

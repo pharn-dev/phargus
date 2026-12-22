@@ -109,6 +109,12 @@ implemented. These are the design's inherent limits and the known gaps in what i
   without it, a restart forgets the previous commit, so the "new since this commit" alert and the
   runtime regression report have nothing to compare with until a second commit runs under the same
   process.
+- **Older windows on the dashboard go back only as far as the file.** A compaction rewrites the file
+  from the collector's last `capacity` windows (300 in `phargus serve`), so right after one, "Load
+  older windows" can find nothing older than what the page already shows.
+- **A picked range is a summary of windows, not of samples.** Its p99 is the highest window p99, not
+  a true percentile of the range, and its call sites are merged from each window's top 5, so a site
+  that never made a window's top 5 is missing.
 - **Persistence failures are counted and reported, not fatal.** A file that cannot be read,
   appended to or compacted (a missing grant, a full disk) costs persisted windows only: each
   failure is counted in `collector.persistence.failed`, the first of each run of consecutive

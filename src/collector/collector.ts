@@ -61,6 +61,11 @@ export type WindowPersistence = {
    * a file that could not be restored or released.
    */
   readonly failed: number;
+  /**
+   * The newest `limit` persisted windows whose `start` is below `before`, in file order. Each call
+   * scans the file. Rejects when it cannot be read (not counted in `failed`); no file gives [].
+   */
+  readBefore(before: number, limit: number): Promise<AggregatedWindow[]>;
 };
 
 export type Collector = {
@@ -209,6 +214,7 @@ export function createCollector(options: CollectorOptions): Collector {
           get failed(): number {
             return queue.failed;
           },
+          readBefore: (before, limit) => store.readBefore(before, limit),
         };
   let restoring: Promise<void> | undefined;
   const restoreOnce = (): Promise<void> => {

@@ -216,7 +216,9 @@ phargus serve [options] [file|-]
   `PHARGUS_PERSIST`), each closed window is appended to `<file>` and the windows are restored from
   it when the input starts, so the previous commit's windows survive the restart. The file holds at
   most 16 MiB (compaction keeps the newest windows), is created with mode `0600`, and must sit in
-  an existing directory; a disk failure is counted and warned about, never fatal. For example:
+  an existing directory; a disk failure is counted and warned about, never fatal. The dashboard's
+  "Load older windows" button reads windows older than the ones on the page from the same file. For
+  example:
 
   ```bash
   node --import @pharn-dev/phargus/agent app.mjs | npx phargus serve --persist /var/lib/phargus/windows.ndjson
@@ -284,7 +286,7 @@ The recording above is that example.
 - Scripts and `curl` send `Authorization: Bearer <token>`, for example to `/events`.
 - The server answers only requests whose `Host` is the bound address on the bound port (plus
   `localhost`, `127.0.0.1` and `[::1]` for a loopback or `0.0.0.0`/`::` bind); anything else gets
-  `421`. A cross-origin `Origin` on `/events` gets `403`. Behind a reverse proxy, or when you
+  `421`. A cross-origin `Origin` on `/events` or `/windows` gets `403`. Behind a reverse proxy, or when you
   reach the dashboard by another name, list that name in `allowedHosts` (`--allowed-host` for
   `phargus serve`). A name that is not loopback requires a `token` of at least 16 characters, even on a loopback
   bind.
