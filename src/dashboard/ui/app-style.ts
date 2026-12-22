@@ -114,7 +114,8 @@ section {
   overflow-wrap: anywhere;
 }
 
-.window-end {
+.window-end,
+#gc-kinds {
   margin: 8px 0 0;
   font-size: 0.8rem;
   color: var(--muted);

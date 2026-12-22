@@ -23,9 +23,14 @@ const window: AggregatedWindow = {
   end: 1700000001000,
   count: 10,
   late: 2,
-  eventLoop: { max: 5000000, p99: 4000000, mean: 2000000 },
+  eventLoop: { max: 5000000, p99: 4000000, mean: 2000000, min: 1000000, p50: 1500000 },
   memory: { heapUsedLast: 1000, heapUsedMax: 2000, rssLast: 3000, rssMax: 4000 },
-  gc: { count: 3, totalPause: 4500000, maxPause: 2000000 },
+  gc: {
+    count: 3,
+    totalPause: 4500000,
+    maxPause: 2000000,
+    kinds: { minor: 2, major: 1, incremental: 0, weakcb: 0 },
+  },
   backpressure: { events: 5, totalStall: 7000000, maxStall: 3000000, hotspots: [] },
   dropped: { samples: 0, spans: 0 },
 };
@@ -35,6 +40,8 @@ const GAUGES: [string, string, string][] = [
   ['phargus.event_loop.lag.max', 'ns', '5000000'],
   ['phargus.event_loop.lag.p99', 'ns', '4000000'],
   ['phargus.event_loop.lag.mean', 'ns', '2000000'],
+  ['phargus.event_loop.lag.min', 'ns', '1000000'],
+  ['phargus.event_loop.lag.p50', 'ns', '1500000'],
   ['phargus.memory.heap_used.last', 'By', '1000'],
   ['phargus.memory.heap_used.max', 'By', '2000'],
   ['phargus.memory.rss.last', 'By', '3000'],
@@ -45,6 +52,10 @@ const GAUGES: [string, string, string][] = [
 
 const SUMS: [string, string, string][] = [
   ['phargus.gc.count', '{collection}', '3'],
+  ['phargus.gc.kinds.minor', '{collection}', '2'],
+  ['phargus.gc.kinds.major', '{collection}', '1'],
+  ['phargus.gc.kinds.incremental', '{collection}', '0'],
+  ['phargus.gc.kinds.weakcb', '{collection}', '0'],
   ['phargus.gc.pause.total', 'ns', '4500000'],
   ['phargus.backpressure.events', '{event}', '5'],
   ['phargus.backpressure.stall.total', 'ns', '7000000'],
@@ -53,10 +64,11 @@ const SUMS: [string, string, string][] = [
 ];
 
 describe('otel missing metrics — AC-1', () => {
-  it('AC-1: exports every AggregatedWindow field as fifteen typed metrics with exact integer values', async () => {
+  it('AC-1: exports every AggregatedWindow field as twenty-one typed metrics with exact integer values', async () => {
     const otel = (await import('./index.js')) as unknown as OtelModule;
     const result = otel.toOtlpMetrics(window);
     const metrics = result.resourceMetrics[0]?.scopeMetrics[0]?.metrics ?? [];
+    expect(metrics).toHaveLength(21);
 
     for (const [name] of [...GAUGES, ...SUMS]) {
       expect(

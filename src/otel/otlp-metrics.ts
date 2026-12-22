@@ -60,7 +60,8 @@ type MetricSpec = {
   name: string;
   description: string;
   unit: string;
-  read: (window: AggregatedWindow) => number;
+  /** Undefined when the window does not carry the field: it then gets no data point. */
+  read: (window: AggregatedWindow) => number | undefined;
 };
 
 const GAUGES: readonly MetricSpec[] = [
@@ -81,6 +82,18 @@ const GAUGES: readonly MetricSpec[] = [
     description: 'Mean event loop lag in the window',
     unit: 'ns',
     read: (w) => w.eventLoop.mean,
+  },
+  {
+    name: 'phargus.event_loop.lag.min',
+    description: "Largest of the samples' minimum event loop lag in the window",
+    unit: 'ns',
+    read: (w) => w.eventLoop.min,
+  },
+  {
+    name: 'phargus.event_loop.lag.p50',
+    description: "Largest of the samples' median event loop lag in the window",
+    unit: 'ns',
+    read: (w) => w.eventLoop.p50,
   },
   {
     name: 'phargus.memory.heap_used.last',
@@ -129,6 +142,30 @@ const SUMS: readonly MetricSpec[] = [
     read: (w) => w.gc.count,
   },
   {
+    name: 'phargus.gc.kinds.minor',
+    description: 'Minor garbage collections in the window',
+    unit: '{collection}',
+    read: (w) => w.gc.kinds?.minor,
+  },
+  {
+    name: 'phargus.gc.kinds.major',
+    description: 'Major garbage collections in the window',
+    unit: '{collection}',
+    read: (w) => w.gc.kinds?.major,
+  },
+  {
+    name: 'phargus.gc.kinds.incremental',
+    description: 'Incremental garbage collections in the window',
+    unit: '{collection}',
+    read: (w) => w.gc.kinds?.incremental,
+  },
+  {
+    name: 'phargus.gc.kinds.weakcb',
+    description: 'Garbage collections processing weak callbacks in the window',
+    unit: '{collection}',
+    read: (w) => w.gc.kinds?.weakcb,
+  },
+  {
     name: 'phargus.gc.pause.total',
     description: 'Total garbage collection pause time in the window',
     unit: 'ns',
@@ -162,8 +199,10 @@ const SUMS: readonly MetricSpec[] = [
 
 /**
  * Converts aggregated windows to an OTLP/HTTP JSON metrics request. Pure and synchronous; the
- * result contains only plain objects, arrays and strings. Every numeric field of the window is
- * exported: maxima and last values as gauges, per-window totals as delta sums. The resource carries
+ * result contains only plain objects, arrays and strings. Maxima, last values and the mean are
+ * exported as gauges, per-window totals as delta sums. A window that lacks a field (one restored
+ * from a file written by 0.4.x or earlier) gets no data point for it, and a metric without any data
+ * point is left out. The resource carries
  * `service.name`, `service.instance.id` (a per-process UUID unless `serviceInstanceId` is given),
  * `host.name`, `process.pid`, and `vcs.ref.head.revision` when every window carries the same
  * `commit`. Throws a TypeError for an empty or non-string `serviceInstanceId`.
@@ -182,10 +221,12 @@ export function toOtlpMetrics(
     description: spec.description,
     unit: spec.unit,
     gauge: {
-      dataPoints: list.map((window): OtlpNumberDataPoint => ({
-        timeUnixNano: msToUnixNano(window.end),
-        asInt: toIntString(spec.read(window)),
-      })),
+      dataPoints: list.flatMap((window): OtlpNumberDataPoint[] => {
+        const value = spec.read(window);
+        return value === undefined
+          ? []
+          : [{ timeUnixNano: msToUnixNano(window.end), asInt: toIntString(value) }];
+      }),
     },
   }));
 
@@ -194,17 +235,26 @@ export function toOtlpMetrics(
     description: spec.description,
     unit: spec.unit,
     sum: {
-      dataPoints: list.map((window): OtlpNumberDataPoint => ({
-        startTimeUnixNano: msToUnixNano(window.start),
-        timeUnixNano: msToUnixNano(window.end),
-        asInt: toIntString(spec.read(window)),
-      })),
+      dataPoints: list.flatMap((window): OtlpNumberDataPoint[] => {
+        const value = spec.read(window);
+        return value === undefined
+          ? []
+          : [
+              {
+                startTimeUnixNano: msToUnixNano(window.start),
+                timeUnixNano: msToUnixNano(window.end),
+                asInt: toIntString(value),
+              },
+            ];
+      }),
       aggregationTemporality: AGGREGATION_TEMPORALITY_DELTA,
       isMonotonic: true,
     },
   }));
 
-  const metrics: OtlpMetric[] = [...gauges, ...sums];
+  const metrics = [...gauges, ...sums].filter(
+    (metric) => ('gauge' in metric ? metric.gauge : metric.sum).dataPoints.length > 0,
+  );
 
   return {
     resourceMetrics: [

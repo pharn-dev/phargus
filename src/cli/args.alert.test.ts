@@ -65,6 +65,25 @@ describe('phargus serve --alert', () => {
     ]);
   });
 
+  it('reads the event-loop min and p50 metrics as times and the GC kinds as counts', () => {
+    const alerts = serveOptions([
+      '--alert',
+      'gc.kinds.major>=1:2',
+      '--alert',
+      'eventLoop.min>5ms',
+      '--alert',
+      'eventLoop.p50>20ms',
+    ]).alerts;
+    expect(alerts.map((rule) => [rule.metric, rule.threshold, rule.forWindows])).toEqual([
+      ['gc.kinds.major', 1, 2],
+      ['eventLoop.min', 5_000_000, 1],
+      ['eventLoop.p50', 20_000_000, 1],
+    ]);
+    expect(usageError(['--alert', 'gc.kinds.major>5s']).message).toContain(
+      'unit "s" does not fit gc.kinds.major',
+    );
+  });
+
   it('defines no rule without --alert', () => {
     expect(serveOptions([]).alerts).toEqual([]);
   });

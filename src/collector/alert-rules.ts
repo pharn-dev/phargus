@@ -1,10 +1,15 @@
 import type { AggregatedWindow } from './window.js';
 
-/** The closed set of alertable metrics: every integer field of an AggregatedWindow's sections. */
+/**
+ * The closed set of alertable metrics: every integer field of an AggregatedWindow's sections. A field
+ * the window lacks (one restored from a file written by 0.4.x or earlier) reads as 0.
+ */
 export const ALERT_METRICS = Object.freeze({
   'eventLoop.max': (w: AggregatedWindow): number => w.eventLoop.max,
   'eventLoop.p99': (w: AggregatedWindow): number => w.eventLoop.p99,
   'eventLoop.mean': (w: AggregatedWindow): number => w.eventLoop.mean,
+  'eventLoop.min': (w: AggregatedWindow): number => w.eventLoop.min ?? 0,
+  'eventLoop.p50': (w: AggregatedWindow): number => w.eventLoop.p50 ?? 0,
   'memory.heapUsedLast': (w: AggregatedWindow): number => w.memory.heapUsedLast,
   'memory.heapUsedMax': (w: AggregatedWindow): number => w.memory.heapUsedMax,
   'memory.rssLast': (w: AggregatedWindow): number => w.memory.rssLast,
@@ -12,6 +17,10 @@ export const ALERT_METRICS = Object.freeze({
   'gc.count': (w: AggregatedWindow): number => w.gc.count,
   'gc.totalPause': (w: AggregatedWindow): number => w.gc.totalPause,
   'gc.maxPause': (w: AggregatedWindow): number => w.gc.maxPause,
+  'gc.kinds.minor': (w: AggregatedWindow): number => w.gc.kinds?.minor ?? 0,
+  'gc.kinds.major': (w: AggregatedWindow): number => w.gc.kinds?.major ?? 0,
+  'gc.kinds.incremental': (w: AggregatedWindow): number => w.gc.kinds?.incremental ?? 0,
+  'gc.kinds.weakcb': (w: AggregatedWindow): number => w.gc.kinds?.weakcb ?? 0,
   'backpressure.events': (w: AggregatedWindow): number => w.backpressure.events,
   'backpressure.totalStall': (w: AggregatedWindow): number => w.backpressure.totalStall,
   'backpressure.maxStall': (w: AggregatedWindow): number => w.backpressure.maxStall,

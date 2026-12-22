@@ -7,6 +7,18 @@ All notable changes to Phargus are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Collector windows keep the event-loop `min` and `p50` and the GC counts by kind (`gc.kinds`:
+  `minor`, `major`, `incremental`, `weakcb`) that the agent already writes on its sample line
+  (CORE-1323). `min` and `p50` are the largest of the samples' values, like `max` and `p99`; the
+  kinds are sums. Alert rules and `--alert` take `eventLoop.min`, `eventLoop.p50` and
+  `gc.kinds.<kind>`; the OTLP export has the gauges `phargus.event_loop.lag.min` and
+  `phargus.event_loop.lag.p50` and the sums `phargus.gc.kinds.<kind>`; the dashboard's GC card
+  shows the counts by kind. The three fields are optional in `AggregatedWindow`: a window restored
+  from a file written by 0.4.x or earlier lacks them, alert rules then read 0 and the OTLP export
+  sends no data point.
+
 ## [0.4.0] - 2026-12-14
 
 ### Added

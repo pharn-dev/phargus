@@ -1,9 +1,10 @@
-import type { AgentLossCounters, BackpressureHotspot } from '../agent/index.js';
+import type { AgentLossCounters, BackpressureHotspot, GcSample } from '../agent/index.js';
 import { isCommit } from '../agent/commit.js';
 import type { ErrorRecord } from '../agent/error-record.js';
 import { parseErrorRecord } from './error-record.js';
 import { symbolizationFieldsOf } from './error-symbolization.js';
 import {
+  GC_KINDS,
   MAX_HOTSPOT_SITE_LENGTH,
   MAX_WINDOW_ERRORS,
   MAX_WINDOW_HOTSPOTS,
@@ -161,9 +162,44 @@ function suspendedOf(value: unknown): { count: number; totalMs: number } | 'abse
 }
 
 /**
+ * An optional figure of a persisted window: 'absent' when the field is absent (a line written before
+ * windows kept it), undefined when it is present but not a non-negative safe integer.
+ */
+function optionalFigureOf(value: unknown): number | 'absent' | undefined {
+  if (value === undefined) {
+    return 'absent';
+  }
+  const figure = int(value);
+  return figure === undefined || figure < 0 ? undefined : figure;
+}
+
+/**
+ * A persisted window's GC counts by kind: 'absent' when the field is absent (a line written before
+ * windows kept them), undefined when it is present but not a non-negative safe integer for each kind.
+ */
+function gcKindsOf(value: unknown): GcSample['kinds'] | 'absent' | undefined {
+  if (value === undefined) {
+    return 'absent';
+  }
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const kinds: GcSample['kinds'] = { minor: 0, major: 0, incremental: 0, weakcb: 0 };
+  for (const kind of GC_KINDS) {
+    const count = int(value[kind]);
+    if (count === undefined || count < 0) {
+      return undefined;
+    }
+    kinds[kind] = count;
+  }
+  return kinds;
+}
+
+/**
  * Parse one line back into a window. Returns undefined for anything that is not valid JSON, that
  * lacks a safe integer in any field, whose optional `commit` is not 7 to 40 hexadecimal characters,
- * or whose optional `errors` or `suspended` is malformed; the result holds exactly the known fields.
+ * or whose optional `eventLoop.min`, `eventLoop.p50`, `gc.kinds`, `errors` or `suspended` is
+ * malformed; the result holds exactly the known fields.
  */
 export function parseWindowLine(line: string): AggregatedWindow | undefined {
   let raw: unknown;
@@ -186,6 +222,8 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
   const elMax = int(eventLoop.max);
   const elP99 = int(eventLoop.p99);
   const elMean = int(eventLoop.mean);
+  const elMin = optionalFigureOf(eventLoop.min);
+  const elP50 = optionalFigureOf(eventLoop.p50);
   const heapLast = int(memory.heapUsedLast);
   const heapMax = int(memory.heapUsedMax);
   const rssLast = int(memory.rssLast);
@@ -193,6 +231,7 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
   const gcCount = int(gc.count);
   const gcTotal = int(gc.totalPause);
   const gcMax = int(gc.maxPause);
+  const gcKinds = gcKindsOf(gc.kinds);
   const bpEvents = int(backpressure.events);
   const bpTotal = int(backpressure.totalStall);
   const bpMax = int(backpressure.maxStall);
@@ -210,6 +249,8 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
     elMax === undefined ||
     elP99 === undefined ||
     elMean === undefined ||
+    elMin === undefined ||
+    elP50 === undefined ||
     heapLast === undefined ||
     heapMax === undefined ||
     rssLast === undefined ||
@@ -217,6 +258,7 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
     gcCount === undefined ||
     gcTotal === undefined ||
     gcMax === undefined ||
+    gcKinds === undefined ||
     bpEvents === undefined ||
     bpTotal === undefined ||
     bpMax === undefined ||
@@ -232,9 +274,20 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
     end,
     count,
     late,
-    eventLoop: { max: elMax, p99: elP99, mean: elMean },
+    eventLoop: {
+      max: elMax,
+      p99: elP99,
+      mean: elMean,
+      ...(elMin === 'absent' ? {} : { min: elMin }),
+      ...(elP50 === 'absent' ? {} : { p50: elP50 }),
+    },
     memory: { heapUsedLast: heapLast, heapUsedMax: heapMax, rssLast, rssMax },
-    gc: { count: gcCount, totalPause: gcTotal, maxPause: gcMax },
+    gc: {
+      count: gcCount,
+      totalPause: gcTotal,
+      maxPause: gcMax,
+      ...(gcKinds === 'absent' ? {} : { kinds: gcKinds }),
+    },
     backpressure: {
       events: bpEvents,
       totalStall: bpTotal,

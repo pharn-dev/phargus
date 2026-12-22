@@ -177,7 +177,10 @@ way the framework calls it.
 **Types**
 
 - `AggregatedWindow` — one aggregated time window. A window that received samples carrying
-  `suspendedMs` has `suspended: { count, totalMs }` and leaves those samples out of `eventLoop`
+  `suspendedMs` has `suspended: { count, totalMs }` and leaves those samples out of `eventLoop`.
+  `eventLoop.min`, `eventLoop.p50` and `gc.kinds` (`{ minor, major, incremental, weakcb }`) are
+  optional: only a window restored from a file written by 0.4.x or earlier lacks them.
+  [`LIMITS.md`](./LIMITS.md) section 3 says how each figure is taken from the samples
 - `Alert` — an alert the collector raised: a `ThresholdAlert` (no `kind` field) or a
   `NewSinceCommitAlert` (`kind: 'new-since-commit'`); see "New since this commit" below
 - `AlertComparison` — the comparison an alert rule applies
@@ -251,13 +254,18 @@ way the framework calls it.
 
   | Metric                                             | Unit        |
   | -------------------------------------------------- | ----------- |
-  | `eventLoop.max`, `eventLoop.p99`, `eventLoop.mean` | nanoseconds |
+  | `eventLoop.max`, `eventLoop.p99`, `eventLoop.p50`  | nanoseconds |
+  | `eventLoop.min`, `eventLoop.mean`                  | nanoseconds |
   | `memory.heapUsedLast`, `memory.heapUsedMax`        | bytes       |
   | `memory.rssLast`, `memory.rssMax`                  | bytes       |
   | `gc.count`                                         | count       |
   | `gc.totalPause`, `gc.maxPause`                     | nanoseconds |
+  | `gc.kinds.minor`, `gc.kinds.major`                 | count       |
+  | `gc.kinds.incremental`, `gc.kinds.weakcb`          | count       |
   | `backpressure.events`                              | count       |
   | `backpressure.totalStall`, `backpressure.maxStall` | nanoseconds |
+
+  A field the window lacks (see `AggregatedWindow`) reads as 0.
 
 - `comparison` — `'>'` or `'>='`.
 - `threshold` — a non-negative safe integer in the metric's unit: 50 ms is `50_000_000`, 512 MiB

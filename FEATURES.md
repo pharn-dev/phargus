@@ -49,22 +49,21 @@ Status legend:
 
 ## 2. Runtime metrics (the headline diagnostics)
 
-- 🟡 Event loop lag (min, max, mean, p50, p99 per interval; aggregated per window). Values are the
+- ✅ Event loop lag (min, max, mean, p50, p99 per interval; aggregated per window). Values are the
   delay beyond the timer interval the histogram samples at (10 ms), so an idle loop reads close to 0.
-  Min and p50 stop at the agent's sample line: the collector window keeps only `max`, `p99` and
-  `mean`, so the dashboard, alerts and OTLP never see them. The window's `max` is the largest
-  sample max, its `p99` is the largest of the samples' p99 values (not a p99 over the window), and
-  its `mean` is the mean of the samples' means, rounded down (not weighted by histogram counts).
+  The window's `max`, `p99`, `p50` and `min` are each the largest of the samples' values (so not
+  percentiles over the window, nor its smallest delay), and its `mean` is the mean of the samples'
+  means, rounded down (not weighted by histogram counts). Alerts and OTLP take all five; the
+  dashboard's lag card shows only p99 and max, on purpose.
   A process that was stopped and resumed reports `suspendedMs` instead of the stop as delay; windows
   count those samples in `suspended` and leave them out of the event-loop figures (`docs/LIMITS.md`
   §9).
 - ✅ Memory pressure (samples carry heap used/total, RSS, external and array buffers; windows keep
   the last and max heap used and RSS).
-- 🟡 GC events (count, total and max pause, by kind) from `PerformanceObserver` `gc` entries. There
-  is no `--trace-gc` text hook; the observer gives the same counts without parsing. The counts by
-  kind (`kinds`: minor, major, incremental, weakcb) stop at the agent's sample line: the collector
-  window keeps only `count`, `totalPause` and `maxPause`, so the dashboard, alerts and OTLP never
-  see them.
+- ✅ GC events (count, total and max pause, by kind) from `PerformanceObserver` `gc` entries. There
+  is no `--trace-gc` text hook; the observer gives the same counts without parsing. Collector windows
+  add up the counts by kind (`kinds`: minor, major, incremental, weakcb) beside `count`,
+  `totalPause` and `maxPause`, and the dashboard's GC card, alerts and OTLP use them.
 - ✅ Stream backpressure hotspots (where writes stall, by call site) for `Writable` subclasses,
   `fs.WriteStream`, `Duplex`, `Transform`, `PassThrough`, `net.Socket`, `tls.TLSSocket`,
   `http.ServerResponse` and `http.ClientRequest`. Collector windows keep the top 5 call sites by
@@ -138,7 +137,7 @@ Status legend:
 - ✅ OpenTelemetry export of windows (metrics) and spans (traces) as OTLP/HTTP JSON, in
   `@pharn-dev/phargus/otel`, outside the agent core. Batched sends, a bounded drop-oldest queue with
   counted and reported loss, timeouts, no redirects, bounded `close()`.
-- ✅ Every window field but the backpressure hotspots and `dropped` exported as an OTLP metric: event loop lag and memory gauges, GC count and
+- ✅ Every window field but the backpressure hotspots and `dropped` exported as an OTLP metric: event loop lag and memory gauges, GC count, counts by kind and
   pause, backpressure events and stalls, and the window's sample and late-sample counts (maxima and
   last values as gauges, per-window totals as delta sums; the list is in the README). Metrics carry
   the resource attributes `service.name`, `service.instance.id` (a per-process UUID, or

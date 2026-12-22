@@ -3,6 +3,7 @@ import type {
   AgentSample,
   BackpressureHotspot,
   ErrorRecord,
+  GcSample,
 } from '../agent/index.js';
 import { truncToNonNegativeInt } from '../agent/int.js';
 import { errorSignature, type ErrorSignatureFlag } from './error-signature.js';
@@ -36,6 +37,9 @@ export const MAX_HOTSPOT_SITE_LENGTH = 256;
  */
 export const MAX_TRACKED_SITES = 64;
 
+/** The GC kinds the agent counts, one counter each in a window's `gc.kinds`. */
+export const GC_KINDS = ['minor', 'major', 'incremental', 'weakcb'] as const;
+
 type SiteStats = { events: number; totalStall: number; maxStall: number };
 
 /** One closed aggregation window. Lag and stalls are nanoseconds, memory is bytes. All integers. */
@@ -44,9 +48,20 @@ export type AggregatedWindow = {
   end: number;
   count: number;
   late: number;
-  eventLoop: { max: number; p99: number; mean: number };
+  /**
+   * `max`, `p99`, `p50` and `min` are each the largest of the samples' values, so `p99` and `p50`
+   * are not percentiles over the window and `min` is not its smallest delay. `mean` is the mean of
+   * the samples' means, rounded down. `min` and `p50` are absent only in a window restored from a
+   * file written by 0.4.x or earlier.
+   */
+  eventLoop: { max: number; p99: number; mean: number; min?: number; p50?: number };
   memory: { heapUsedLast: number; heapUsedMax: number; rssLast: number; rssMax: number };
-  gc: { count: number; totalPause: number; maxPause: number };
+  /**
+   * `kinds` adds up the samples' counts by kind. It can total less than `count`: a collection of a
+   * kind the agent does not know counts only there. Absent only in a window restored from a file
+   * written by 0.4.x or earlier.
+   */
+  gc: { count: number; totalPause: number; maxPause: number; kinds?: GcSample['kinds'] };
   backpressure: {
     events: number;
     totalStall: number;
@@ -75,7 +90,9 @@ export type WindowAccumulator = {
   eventLoopMax: number;
   eventLoopP99Max: number;
   eventLoopMeanSum: number;
-  /** Samples whose event-loop figures went into the three above: every one not suspended. */
+  eventLoopMinMax: number;
+  eventLoopP50Max: number;
+  /** Samples whose event-loop figures went into the five above: every one not suspended. */
   eventLoopCount: number;
   suspendedCount: number;
   suspendedMs: number;
@@ -86,6 +103,7 @@ export type WindowAccumulator = {
   gcCount: number;
   gcTotalPause: number;
   gcMaxPause: number;
+  gcKinds: GcSample['kinds'];
   bpEvents: number;
   bpTotalStall: number;
   bpMaxStall: number;
@@ -112,6 +130,8 @@ export function openWindow(start: number): WindowAccumulator {
     eventLoopMax: 0,
     eventLoopP99Max: 0,
     eventLoopMeanSum: 0,
+    eventLoopMinMax: 0,
+    eventLoopP50Max: 0,
     eventLoopCount: 0,
     suspendedCount: 0,
     suspendedMs: 0,
@@ -122,6 +142,7 @@ export function openWindow(start: number): WindowAccumulator {
     gcCount: 0,
     gcTotalPause: 0,
     gcMaxPause: 0,
+    gcKinds: { minor: 0, major: 0, incremental: 0, weakcb: 0 },
     bpEvents: 0,
     bpTotalStall: 0,
     bpMaxStall: 0,
@@ -204,6 +225,17 @@ function counter(value: unknown): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
+/** Add a sample's GC counts by kind. A value that is not an object adds nothing. */
+function addGcKinds(total: GcSample['kinds'], kinds: unknown): void {
+  if (typeof kinds !== 'object' || kinds === null) {
+    return;
+  }
+  const raw = kinds as Record<string, unknown>;
+  for (const kind of GC_KINDS) {
+    total[kind] = saturatingAdd(total[kind], counter(raw[kind]));
+  }
+}
+
 /**
  * A sample's drop counters; a missing or malformed counter is 0. `errors` (handled errors over the
  * agent's cap) is kept only when above 0, as the agent writes it.
@@ -255,6 +287,9 @@ export function addSample(acc: WindowAccumulator, sample: AgentSample): void {
       acc.eventLoopMeanSum,
       truncToNonNegativeInt(sample.eventLoop.mean),
     );
+    // The record guard does not check these two: `counter` reads a missing or malformed one as 0.
+    acc.eventLoopMinMax = Math.max(acc.eventLoopMinMax, counter(sample.eventLoop.min));
+    acc.eventLoopP50Max = Math.max(acc.eventLoopP50Max, counter(sample.eventLoop.p50));
   }
   acc.heapUsedLast = heapUsed;
   acc.heapUsedMax = Math.max(acc.heapUsedMax, heapUsed);
@@ -263,6 +298,7 @@ export function addSample(acc: WindowAccumulator, sample: AgentSample): void {
   acc.gcCount = saturatingAdd(acc.gcCount, truncToNonNegativeInt(sample.gc.count));
   acc.gcTotalPause = saturatingAdd(acc.gcTotalPause, truncToNonNegativeInt(sample.gc.totalPause));
   acc.gcMaxPause = Math.max(acc.gcMaxPause, truncToNonNegativeInt(sample.gc.maxPause));
+  addGcKinds(acc.gcKinds, sample.gc.kinds);
   acc.bpEvents = saturatingAdd(acc.bpEvents, truncToNonNegativeInt(sample.backpressure.events));
   acc.bpTotalStall = saturatingAdd(
     acc.bpTotalStall,
@@ -286,6 +322,8 @@ export function closeWindow(acc: WindowAccumulator, windowMs: number): Aggregate
       max: acc.eventLoopMax,
       p99: acc.eventLoopP99Max,
       mean: acc.eventLoopCount === 0 ? 0 : Math.floor(acc.eventLoopMeanSum / acc.eventLoopCount),
+      min: acc.eventLoopMinMax,
+      p50: acc.eventLoopP50Max,
     },
     memory: {
       heapUsedLast: acc.heapUsedLast,
@@ -293,7 +331,12 @@ export function closeWindow(acc: WindowAccumulator, windowMs: number): Aggregate
       rssLast: acc.rssLast,
       rssMax: acc.rssMax,
     },
-    gc: { count: acc.gcCount, totalPause: acc.gcTotalPause, maxPause: acc.gcMaxPause },
+    gc: {
+      count: acc.gcCount,
+      totalPause: acc.gcTotalPause,
+      maxPause: acc.gcMaxPause,
+      kinds: acc.gcKinds,
+    },
     backpressure: {
       events: acc.bpEvents,
       totalStall: acc.bpTotalStall,

@@ -231,6 +231,14 @@ implemented. These are the design's inherent limits and the known gaps in what i
   `vcs.ref.head.revision` only when all of its windows (or spans) name the same commit.
 - **Windows are aggregates.** Percentiles over a time window hide what happened inside it, and
   counters use integer math, so very small or very large values are bounded by the unit chosen.
+  A window's event-loop `max`, `p99`, `p50` and `min` are each the largest of its samples' values.
+  So `p99` and `p50` are not percentiles over the window, and `min` is not the smallest delay in it
+  and can exceed `mean`, which is the mean of the samples' means, rounded down. `gc.kinds` adds up
+  the samples' counts by kind (`minor`, `major`, `incremental`, `weakcb`) and can total less than
+  `gc.count`: a collection of a kind the agent does not know counts only there. A window restored
+  from a file written by 0.4.x or earlier has no `eventLoop.min`, `eventLoop.p50` or `gc.kinds`:
+  alert rules read them as 0, the OTLP export sends no data point for them, and the dashboard hides
+  the counts by kind.
 - **Windows follow sample timestamps, not the collector's clock.** A sample whose `timestamp` is
   not a safe integer, or is more than 24 hours ahead of the collector's `Date.now()`, is
   `malformed` and counted in `collector.ignored`; past timestamps are accepted, so an old capture

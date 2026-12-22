@@ -99,6 +99,7 @@ export const APP_SCRIPT: string =
     var lagEl = document.getElementById('lag');
     var memoryEl = document.getElementById('memory');
     var gcEl = document.getElementById('gc');
+    var gcKindsEl = document.getElementById('gc-kinds');
     var backpressureEl = document.getElementById('backpressure');
     var hotspotsEl = document.getElementById('hotspots');
     var alertsEl = document.getElementById('alerts');
@@ -120,6 +121,7 @@ export const APP_SCRIPT: string =
       !lagEl ||
       !memoryEl ||
       !gcEl ||
+      !gcKindsEl ||
       !backpressureEl ||
       !hotspotsEl ||
       !alertsEl ||
@@ -165,6 +167,7 @@ export const APP_SCRIPT: string =
         ' total pause · ' +
         formatMs(w.gc.maxPause) +
         ' max';
+      renderGcKinds(w.gc.kinds);
       for (var i = 0; i < windowEndEls.length; i += 1) {
         windowEndEls[i].textContent = 'window ending ' + formatTime(w.end);
       }
@@ -177,6 +180,21 @@ export const APP_SCRIPT: string =
       renderBackpressure(w.backpressure);
       renderDropped(w.dropped || { samples: 0, spans: 0 });
       renderCommit(w.commit);
+    }
+
+    /** The latest window's collections by kind; hidden for a window that does not carry them. */
+    function renderGcKinds(kinds) {
+      gcKindsEl.hidden = !kinds;
+      gcKindsEl.textContent = kinds
+        ? kinds.minor +
+          ' minor · ' +
+          kinds.major +
+          ' major · ' +
+          kinds.incremental +
+          ' incremental · ' +
+          kinds.weakcb +
+          ' weakcb'
+        : '';
     }
 
     /** The short sha of the commit the latest window's process ran, or that it is unknown. */

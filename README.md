@@ -438,13 +438,17 @@ under [`examples/`](./examples/) that needs no framework installed.
 
 `createOtlpMetricsExporter` (or `toOtlpMetrics`) turns each collector window into one data point
 per metric, as integer `asInt` values. Gauges are stamped at the window end. Sums are delta and
-monotonic, and their interval is the window.
+monotonic, and their interval is the window. A field the window does not carry gives no point: a
+window restored from a file written by 0.4.x or earlier has no `eventLoop.min`, `eventLoop.p50` or
+`gc.kinds`.
 
 | Metric                             | Type  | Unit           | Window field              |
 | ---------------------------------- | ----- | -------------- | ------------------------- |
 | `phargus.event_loop.lag.max`       | gauge | `ns`           | `eventLoop.max`           |
 | `phargus.event_loop.lag.p99`       | gauge | `ns`           | `eventLoop.p99`           |
 | `phargus.event_loop.lag.mean`      | gauge | `ns`           | `eventLoop.mean`          |
+| `phargus.event_loop.lag.min`       | gauge | `ns`           | `eventLoop.min`           |
+| `phargus.event_loop.lag.p50`       | gauge | `ns`           | `eventLoop.p50`           |
 | `phargus.memory.heap_used.last`    | gauge | `By`           | `memory.heapUsedLast`     |
 | `phargus.memory.heap_used.max`     | gauge | `By`           | `memory.heapUsedMax`      |
 | `phargus.memory.rss.last`          | gauge | `By`           | `memory.rssLast`          |
@@ -452,6 +456,10 @@ monotonic, and their interval is the window.
 | `phargus.gc.pause.max`             | gauge | `ns`           | `gc.maxPause`             |
 | `phargus.backpressure.stall.max`   | gauge | `ns`           | `backpressure.maxStall`   |
 | `phargus.gc.count`                 | sum   | `{collection}` | `gc.count`                |
+| `phargus.gc.kinds.minor`           | sum   | `{collection}` | `gc.kinds.minor`          |
+| `phargus.gc.kinds.major`           | sum   | `{collection}` | `gc.kinds.major`          |
+| `phargus.gc.kinds.incremental`     | sum   | `{collection}` | `gc.kinds.incremental`    |
+| `phargus.gc.kinds.weakcb`          | sum   | `{collection}` | `gc.kinds.weakcb`         |
 | `phargus.gc.pause.total`           | sum   | `ns`           | `gc.totalPause`           |
 | `phargus.backpressure.events`      | sum   | `{event}`      | `backpressure.events`     |
 | `phargus.backpressure.stall.total` | sum   | `ns`           | `backpressure.totalStall` |
