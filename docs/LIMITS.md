@@ -277,12 +277,27 @@ implemented. These are the design's inherent limits and the known gaps in what i
   past that is not remembered and never fires.
 - **GC and deoptimization detail depend on Node and V8.** GC data comes from `PerformanceObserver`
   `gc` entries, whose detail varies by Node version. Deoptimization support is a parser for
-  `node --trace-deopt` output: Phargus does not start or capture that output, and the text format can
+  `node --trace-deopt` output: `phargus serve` (or `createNdjsonDecoder({ deopts: true })`) reads the
+  lines when the app runs with that flag; Phargus never sets it. The text format can
   change between V8 versions. Phargus targets the Node versions in `package.json`'s `engines` field
-  and may report less on others. The parser keeps the newest `maxEvents` events, but
-  `counts()` keeps one entry per distinct function name it has seen, with no cap: its memory grows
-  with the number of different functions in the output fed to it (each name at most one line of
-  `maxLineLength`).
+  and may report less on others. If you call `createDeoptParser` yourself, it keeps the newest
+  `maxEvents` events, but `counts()` keeps one entry per distinct function name it has seen, with no
+  cap: its memory grows with the number of different functions in the output fed to it (each name at
+  most one line of `maxLineLength`).
+- **A window's `deopts` is a short list, not a profile.**
+  - Each window keeps the top 5 functions of at most 64 tracked, with names and reasons cut to 256
+    characters. Every bailout line is in `count`. `dropped` is how many were credited to no function:
+    64 names were already tracked, or the line was unreadable or over 16,384 characters. With
+    `dropped` above 0 the top 5 may miss a function.
+  - The lines carry no time and no pid. A deopt counts in the next window to close, and every process
+    that writes to the stream is included. Input with no sample or error line has no window, so its
+    deopts count only in `decoder.invalid`. A line over `maxLineBytes` counts only in
+    `decoder.oversized`.
+  - Functions are grouped by name: unnamed ones share `(anonymous)`, there is no file or line, and
+    Node's own functions appear.
+  - Not every bailout is a problem: "prepare for on stack replacement (OSR)" is normal.
+  - If the reader stalls until the pipe is full, V8 loses part of its output. A line cut this way
+    swallows the line after it, which can be an agent sample.
 - **Heap-snapshot analysis has caps.** Files over `maxSnapshotBytes` (default 256 MiB) are refused
   before reading. The streaming parser needs the top-level keys in V8's order (`snapshot`, `nodes`,
   `strings`), keeps at most 262 144 distinct object names, and truncates names over 1 KiB.

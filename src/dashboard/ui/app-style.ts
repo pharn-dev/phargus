@@ -184,14 +184,16 @@ section {
 }
 
 #alerts,
-#regression {
+#regression,
+#deopts {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 #alerts li,
-#regression li {
+#regression li,
+#deopts li {
   padding: 6px 0;
   border-top: 1px solid var(--border);
   font-size: 0.9rem;
@@ -214,12 +216,14 @@ section {
 }
 
 #alerts li:first-child,
-#regression li:first-child {
+#regression li:first-child,
+#deopts li:first-child {
   border-top: 0;
 }
 
 #alerts-empty,
 #regression-empty,
+#deopts-empty,
 .advisory,
 #waterfall-empty {
   margin: 0;

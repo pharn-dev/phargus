@@ -100,8 +100,10 @@ with an alert rule.
    `dropped: { samples, spans }` counters.
 3. **Aggregation (collector).** `createNdjsonDecoder()` turns the byte stream into parsed objects
    with bounded memory per line, skipping and counting lines that are not JSON objects
-   (`invalid`) or are longer than `maxLineBytes` (`oversized`). `collector.consume()` takes any
-   parsed records and runs a `pipeline()` of Transform streams. A record guard comes first: it
+   (`invalid`) or are longer than `maxLineBytes` (`oversized`). With `deopts: true`, as in
+   `phargus serve`, it also emits one object per V8 `--trace-deopt` bailout line, which the window
+   aggregator adds to a bounded tally that the next window to close takes as its `deopts`.
+   `collector.consume()` takes any parsed records and runs a `pipeline()` of Transform streams. A record guard comes first: it
    forwards sample, span and error records, reads the header line's commit for the run (the collector
    attaches it to every window and span it keeps from that run), and skips and counts the rest in `collector.ignored`, as
    `foreign` (not agent data) or `malformed` (agent-shaped but unusable), with an optional

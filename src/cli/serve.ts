@@ -146,6 +146,7 @@ export async function runServe(
   const decoder = createNdjsonDecoder({
     maxLineBytes: options.maxLineBytes,
     agentOnly: true,
+    deopts: true,
     ...(options.passthrough ? { onSkipped: passthrough.onSkipped } : {}),
   });
 
