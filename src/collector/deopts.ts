@@ -61,10 +61,10 @@ function copy(text: string): string {
 }
 
 /**
- * The deopt a stdout line reports, or undefined when the line is not a bailout headline. Other
- * `--trace-deopt` lines are not deopts of their own: code named by a `[marking dependent code` line
- * bails out later with its own headline. The parser is made for this one line, so its unbounded
- * `counts()` never grows.
+ * The deopt a stdout line reports, or undefined when the line is not a bailout headline. Only
+ * bailouts count: a `[marking dependent code` line means V8 is discarding optimized code, and V8
+ * prints a bailout for it later only if the function was running (docs/LIMITS.md, section 3). The
+ * parser is made for this one line, so its unbounded `counts()` never grows.
  */
 export function parseDeoptLine(text: string): DeoptLine | undefined {
   if (!text.startsWith(BAILOUT_START)) {

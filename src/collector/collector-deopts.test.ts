@@ -2,9 +2,17 @@ import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { makeSample } from '../../test/support.js';
-import { createCollector, createNdjsonDecoder, type AggregatedWindow } from './index.js';
+import {
+  createCollector,
+  createNdjsonDecoder,
+  type AggregatedWindow,
+  type ErrorFrame,
+  type SymbolizeErrorFrames,
+} from './index.js';
 import {
   addDeopt,
   closeDeopts,
@@ -33,6 +41,16 @@ function bailout(name: string, reason = 'not a Smi'): string {
 
 const sample = (offsetMs: number): string => JSON.stringify(makeSample(T0 + offsetMs));
 
+const error = (offsetMs: number): string =>
+  JSON.stringify({
+    type: 'error',
+    pid: 1,
+    timestamp: T0 + offsetMs,
+    origin: 'uncaught',
+    class: 'TypeError',
+    frames: [{ file: '/app/a.js', line: 1, column: 1 }],
+  });
+
 type Run = {
   windows: AggregatedWindow[];
   invalid: number;
@@ -41,13 +59,20 @@ type Run = {
 };
 
 /** Feeds the lines through the decoder into `consume()`, as `phargus serve` does. */
-async function run(lines: Iterable<string>, deopts = true): Promise<Run> {
+async function run(
+  lines: Iterable<string>,
+  {
+    deopts = true,
+    ...collectorOptions
+  }: { deopts?: boolean; symbolizeErrorFrames?: SymbolizeErrorFrames } = {},
+): Promise<Run> {
   const skipped: string[] = [];
   const ignored: string[] = [];
   const collector = createCollector({
     windowMs: WINDOW_MS,
     capacity: 10,
     onIgnored: (_record, reason) => ignored.push(reason),
+    ...collectorOptions,
   });
   const decoder = createNdjsonDecoder({
     deopts,
@@ -63,30 +88,70 @@ const deoptsOf = (result: Run): (AggregatedWindow['deopts'] | undefined)[] =>
   result.windows.map((window) => window.deopts);
 
 describe('parseDeoptLine', () => {
-  it('reads the name and reason of every bailout headline in the Node 22 and Node 24 captures', () => {
-    const read = (name: string): (string | undefined)[][] =>
-      fixtureLines(name)
-        .map(parseDeoptLine)
-        .filter((line) => line !== undefined)
-        .map((line) => [line.name, line.reason]);
-    expect(read('node22.txt').slice(0, 2)).toEqual([
-      ['add', 'not a Smi'],
-      ['(anonymous)', 'Insufficient type feedback for compare operation'],
-    ]);
-    expect(read('node24.txt').slice(0, 3)).toEqual([
-      ['(anonymous)', 'Insufficient type feedback for call'],
-      ['add', 'not a Smi'],
-      ['getX', 'wrong map'],
-    ]);
-    for (const name of ['node22-verbose.txt', 'node24-verbose.txt', 'lazy22-verbose.txt']) {
-      const headlines = fixtureLines(name).filter((line) => line.startsWith('[bailout ('));
-      expect(headlines.length, name).toBeGreaterThan(0);
-      expect(read(name), name).toHaveLength(headlines.length);
-      expect(
-        read(name).every(([fn]) => fn !== undefined),
-        name,
-      ).toBe(true);
-    }
+  const CALL = 'Insufficient type feedback for call';
+  const COMPARE = 'Insufficient type feedback for compare operation';
+  const LITERAL = 'Insufficient type feedback for object literal';
+
+  it.each<[string, [name: string, reason: string][]]>([
+    [
+      'node22.txt',
+      [
+        ['add', 'not a Smi'],
+        ['(anonymous)', COMPARE],
+        ['(anonymous)', CALL],
+        ['getX', 'wrong map'],
+        ['(anonymous)', CALL],
+        ['arr', 'out of bounds'],
+      ],
+    ],
+    [
+      'node24.txt',
+      [
+        ['(anonymous)', CALL],
+        ['add', 'not a Smi'],
+        ['getX', 'wrong map'],
+        ['(anonymous)', CALL],
+        ['arr', 'out of bounds'],
+      ],
+    ],
+    [
+      'node22-verbose.txt',
+      [
+        ['(anonymous)', CALL],
+        ['add', 'not a Smi'],
+        ['(anonymous)', COMPARE],
+        ['(anonymous)', CALL],
+        ['getX', 'wrong map'],
+        ['(anonymous)', CALL],
+        ['arr', 'out of bounds'],
+      ],
+    ],
+    [
+      'node24-verbose.txt',
+      [
+        ['(anonymous)', CALL],
+        ['add', 'not a Smi'],
+        ['(anonymous)', COMPARE],
+        ['(anonymous)', LITERAL],
+        ['getX', 'wrong map'],
+        ['(anonymous)', CALL],
+        ['arr', 'out of bounds'],
+      ],
+    ],
+    ['lazy22-verbose.txt', [['outer', CALL]]],
+    [
+      'lazy24-verbose.txt',
+      [
+        ['(anonymous)', CALL],
+        ['outer', CALL],
+      ],
+    ],
+  ])('reads the name and reason of every bailout headline in %s', (file, expected) => {
+    const read = fixtureLines(file)
+      .map(parseDeoptLine)
+      .filter((line) => line !== undefined)
+      .map((line) => [line.name, line.reason]);
+    expect(read).toEqual(expected);
   });
 
   it('is undefined for every line that is not a bailout headline', () => {
@@ -118,6 +183,24 @@ describe('parseDeoptLine', () => {
     const parsed = parseDeoptLine(bailout('n'.repeat(1000), 'r'.repeat(1000)));
     expect(parsed?.name).toBe('n'.repeat(MAX_DEOPT_STRING_LENGTH));
     expect(parsed?.reason).toBe('r'.repeat(MAX_DEOPT_STRING_LENGTH));
+  });
+
+  it('keeps no reference to the line it read', () => {
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    const kept: (DeoptLine | undefined)[] = [];
+    gc();
+    const before = process.memoryUsage().heapUsed;
+    for (let i = 0; i < 1000; i += 1) {
+      // Strings of 13 characters or more: V8 copies a shorter slice anyway.
+      const line = bailout(`aLongFunctionName${String(i)}`, 'Insufficient type feedback for call');
+      kept.push(parseDeoptLine(line.padEnd(16_384)));
+    }
+    gc();
+    const keptMiB = (process.memoryUsage().heapUsed - before) / 1_048_576;
+    expect(kept.at(-1)?.name).toBe('aLongFunctionName999');
+    // 1,000 lines of 16 KiB: about 0.2 MiB with copies, 15.6 MiB with slices.
+    expect(keptMiB).toBeLessThan(4);
   });
 });
 
@@ -203,7 +286,7 @@ describe('deopts in collector windows', () => {
   });
 
   it('adds no deopts key without the decoder option', async () => {
-    const result = await run([bailout('add'), sample(0)], false);
+    const result = await run([bailout('add'), sample(0)], { deopts: false });
     expect(result.windows).toHaveLength(1);
     expect(result.windows[0]).not.toHaveProperty('deopts');
   });
@@ -219,6 +302,35 @@ describe('deopts in collector windows', () => {
   it('counts a line it cannot read in count and dropped', async () => {
     const result = await run([bailout('add').slice(0, 60), sample(0)]);
     expect(deoptsOf(result)).toEqual([{ count: 1, dropped: 1, functions: [] }]);
+  });
+
+  it('counts deopts while the collector symbolizes error frames', async () => {
+    const result = await run([bailout('add'), sample(0), error(1), bailout('add')], {
+      symbolizeErrorFrames: (frames) =>
+        Promise.resolve(frames.map((frame): ErrorFrame => ({ ...frame, inApp: false }))),
+    });
+    expect(result.windows).toHaveLength(1);
+    expect(result.windows[0]?.errors?.items[0]?.frames[0]?.inApp).toBe(false);
+    expect(result.windows[0]?.deopts).toEqual({
+      count: 2,
+      dropped: 0,
+      functions: [{ name: 'add', count: 2, reason: 'not a Smi' }],
+    });
+    expect(result.ignored).toEqual([]);
+  });
+
+  it('puts deopts in a window that holds only errors', async () => {
+    const result = await run([bailout('add'), error(0)]);
+    expect(result.windows).toHaveLength(1);
+    expect(result.windows[0]).toMatchObject({
+      count: 0,
+      errors: { count: 1 },
+      deopts: {
+        count: 1,
+        dropped: 0,
+        functions: [{ name: 'add', count: 1, reason: 'not a Smi' }],
+      },
+    });
   });
 });
 

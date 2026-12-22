@@ -15,7 +15,7 @@ export const APP_SCRIPT: string =
 
   var MAX_ALERTS = 20;
   var MAX_ERRORS = 20;
-  var MAX_DEOPTS = 20;
+  var MAX_DEOPT_WINDOWS = 20;
   var MAX_TRACES = 20;
   var MAX_SPANS = 500;
   var MAX_WINDOWS = 300;
@@ -760,43 +760,34 @@ export const APP_SCRIPT: string =
       errorsEmptyEl.hidden = false;
     }
 
-    function addDeoptLine(text) {
-      var item = document.createElement('li');
-      item.textContent = text;
-      deoptsEl.insertBefore(item, deoptsEl.firstChild);
-    }
-
-    /** Lists a window's deoptimized functions, the latest window first and its top function first. */
+    /** Lists a window's deoptimized functions as one item, so old windows leave the list whole. */
     function addDeopts(w) {
       var deopts = w.deopts;
       if (!deopts || !deopts.functions) {
         return;
       }
-      var listed = 0;
+      var item = document.createElement('li');
+      function addLine(text) {
+        var line = document.createElement('div');
+        line.textContent = formatTime(w.end) + ' ' + text;
+        item.appendChild(line);
+      }
+      var more = deopts.count;
       for (var i = 0; i < deopts.functions.length; i += 1) {
-        listed += deopts.functions[i].count;
-      }
-      // Each line goes in at the top, so they are added last to first.
-      if (deopts.count > listed) {
-        addDeoptLine('+' + (deopts.count - listed) + ' more in this window');
-      }
-      for (var j = deopts.functions.length - 1; j >= 0; j -= 1) {
-        var f = deopts.functions[j];
-        addDeoptLine(
-          formatTime(w.end) +
-            ' ' +
-            f.name +
-            ' — ' +
-            f.count +
-            (f.count === 1 ? ' deopt' : ' deopts') +
-            ' · ' +
-            f.reason,
+        var f = deopts.functions[i];
+        more -= f.count;
+        addLine(
+          f.name + ' — ' + f.count + (f.count === 1 ? ' deopt' : ' deopts') + ' · ' + f.reason,
         );
       }
-      while (deoptsEl.children.length > MAX_DEOPTS) {
+      if (more > 0) {
+        addLine('+' + more + (more === 1 ? ' more deopt' : ' more deopts'));
+      }
+      deoptsEl.insertBefore(item, deoptsEl.firstChild);
+      while (deoptsEl.children.length > MAX_DEOPT_WINDOWS) {
         deoptsEl.removeChild(deoptsEl.lastChild);
       }
-      deoptsEmptyEl.hidden = deoptsEl.children.length > 0;
+      deoptsEmptyEl.hidden = true;
     }
 
     function clearDeopts() {

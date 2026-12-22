@@ -31,8 +31,8 @@ All notable changes to Phargus are recorded here. The format follows
   `count`, the top 5 `functions` with a count and the latest reason, and `dropped`, the bailouts
   credited to no function (at most 64 names are tracked). The dashboard has a Deoptimizations
   list. The lines still pass through to stdout and still count in `decoder.invalid`. For library
-  users it is the `deopts` option of `createNdjsonDecoder`, off by default. It is not an alert metric and not in
-  the OTLP export.
+  users it is the `deopts` option of `createNdjsonDecoder`, off by default. It is not an alert
+  metric and not in the OTLP export.
 
 ### Security
 

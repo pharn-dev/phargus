@@ -22,12 +22,13 @@ export type WindowAggregatorOptions = { windowMs: number };
 export const MAX_LATE_WINDOWS = 60;
 
 /**
- * Object-mode Transform: AgentSample, ErrorRecord and DeoptLine in, AggregatedWindow out, one window per aligned
- * interval. Samples choose the windows. An error line goes to the window open when it arrives,
- * whatever its timestamp, so a process's last error lands in the window of its last samples; it
- * opens a window, at its own time, only when none is open. A deopt line carries no time: it goes to
- * the next window to close and never opens one, so deopts before the first sample land in the first
- * window, and input with no sample or error line has no window to list them.
+ * Object-mode Transform: AgentSample, ErrorRecord and DeoptLine in, AggregatedWindow out, one
+ * window per aligned interval. Samples choose the windows. An error line goes to the window open
+ * when it arrives, whatever its timestamp, so a process's last error lands in the window of its
+ * last samples; it opens a window, at its own time, only when none is open. A deopt line carries
+ * no time: it goes to the next window to close and never opens one, so deopts before the first
+ * sample land in the first window, and input with no sample or error line has no window to list
+ * them.
  */
 export function createWindowAggregator(options: WindowAggregatorOptions): Transform {
   const { windowMs } = options;

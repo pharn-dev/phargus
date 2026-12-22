@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import type { WindowDeopts } from '../collector/index.js';
 import { APP_SCRIPT } from './ui/app-script.js';
 import { renderPage } from './ui/page.js';
 
@@ -24,17 +25,11 @@ type HappyDomModule = {
   Window: new (options: { url: string; settings: Record<string, boolean> }) => TestWindow;
 };
 
-type Deopts = {
-  count: number;
-  dropped: number;
-  functions: { name: string; count: number; reason: string }[];
-};
-
 const END = 1_700_000_001_000;
 const TIME = new Date(END).toISOString();
 
 /** A window event ending at `end`, with `deopts` when given. */
-function windowFrame(deopts?: Deopts, end = END, count = 10): string {
+function windowFrame(deopts?: WindowDeopts, end = END, count = 10): string {
   const w = {
     start: end - 1000,
     end,
@@ -65,7 +60,8 @@ type Page = {
   /** Ends the open connection; the page's retry then runs without its delay. */
   disconnect: () => void;
   connections: () => number;
-  items: () => (string | null)[];
+  /** The lines of each item, one item per window. */
+  items: () => (string | null)[][];
   emptyHidden: () => boolean;
   document: TestWindow['document'];
 };
@@ -126,14 +122,15 @@ async function openPage(): Promise<Page> {
     send: (frame) => controllers.at(-1)?.enqueue(encoder.encode(frame)),
     disconnect: () => controllers.at(-1)?.close(),
     connections: () => controllers.length,
-    items: () => Array.from(list.children, (item) => item.textContent),
+    items: () =>
+      Array.from(list.children, (item) => Array.from(item.children, (line) => line.textContent)),
     emptyHidden: () => empty.hidden,
     document,
   };
 }
 
 describe('dashboard deoptimizations list', () => {
-  it('lists the top function first, the latest window first, and what a window left out', async () => {
+  it('lists one item per window, the latest first, and what a window left out', async () => {
     const page = await openPage();
     page.send(
       windowFrame({
@@ -145,13 +142,13 @@ describe('dashboard deoptimizations list', () => {
         ],
       }),
     );
-    await until(() => page.items().length === 3, 'the first window');
+    await until(() => page.items().length === 1, 'the first window');
     const first = [
       `${TIME} addNumbers — 3 deopts · not a Smi`,
       `${TIME} getX — 1 deopt · wrong map`,
-      '+5 more in this window',
+      `${TIME} +5 more deopts`,
     ];
-    expect(page.items()).toEqual(first);
+    expect(page.items()).toEqual([first]);
     expect(page.emptyHidden()).toBe(true);
 
     page.send(windowFrame(undefined, END + 1000));
@@ -161,10 +158,10 @@ describe('dashboard deoptimizations list', () => {
         END + 2000,
       ),
     );
-    await until(() => page.items().length === 4, 'the later window');
+    await until(() => page.items().length === 2, 'the later window');
     expect(page.items()).toEqual([
-      `${new Date(END + 2000).toISOString()} sub — 1 deopt · overflow`,
-      ...first,
+      [`${new Date(END + 2000).toISOString()} sub — 1 deopt · overflow`],
+      first,
     ]);
   });
 
@@ -178,23 +175,40 @@ describe('dashboard deoptimizations list', () => {
       ),
     );
     await until(() => page.items().length === 1, 'the window');
-    expect(page.items()).toEqual([`${TIME} add — 1 deopt · not a Smi`]);
+    expect(page.items()).toEqual([[`${TIME} add — 1 deopt · not a Smi`]]);
   });
 
-  it('keeps 20 lines at most', async () => {
+  it('gives the time and the count of a window that lists no function', async () => {
     const page = await openPage();
+    page.send(windowFrame({ count: 1, dropped: 1, functions: [] }));
+    page.send(windowFrame({ count: 2, dropped: 2, functions: [] }, END + 1000));
+    await until(() => page.items().length === 2, 'both windows');
+    expect(page.items()).toEqual([
+      [`${new Date(END + 1000).toISOString()} +2 more deopts`],
+      [`${TIME} +1 more deopt`],
+    ]);
+    expect(page.emptyHidden()).toBe(true);
+  });
+
+  it('keeps the last 20 windows, each one whole', async () => {
+    const page = await openPage();
+    const names = (i: number): string[] =>
+      Array.from({ length: 5 }, (_, j) => `fn${String(i)}_${String(j)}`);
     for (let i = 0; i < 25; i += 1) {
       page.send(
         windowFrame({
-          count: 1,
-          dropped: 0,
-          functions: [{ name: `fn${String(i)}`, count: 1, reason: 'not a Smi' }],
+          count: 7,
+          dropped: 1,
+          functions: names(i).map((name) => ({ name, count: 1, reason: 'not a Smi' })),
         }),
       );
     }
-    await until(() => page.items()[0]?.includes('fn24') === true, 'the last window');
+    await until(() => page.items()[0]?.[0]?.includes('fn24_0') === true, 'the last window');
     expect(page.items()).toHaveLength(20);
-    expect(page.items().at(-1)).toContain('fn5 ');
+    expect(page.items().at(-1)).toEqual([
+      ...names(5).map((name) => `${TIME} ${name} — 1 deopt · not a Smi`),
+      `${TIME} +2 more deopts`,
+    ]);
   });
 
   it('shows markup in a function name as text', async () => {
@@ -204,7 +218,7 @@ describe('dashboard deoptimizations list', () => {
       windowFrame({ count: 1, dropped: 0, functions: [{ name, count: 1, reason: '<b>r</b>' }] }),
     );
     await until(() => page.items().length === 1, 'the window');
-    expect(page.items()).toEqual([`${TIME} ${name} — 1 deopt · <b>r</b>`]);
+    expect(page.items()).toEqual([[`${TIME} ${name} — 1 deopt · <b>r</b>`]]);
     expect(page.document.querySelectorAll('#deopts img, #deopts b')).toHaveLength(0);
   });
 

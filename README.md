@@ -177,11 +177,11 @@ phargus serve [options] [file|-]
   stderr line and the server keeps running.
 - **Deoptimized functions.** Run the app with
   `node --trace-deopt --import @pharn-dev/phargus/agent app.mjs | npx phargus serve` and the
-  dashboard lists the functions V8 deoptimized, with a count and the latest reason. It is automatic
-  when those lines appear. The flag must be on the command line (`NODE_OPTIONS` refuses it) and the
-  agent must write to stdout, where V8 prints. The lines still pass through to the terminal and
-  still count in `decoder.invalid`. Use it to investigate, not all the time; see
-  [`docs/LIMITS.md`](./docs/LIMITS.md) section 3.
+  dashboard lists the functions that bailed out of optimized code, with a count and the latest
+  reason. `phargus serve` needs no option for it. Put the flag on the command line; `NODE_OPTIONS`
+  refuses it. The agent must write to stdout, where V8 prints. The lines still pass through to the
+  terminal and still count in `decoder.invalid`. Use it to investigate, not all the time: V8's lines
+  can break agent lines, which are then lost. See [`docs/LIMITS.md`](./docs/LIMITS.md) section 3.
 - **Alerts from the command line.** `--alert '<metric><op><threshold>[:<windows>]'` defines a
   collector alert rule; repeat the flag for several rules. `<metric>` is a window field such as
   `eventLoop.p99`, `eventLoop.max`, `memory.rssLast`, `gc.maxPause` or `backpressure.maxStall`
@@ -260,7 +260,7 @@ import { createDashboardServer } from '@pharn-dev/phargus/dashboard';
 const collector = createCollector({ windowMs: 1000, capacity: 300 });
 const dashboard = await createDashboardServer({ collector, host: '127.0.0.1', port: 7070 });
 process.stderr.write(`phargus dashboard on ${dashboard.url}\n`);
-const decoder = createNdjsonDecoder();
+const decoder = createNdjsonDecoder({ deopts: true });
 await pipeline(process.stdin, decoder, (records) => collector.consume(records));
 ```
 
@@ -272,8 +272,8 @@ as `collector.ignored`. Neither is thrown. Pass `onSkipped` to `createNdjsonDeco
 to `createCollector` to see each skipped line or record. With `createNdjsonDecoder({ agentOnly:
 true })` the decoder skips JSON objects that are not agent records itself, counts them as
 `foreign` and reports them through `onSkipped` with their raw line, in input order with the text
-lines; this is how `phargus serve` passes the app's output through. With `deopts: true`, which
-`phargus serve` also sets, the decoder hands V8's `--trace-deopt` bailout lines to the collector,
+lines; this is how `phargus serve` passes the app's output through. With `deopts: true`, as above
+and in `phargus serve`, the decoder hands V8's `--trace-deopt` bailout lines to the collector,
 which counts them in each window's `deopts`.
 
 [`examples/express-app`](./examples/express-app) is the complete version: it forks the app, reads
@@ -439,7 +439,7 @@ under [`examples/`](./examples/) that needs no framework installed.
 | **Loss accounting** | Output queues are bounded and drop the oldest lines; every sample line carries cumulative `dropped: { samples, spans }` counters (plus `errors` once handled errors went over the cap)                                                                                                                                                                                                                                                                                                                                                           | `@pharn-dev/phargus/agent`         |
 | **V8 and memory**   | On-demand heap snapshots (`takeHeapSnapshot`), allocation sampling (`sampleAllocations`) and a `node --trace-deopt` output parser (`createDeoptParser`; `phargus serve` uses it for the lines on its input); snapshot summaries, diffs and stack-trace symbolization in a Worker Thread pool come from `@pharn-dev/phargus/analyzer`                                                                                                                                                                                                             | `@pharn-dev/phargus/agent`         |
 | **Collector**       | Fixed time windows with integer math, threshold alerts, alert sinks (stdout, file, webhook), opt-in persistence of recent windows to an append-only file                                                                                                                                                                                                                                                                                                                                                                                         | `@pharn-dev/phargus/collector`     |
-| **Dashboard**       | Vanilla JS, no framework, no bundler, live over Server-Sent Events: latest event loop, memory, GC and backpressure figures, or those of a picked time range, with the top stalling call sites, uncaught and handled errors, alerts, and a waterfall of recent requests                                                                                                                                                                                                                                                                           | `@pharn-dev/phargus/dashboard`     |
+| **Dashboard**       | Vanilla JS, no framework, no bundler, live over Server-Sent Events: latest event loop, memory, GC and backpressure figures, or those of a picked time range, with the top stalling call sites, uncaught and handled errors, alerts, deoptimized functions, and a waterfall of recent requests                                                                                                                                                                                                                                                    | `@pharn-dev/phargus/dashboard`     |
 | **Custom rules**    | User rules run in an `isolated-vm` sandbox in a child process, with a memory limit, a timeout and capped results. `isolated-vm` is an optional peer dependency                                                                                                                                                                                                                                                                                                                                                                                   | `@pharn-dev/phargus/plugin-runner` |
 | **OpenTelemetry**   | Opt-in OTLP/HTTP JSON export of windows as metrics and spans as traces, batched into bounded requests with dropped items counted, using Node core `fetch` only                                                                                                                                                                                                                                                                                                                                                                                   | `@pharn-dev/phargus/otel`          |
 

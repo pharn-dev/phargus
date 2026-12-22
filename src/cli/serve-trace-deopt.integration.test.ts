@@ -17,8 +17,6 @@ import {
   windowsOf,
 } from '../../test/support.js';
 import type { AggregatedWindow } from '../collector/index.js';
-import { APP_SCRIPT } from '../dashboard/ui/app-script.js';
-import { renderPage } from '../dashboard/ui/page.js';
 
 const AGENT_ENTRY = join(repoRoot, 'dist', 'esm', 'agent', 'auto.js');
 const WAIT_MS = 60_000;
@@ -47,8 +45,18 @@ type HappyDomModule = {
   Window: new (options: { url: string; settings: Record<string, boolean> }) => TestWindow;
 };
 
-/** The text of the dashboard's deoptimizations list once the page has read `sseBody`. */
-async function deoptsShownFor(sseBody: string): Promise<string> {
+/** The body the running CLI serves at `path`. */
+async function served(port: number, path: string): Promise<string> {
+  const response = await openEvents(port, {}, path);
+  await response.ended;
+  expect(response.statusCode, path).toBe(200);
+  return response.body();
+}
+
+/** The text of the served page's deoptimizations list once the page has read `sseBody`. */
+async function deoptsShownFor(port: number, sseBody: string): Promise<string> {
+  const html = await served(port, '/');
+  const appScript = await served(port, '/app.js');
   const happyDom = (await import('happy-dom')) as unknown as HappyDomModule;
   const window = new happyDom.Window({
     url: 'http://dashboard.test/',
@@ -72,9 +80,9 @@ async function deoptsShownFor(sseBody: string): Promise<string> {
       fetch: () => Promise.resolve({ status: 200, ok: true, body }),
     });
     const document = window.document;
-    document.write(renderPage());
+    document.write(html);
     const script = document.createElement('script');
-    script.textContent = APP_SCRIPT;
+    script.textContent = appScript;
     document.body?.appendChild(script);
     const shown = (): string => document.getElementById('deopts')?.textContent ?? '';
     await waitFor(() => shown() !== '', 5_000, 'the page to list a deopt');
@@ -105,7 +113,8 @@ describe('phargus serve with node --trace-deopt', () => {
       );
       void pipeline(app.child.stdout, cli.child.stdin).catch(() => undefined);
 
-      const events = await openEvents(await waitForPort(cli));
+      const port = await waitForPort(cli);
+      const events = await openEvents(port);
       const listed = (): { name: string; count: number; reason: string } | undefined =>
         (windowsOf(events) as AggregatedWindow[])
           .flatMap((window) => window.deopts?.functions ?? [])
@@ -121,7 +130,7 @@ describe('phargus serve with node --trace-deopt', () => {
 
       expect(listed()?.count).toBeGreaterThanOrEqual(1);
       expect(listed()?.reason).not.toBe('');
-      expect(await deoptsShownFor(events.body())).toContain('addNumbers');
+      expect(await deoptsShownFor(port, events.body())).toContain('addNumbers');
       await waitFor(
         () => cli.stdout().includes('[bailout ('),
         WAIT_MS,

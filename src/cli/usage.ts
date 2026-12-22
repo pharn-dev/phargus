@@ -20,8 +20,8 @@ Agent lines, lines over --max-line-bytes and malformed agent records are not ech
 input is never echoed. Past 1 MiB waiting to be written, lines are dropped and counted; a
 closed stdout stops the passthrough with one stderr line.
 
-Deopts: with node --trace-deopt, the deoptimization lines V8 prints to the same stdout are
-counted into windows, and the dashboard lists the functions. Nothing to turn on here.
+Deopts: with node --trace-deopt, the bailout lines V8 prints to the same stdout are counted
+into windows, and the dashboard lists the functions. Nothing to turn on here.
 
 Options:
   --port <n>             Port to listen on, 0 to 65535 (default: 7070; 0 picks a free port)

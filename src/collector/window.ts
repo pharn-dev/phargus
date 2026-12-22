@@ -83,7 +83,8 @@ export type AggregatedWindow = {
   suspended?: { count: number; totalMs: number };
   /**
    * V8 `--trace-deopt` bailout lines received since the previous window closed; absent when there
-   * were none. The lines carry no time and no pid, so every process on the stream counts.
+   * were none. The lines carry no time and no pid, so every process and worker thread on the stream
+   * counts.
    */
   deopts?: WindowDeopts;
 };

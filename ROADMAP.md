@@ -12,9 +12,8 @@ Calendar is yours to set; the ordering is the point.
 Where the built code differs from a step's wording below:
 
 - S1: GC events come from a `PerformanceObserver`, not a `--trace-gc` hook.
-- S5: `phargus serve` counts the `--trace-deopt` bailout lines of an app started with that flag; Phargus
-  never sets the flag. Allocations: sampling
-  only, no allocation timeline.
+- S5: `phargus serve` counts the `--trace-deopt` bailout lines of an app started with that flag;
+  Phargus never sets the flag. Allocations: sampling only, no allocation timeline.
 
 ---
 
