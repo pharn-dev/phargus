@@ -150,7 +150,7 @@
     "eslint-config-prettier": "^10.2.0",
     "globals": "^17.15.0",
     "happy-dom": "^21.0.4",
-    "isolated-vm": "^6.2.0",
+    "isolated-vm": "^7.0.3",
     "prettier": "^3.10.3",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.76.0",
