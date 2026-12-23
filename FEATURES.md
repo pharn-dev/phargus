@@ -77,9 +77,9 @@ Status legend:
   and other entry points get no span.
 - 🟡 Route templates: with the middlewares of `@pharn-dev/phargus/express`, a request's span and error
   lines carry `route` when a route had matched by the time the line is written: its pattern as the app
-  declares it (`/users/:id`), not the path of the request. The commit comparison (§4) and the
-  dashboard use it. Missing: the mount path of a mounted router, other frameworks, and any use of it
-  in OTLP.
+  declares it (`/users/:id`), not the path of the request. The commit comparison (§4), the
+  dashboard and the OTLP `metadata` profile use it. Missing: the mount path of a mounted router and
+  other frameworks.
 - ✅ Loss accounting: bounded output lanes with `dropped: { samples, spans }` on every sample line,
   plus `errors` (handled errors over `captureError`'s cap) once it is above 0.
 - ✅ Uncaught errors: an uncaught exception or unhandled rejection is written as one `error` line
@@ -157,6 +157,12 @@ Status legend:
   resource attributes `service.name`, `service.instance.id` (a per-process UUID, or
   `serviceInstanceId`), `host.name` and `process.pid`, and `vcs.ref.head.revision` when every window
   of the request names the same commit (spans the same, beside `service.name`).
+- ✅ OTLP `metadata` profile (CORE-1130), on both exporters: no request path, host name or pid, and
+  spans named by method and by a route template that does not look private; a `commit` that is not one
+  is left out, and a `serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8 goes as a hash.
+  Forced, whatever the endpoint, once the process has a pharn.dev key, in the environment or passed in
+  code. A test plants secrets, emails, tokens and paths in requests, a declared route and errors and
+  finds none in any OTLP or pharn.dev body.
 - ✅ Optional link to pharn.dev, in `@pharn-dev/phargus/pharn`, outside the agent core: off until a
   key is set (`phargus serve` reads `PHARGUS_PHARN_KEY`), it groups each 10 s interval's errors by
   signature and sends one request with, per group, class, code, origin, frames (repository-relative

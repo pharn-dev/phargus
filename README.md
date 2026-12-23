@@ -526,6 +526,44 @@ is the collector process you wire the exporter into, not the monitored app, so t
 collector; set `serviceInstanceId` when you need to tell the monitored instances apart.
 Otherwise the trace exporter's resource carries `service.name` only.
 
+#### What each profile sends
+
+Both exporters take `profile: 'default'` (the default) or `profile: 'metadata'`:
+
+| Sent                                             | `default`       | `metadata`                                                                                                  |
+| ------------------------------------------------ | --------------- | ----------------------------------------------------------------------------------------------------------- |
+| Span name                                        | method and path | the method, then `http.route` when it is sent                                                               |
+| `http.request.method`                            | yes             | yes; anything that is not an HTTP method is `_OTHER`, in a span `HTTP`                                      |
+| `url.path` (the raw path, first 256 characters)  | yes             | no                                                                                                          |
+| `http.route` (`/users/:id`)                      | no              | when the span has one ([Express](./docs/API.md#pharn-devphargusexpress)) that does not look private (below) |
+| Span ids, start, end, status                     | yes             | yes                                                                                                         |
+| `service.name`, commit (`vcs.ref.head.revision`) | yes             | yes; a commit only when it is 7 to 40 hexadecimal characters                                                |
+| `service.instance.id` (metrics)                  | yes             | yes; one you set goes as a hash of it, unless it is a UUID of version 4, 5, 7 or 8                          |
+| `host.name`, `process.pid` (metrics)             | yes             | no                                                                                                          |
+| The metrics above                                | yes             | yes                                                                                                         |
+
+Neither sends a query string, a header, a body or anything about an error. `serviceName` is sent as
+you set it, and so is `serviceInstanceId` with the `default` profile. With `metadata`, a
+`serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8, such as a host name, is sent as a UUID
+made from its SHA-256; versions 1 and 6 can hold the machine's MAC address. The same value always
+gives the same UUID, so instances stay apart. It does not show the name, but someone who guesses the
+name can confirm it; a random UUID (the default) rules that out.
+
+The `metadata` profile leaves out a route template that is empty or holds whitespace, a control
+character, an email address, a query (`?name=value`), a UUID, 9 or more digits in a row, or a run that
+looks like a random token (a route declared as `'/webhook/' + secret`). The span is then named by its
+method alone. This is a heuristic: a short or word-like secret in a route is sent.
+
+The `metadata` profile is forced, whatever `profile` says and whatever the endpoint, once the process
+has a pharn.dev key: `PHARGUS_PHARN_KEY` or `PHARGUS_PHARN_PREVIEW_KEY` in its environment, or a key
+your code passes to `@pharn-dev/phargus/pharn`. An exporter looks for a key when it is created and
+again for each batch, so one that dotenv loads later counts from the next batch on. Removing the key
+does not turn the profile off again. That covers every OTLP exporter in the process, one that sends to
+another backend included. An endpoint on `pharn.dev` forces it too.
+
+Phargus cannot see a pharn.dev key that you pass only in `headers` and send through a proxy, nor one
+in `reportNextError`'s options before the first error it sends: set `profile: 'metadata'` yourself.
+
 ---
 
 ## How it fits together
@@ -557,7 +595,8 @@ CommonJS. `analyzer` runs its CPU-heavy work in Worker Threads. See
 Nothing above needs an account, and nothing leaves your machine. If you have a pharn.dev
 workspace, `phargus serve` can send it your errors, grouped by
 [signature](./docs/API.md#pharn-devpharguscollector), so it can point at the line and the commit.
-It is off until you set a key, and only `phargus serve` reads it (the agent ignores it):
+It is off until you set a key, and only `phargus serve` sends with it (the agent ignores it, and
+the OTLP exporters read it only to force their [`metadata` profile](#what-each-profile-sends)):
 
 ```bash
 node --import @pharn-dev/phargus/agent app.mjs | PHARGUS_PHARN_KEY=<key> npx phargus serve --repo-root .
@@ -568,8 +607,8 @@ class, code, origin (`uncaught`, `rejection`, `handled`), frames (repository-rel
 column, function name), commit, count, first and last seen, per commit the number of requests it
 served (a count only, marked as a lower bound when the agent dropped spans), and once the Node.js
 version. Never the
-message, the stack text, variable values, request paths, headers, host names or absolute paths:
-the payload is built from an allow-list and checked against
+message, the stack text, variable values, request paths, headers, host names or absolute paths, nor
+a class name, code or function name that looks like a random token. The payload is built from an allow-list and checked against
 [`docs/schema/production-errors.v1.json`](./docs/schema/production-errors.v1.json). It speaks HTTPS
 only, follows no redirect, and a slow or failing pharn.dev costs `phargus serve` a counter
 (`pharn.dropped` on its `counts:` line), never your app's requests. The rules are in

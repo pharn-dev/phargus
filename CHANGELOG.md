@@ -17,8 +17,8 @@ All notable changes to Phargus are recorded here. The format follows
   Express 4 was checked by hand.
 - Span and error lines carry an optional `route`, the matched route's pattern as the app declares it
   (`/users/:id`), not the path of the request (CORE-1135). It is present only with the Express
-  middlewares, the mount path of a mounted router is left out, and the collector keeps it. It is not
-  in the OTLP export or in what is sent to pharn.dev.
+  middlewares, the mount path of a mounted router is left out, and the collector keeps it. The OTLP
+  export sends it with the `metadata` profile only, and pharn.dev is not sent it.
 - The commit regression report compares request time per route template (CORE-1325). A route is a
   `regression` when both commits have at least 20 windows with a request of it and its median rose by
   at least 25 % and at least 5 ms; the dashboard lists it under "Since the last commit change". Each
@@ -26,8 +26,26 @@ All notable changes to Phargus are recorded here. The format follows
   templates), which `persist` stores, older files simply lack and `GET /windows` leaves out; the
   report has the new optional `routes` key. Requests without a template are not compared.
 
+- `profile: 'metadata'` on both OTLP exporters, `toOtlpMetrics` and `toOtlpTraces` (CORE-1130): no
+  `url.path`, `host.name` or `process.pid`, and a span named by its method, plus its route template
+  (also `http.route`) when it has one that does not look private (an email address, a query, a UUID, a
+  long number, a random token). A `commit` that is not 7 to 40 hexadecimal characters is left out. A
+  `serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8 goes as a UUID made from its SHA-256
+  (versions 1 and 6 can hold the machine's MAC address). The default profile is unchanged. The README
+  lists what each profile sends.
+
 ### Changed
 
+- Once a process has a pharn.dev key, every OTLP exporter in it uses the `metadata` profile, whatever
+  its endpoint and `profile` option (CORE-1130). That is a key in `PHARGUS_PHARN_KEY` or
+  `PHARGUS_PHARN_PREVIEW_KEY`, also when it is set after the exporter was created, or one passed to
+  `createPharnExporter`, `createPharnSender` or `reportNextError`. An exporter that sends to another
+  backend from such a process no longer sends `url.path`, `host.name` and `process.pid`. An endpoint
+  on `pharn.dev` forces the profile too.
+- The pharn.dev link does not send an error's class name, code or function name that looks like a
+  random token (CORE-1130). An error with such a class name is not sent and counts in
+  `pharn.dropped`; a code or function name is left out. A name made of words and numbers
+  (`Base64ToUtf8ConversionError`) is sent.
 - `captureError` writes the same error object once per request or `runWithTrace` call (CORE-1135). A
   repeat writes nothing and does not count in `dropped.errors`.
 

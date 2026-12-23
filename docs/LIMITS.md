@@ -147,6 +147,27 @@ implemented. These are the design's inherent limits and the known gaps in what i
   `collector.persistFailed`, and the dashboard does not show it yet.
   `close()` stops accepting windows, then waits for the queued appends with no time limit, so a
   disk that never completes an append stalls it.
+- **The OTLP `metadata` profile is forced only by what the exporter can see.** That is an endpoint on
+  `pharn.dev`, `PHARGUS_PHARN_KEY` or `PHARGUS_PHARN_PREVIEW_KEY` in its process's environment, or a key
+  passed to `createPharnExporter`, `createPharnSender` or `reportNextError` in that process. It looks
+  when it is created and each time it encodes a batch, and a key once seen counts until the process
+  ends. A pharn.dev key passed only in `headers`, with a proxy or a custom domain as the endpoint, is
+  not recognized: set `profile: 'metadata'`. Set it too when only `reportNextError`'s options hold the
+  key, which are seen from the first error it sends, or when the key is in another thread: a worker
+  thread does not see a key the main thread's code was given, nor the reverse. A batch encoded before
+  the key was seen keeps its profile, its retries included. A key applies to every OTLP exporter in the
+  process, so one that sends to another backend also loses `url.path`, `host.name` and `process.pid`.
+- **The OTLP `metadata` profile hides `serviceInstanceId`, it does not make it secret.** A value that
+  is not a UUID of version 4, 5, 7 or 8 is sent as a UUID made from its SHA-256 (versions 1 and 6 can
+  hold the machine's MAC address), and someone who guesses the value (host names often follow a
+  pattern) can confirm it. A random UUID, the default, cannot be guessed. The profile does not check
+  `serviceName`.
+- **The OTLP `metadata` profile catches a secret in a route template only when it looks like one.** The
+  README lists [what is left out](../README.md#what-each-profile-sends). A name, a short id or a
+  word-like secret in a route your code declares, or builds from request text, is sent. So are about
+  17 % of random tokens of 20 letters and digits and 3 % of those of 32: the ones with digits in fewer
+  than two places. A harmless route that looks private (`/a b`, `/i18n-export-to-s3-bucket`) loses its
+  template: its spans are named by the method alone.
 - **OTLP export can deliver a batch twice.** A batch is sent again (`retries`, default 2, waits
   from `backoffMs`, default 1000, doubled, with jitter; `Retry-After` replaces the wait) after a
   429, 502, 503 or 504, a network error or a timeout. A timeout, a 502 or a 504 does not say the
@@ -471,7 +492,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   proxy in front of it does not change that.
 - **There is no redaction step.** Phargus records method, the first 256 characters of the path
   as requested (no query string), status and timing, and nothing else from a request. A secret in a
-  path segment is recorded as is.
+  path segment is recorded as is. The OTLP exporters' `metadata` profile sends no path.
 - **Error messages are off by default, frames are not.** An `error` line never carries the error's
   message unless `PHARGUS_ERROR_MESSAGES=1`, since a message can hold user data; with it on, the
   message (cut to 1024 characters) reaches the output, the collector's windows and the dashboard.
@@ -562,8 +583,14 @@ until a key is set, and it sends error locations only, so by design it cannot te
 - **Frames are only as good as the source maps.** Code that is built or bundled without source maps
   reports locations in the built files. Frames are those V8 records: `Error.stackTraceLimit`
   (10 by default) caps their number, and async callers that V8 does not keep are missing.
-- **The allow-list limits fields, not their content.** A secret the application itself puts in an
-  error's class name, code (letters, digits and `_` pass the check) or a function name is sent.
+- **A secret in a name is caught only when it looks random.** An error's class name, code and
+  function names are text the application writes. One with 20 or more letters and digits in a row,
+  digits in at least two places, is not sent, unless the run is words and numbers
+  (`Base64ToUtf8ConversionError`): that is most long tokens and hex digests, not all. A name with a
+  small letter after a digit (`Secp256k1InvalidSignatureV2Error`) or many capitals still counts as
+  one. A short or word-like secret (`hunter2`) is sent, and so is one in an in-app frame's file path,
+  which is not checked because bundlers put hashes there. An error whose class name is caught is not
+  sent at all, and counts in `pharn.dropped`. The signature is still a hash over those names.
 - **The environment comes from the key.** No environment name is sent; one key used in two
   environments merges their errors.
 - **The runtime version is the sender's.** Under `phargus serve` the Node.js version sent is the

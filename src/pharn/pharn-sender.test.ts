@@ -18,8 +18,12 @@ const PAYLOAD = buildPharnPayload([
   },
 ]) as PharnPayload;
 
+/** Where the process is marked as having a key (`src/shared/pharn-key.ts`). */
+const KEY_MARK = Symbol.for('phargus.pharnKey');
+
 let intake: Intake;
 beforeEach(async () => {
+  Reflect.deleteProperty(globalThis, KEY_MARK);
   intake = await startIntake();
 });
 afterEach(async () => {
@@ -63,6 +67,14 @@ describe('createPharnSender', () => {
     }
     expect(message).toMatch(/key/);
     expect(message).not.toContain('Injected');
+  });
+
+  it('marks the process as having a key once its options are accepted, not before', () => {
+    expect(() => createPharnSender({ key: '' })).toThrow(/key/);
+    expect(() => createPharnSender({ key: KEY, url: 'ftp://127.0.0.1/' })).toThrow(/https/);
+    expect(Object.hasOwn(globalThis, KEY_MARK)).toBe(false);
+    createPharnSender({ key: KEY });
+    expect(Object.hasOwn(globalThis, KEY_MARK)).toBe(true);
   });
 
   it('sends the key as a Bearer header, never in the URL, and the body as JSON', async () => {

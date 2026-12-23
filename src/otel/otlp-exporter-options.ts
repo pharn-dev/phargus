@@ -1,5 +1,8 @@
 import { refuseUrlCredentials, resolveRequestHeaders } from '../collector/http-request.js';
+import { pharnKeySeen } from '../shared/pharn-key.js';
+import { requireOtlpProfile } from './otlp-resource.js';
 import type { OtlpTarget } from './otlp-transport.js';
+import type { OtlpProfile } from './otlp-types.js';
 
 /** Options shared by every OTLP/HTTP JSON exporter (metrics and traces). */
 export type OtlpExporterOptions = {
@@ -12,6 +15,15 @@ export type OtlpExporterOptions = {
    */
   headers?: Record<string, string>;
   serviceName?: string;
+  /**
+   * What each request carries (default `'default'`). `'metadata'` leaves out the request path, the
+   * host name and the pid, and names a span by its method, and by its route template when that does
+   * not look private. It is forced, whatever is passed here, for an endpoint on pharn.dev, and for
+   * any endpoint once this process has a pharn.dev key: in `PHARGUS_PHARN_KEY` or
+   * `PHARGUS_PHARN_PREVIEW_KEY`, or passed to `@pharn-dev/phargus/pharn`. That is decided again for
+   * each batch, and stays once decided.
+   */
+  profile?: OtlpProfile;
   timeoutMs?: number;
   /**
    * How long the oldest pending items wait for a full batch before they are sent anyway, in
@@ -48,6 +60,7 @@ export type OtlpExporterOptions = {
 export type ResolvedOtlpExporterOptions = {
   target: OtlpTarget;
   serviceName: string;
+  profile: OtlpProfile;
   flushIntervalMs: number;
   maxBatchSize: number;
   maxQueueSize: number;
@@ -64,6 +77,8 @@ const DEFAULT_MAX_QUEUE_SIZE = 2048;
 const DEFAULT_RETRIES = 2;
 const DEFAULT_BACKOFF_MS = 1000;
 const DEFAULT_SERVICE_NAME = 'phargus';
+
+const PHARN_HOST = /(?:^|\.)pharn\.dev\.?$/;
 
 function requirePositiveSafeInteger(name: string, value: number): void {
   if (!Number.isSafeInteger(value) || value <= 0) {
@@ -112,9 +127,14 @@ export function resolveOtlpExporterOptions(
   if (typeof serviceName !== 'string' || serviceName.length === 0) {
     throw new TypeError('serviceName must be a non-empty string');
   }
+  const profile = requireOtlpProfile(options.profile);
+  // pharn.dev takes metadata only (decision 0003). A key decides it whatever the endpoint, since a
+  // proxy can stand in front of pharn.dev; the host decides it for a key passed only in `headers`.
+  const forced = pharnKeySeen() || PHARN_HOST.test(parsed.hostname);
   return {
     target: { url: options.url, origin: parsed.origin, headers, timeoutMs },
     serviceName,
+    profile: forced ? 'metadata' : profile,
     flushIntervalMs,
     maxBatchSize,
     maxQueueSize,

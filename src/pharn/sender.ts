@@ -4,6 +4,7 @@ import {
   discardResponseBody,
   isRedirect,
 } from '../collector/http-response.js';
+import { markPharnKey } from '../shared/pharn-key.js';
 import type { PharnPayload } from './payload.js';
 
 /** Where error groups go when no address is given: pharn.dev's intake. */
@@ -53,7 +54,9 @@ export type PharnSender = {
 /**
  * One request sender for the pharn.dev link, used by the collector listener and usable in-process
  * (for example from a serverless error hook, handing the promise to the platform's `waitUntil`).
- * Throws a TypeError or RangeError for a bad option, naming the option but never its value.
+ * Once the options are accepted, this process counts as having a key: every OTLP exporter in it
+ * (`src/otel`) sends its `metadata` profile from its next batch on. Throws a TypeError or RangeError
+ * for a bad option, naming the option but never its value.
  */
 export function createPharnSender(options: PharnSenderOptions): PharnSender {
   const { key } = options;
@@ -75,6 +78,7 @@ export function createPharnSender(options: PharnSenderOptions): PharnSender {
   if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && loopback)) {
     throw new TypeError('pharn: url must be https:, or http: to a loopback host');
   }
+  markPharnKey();
   const url = parsed.href;
   const origin = parsed.origin;
   const headers: [string, string][] = [

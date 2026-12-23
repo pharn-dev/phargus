@@ -183,7 +183,9 @@ with an alert rule.
 - `src/plugin-runner` — isolated-vm sandbox; reads aggregated data only. The collector never imports
   it: it takes each rule as a function.
 - `src/otel` (`@pharn-dev/phargus/otel`) — opt-in OTLP/HTTP JSON metrics and trace export; Node core only,
-  reads collector output. The agent never imports it.
+  reads collector output. The agent never imports it. A pharn.dev key, in the environment
+  or passed to `src/pharn`, forces its `metadata` profile (no request path, host name or pid). It does
+  not import `src/pharn`: the two meet in `src/shared/pharn-key.ts`.
 - `src/pharn` (`@pharn-dev/phargus/pharn`) — the opt-in link to pharn.dev
   ([`docs/decisions/0001-PHARN-DEV-LINK.md`](./docs/decisions/0001-PHARN-DEV-LINK.md); Phargus as the
   Node.js client of pharn-observatory:
@@ -203,9 +205,11 @@ with an alert rule.
 
 `async_hooks` is imported in exactly one file: `src/agent/context.ts`.
 
-`src/shared` holds Node-core-only helpers that more than one module needs (today the analyzer and
-the plugin runner use `module-directory.ts` to find their bundled worker and child files). It is not
-an `exports` subpath, and the agent never imports it.
+`src/shared` holds Node-core-only helpers that more than one module needs. The analyzer and the plugin
+runner use `module-directory.ts` to find their bundled worker and child files. `src/pharn` uses
+`pharn-key.ts` to mark the process as having a pharn.dev key, and `src/otel` to ask whether it has one.
+Both use `looks-like-secret.ts` to keep token-like text out of what they send. `src/shared` is not an
+`exports` subpath, and the agent never imports it.
 
 Other modules may import agent files directly (the collector, dashboard and otel share
 `src/agent/bounded-queue.ts`); the agent never imports theirs.

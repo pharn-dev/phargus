@@ -1,6 +1,7 @@
 import type { ErrorFrame, ErrorOrigin, ErrorRecord } from '../agent/error-record.js';
 import type { CommitRequests } from '../collector/commit-requests.js';
 import { errorSignature } from '../collector/error-signature.js';
+import { looksLikeSecret } from '../shared/looks-like-secret.js';
 
 // The one payload builder of the pharn.dev link (decision 0001, point 5): the collector listener
 // and an in-process sender both build their body here. Every field is copied by name from an
@@ -127,9 +128,14 @@ function isPosition(value: unknown): value is number {
   );
 }
 
-/** `name` when it fits the function-name grammar, else undefined (the frame is sent without it). */
+/**
+ * `name` when it fits the function-name grammar and does not look like a secret, else undefined (the
+ * frame is sent without it).
+ */
 function functionName(name: string | undefined): string | undefined {
-  return name !== undefined && PATTERNS.functionName.test(name) ? name : undefined;
+  return name !== undefined && PATTERNS.functionName.test(name) && !looksLikeSecret(name)
+    ? name
+    : undefined;
 }
 
 /**
@@ -162,15 +168,16 @@ export function toPayloadFrame(frame: ErrorFrame): PharnPayloadFrame {
 }
 
 /**
- * The group as sent, or undefined when it cannot be sent: a class outside the class grammar, an
- * unknown origin, or a count or timestamp that is not a safe integer. A code or commit outside its
- * grammar is left out; frames past MAX_PAYLOAD_FRAMES are not sent.
+ * The group as sent, or undefined when it cannot be sent: a class outside the class grammar or
+ * shaped like a secret, an unknown origin, or a count or timestamp that is not a safe integer. A code
+ * or commit outside its grammar, or a code shaped like a secret, is left out; frames past MAX_PAYLOAD_FRAMES are not sent.
  */
 export function toPayloadGroup(input: PharnGroupInput): PharnPayloadGroup | undefined {
   const { error, count, firstSeen, lastSeen } = input;
   const signature = errorSignature(error).signature;
   if (
     !PATTERNS.class.test(error.class) ||
+    looksLikeSecret(error.class) ||
     !PATTERNS.signature.test(signature) ||
     (error.origin !== 'uncaught' && error.origin !== 'rejection' && error.origin !== 'handled') ||
     !isCount(count, 1) ||
@@ -183,7 +190,7 @@ export function toPayloadGroup(input: PharnGroupInput): PharnPayloadGroup | unde
   return {
     signature,
     class: error.class,
-    ...(code !== undefined && PATTERNS.code.test(code) ? { code } : {}),
+    ...(code !== undefined && PATTERNS.code.test(code) && !looksLikeSecret(code) ? { code } : {}),
     origin: error.origin,
     frames: error.frames.slice(0, MAX_PAYLOAD_FRAMES).map(toPayloadFrame),
     ...(commit !== undefined && PATTERNS.commit.test(commit) ? { commit } : {}),

@@ -1,4 +1,5 @@
 import type { AggregatedWindow, CollectorListener, SpanRecord } from '../collector/index.js';
+import { pharnKeySeen } from '../shared/pharn-key.js';
 import { createOtlpBatchQueue } from './otlp-batch-queue.js';
 import { resolveOtlpExporterOptions, type OtlpExporterOptions } from './otlp-exporter-options.js';
 import {
@@ -7,6 +8,7 @@ import {
   toOtlpMetrics,
 } from './otlp-metrics.js';
 import { toOtlpTraces } from './otlp-traces.js';
+import type { OtlpProfile } from './otlp-types.js';
 
 /** An OTLP/HTTP JSON exporter of items (collector windows or spans). */
 export type OtlpExporter<T> = {
@@ -50,7 +52,9 @@ export type OtlpExporter<T> = {
 export type OtlpMetricsExporterOptions = OtlpExporterOptions & {
   /**
    * The `service.instance.id` resource attribute: a non-empty string. Defaults to a random UUID
-   * generated once per process, shared by every metrics exporter in it.
+   * generated once per process, shared by every metrics exporter in it. The `metadata` profile sends
+   * a value that is not a UUID of version 4, 5, 7 or 8 as a UUID made from its SHA-256, since it may
+   * hold a host name or a MAC address.
    */
   serviceInstanceId?: string;
 };
@@ -69,13 +73,15 @@ export type OtlpTraceExporter = OtlpExporter<SpanRecord>;
  */
 function createOtlpExporter<T>(
   options: OtlpExporterOptions,
-  encode: (batch: readonly T[], serviceName: string) => string,
+  encode: (batch: readonly T[], resolved: { serviceName: string; profile: OtlpProfile }) => string,
   listen: (exportItems: (item: T) => void) => CollectorListener,
 ): OtlpExporter<T> {
-  const { serviceName, ...queueOptions } = resolveOtlpExporterOptions(options);
+  const { serviceName, profile, ...queueOptions } = resolveOtlpExporterOptions(options);
   const queue = createOtlpBatchQueue<T>({
     ...queueOptions,
-    encode: (batch) => encode(batch, serviceName),
+    // Asked again for each batch: a key can reach the process after the exporter was created.
+    encode: (batch) =>
+      encode(batch, { serviceName, profile: pharnKeySeen() ? 'metadata' : profile }),
   });
 
   function exportItems(items: T | readonly T[]): void {
@@ -118,8 +124,7 @@ export function createOtlpMetricsExporter(
   const serviceInstanceId = options.serviceInstanceId ?? DEFAULT_SERVICE_INSTANCE_ID;
   return createOtlpExporter<AggregatedWindow>(
     options,
-    (batch, serviceName) =>
-      JSON.stringify(toOtlpMetrics(batch, { serviceName, serviceInstanceId })),
+    (batch, resolved) => JSON.stringify(toOtlpMetrics(batch, { ...resolved, serviceInstanceId })),
     (exportItems) => ({ window: exportItems }),
   );
 }
@@ -127,7 +132,7 @@ export function createOtlpMetricsExporter(
 export function createOtlpTraceExporter(options: OtlpTraceExporterOptions): OtlpTraceExporter {
   return createOtlpExporter<SpanRecord>(
     options,
-    (batch, serviceName) => JSON.stringify(toOtlpTraces(batch, { serviceName })),
+    (batch, resolved) => JSON.stringify(toOtlpTraces(batch, resolved)),
     (exportItems) => ({ span: exportItems }),
   );
 }

@@ -22,7 +22,9 @@ Phargus is the Node.js client of pharn-observatory, and it stays **one package**
    for anything else, and the README's first screen does not change.
 4. **Tier M by default.** What leaves the process by default is metadata only: the error groups of
    `docs/schema/production-errors.v1.json` and its later versions, and counts. The never-sent list
-   of decision 0001 holds for every exporter that points at pharn.dev, OTLP included (CORE-1130).
+   of decision 0001 holds for every exporter that points at pharn.dev, OTLP included. Built
+   for OTLP (CORE-1130) as the exporters' `metadata` profile, which a pharn.dev key forces, whether it
+   is in the environment or passed in code.
 5. **Tier C only with the project's opt-in.** Logs, trace content and error messages are sent only
    when the project has opted in for that signal on pharn.dev, redacted in the process first.
    Phargus reads the opt-in from pharn.dev and fails closed: unknown means tier M only
