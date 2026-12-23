@@ -75,7 +75,7 @@ Report` and `Socket Security: Pull Request Alerts`. No workflow in this repo pro
 renames a check, the ruleset must be edited.
 
 A `nightly` workflow, not a PR check, runs `node bench/overhead.mjs` (agent-on versus agent-off,
-tables in the job summary; fails when its overhead budget is exceeded in a low-variance run) and
+tables in the job summary; fails when the verdict on its overhead budget is `exceeded`) and
 `node bench/soak.mjs` (fails on heap growth or leaked workers and child processes). Neither blocks
 a merge. See `bench/README.md`.
 

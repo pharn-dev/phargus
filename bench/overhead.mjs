@@ -26,7 +26,7 @@ import {
 } from './lib/common.mjs';
 import { createLoad } from './lib/load.mjs';
 import { countNdjson } from './lib/ndjson-count.mjs';
-import { judgeBudgets, MAX_CV } from './lib/budget.mjs';
+import { judgeBudgets } from './lib/budget.mjs';
 import { delta, fmtNumber, fmtPct, spread, table, withDelta } from './lib/stats.mjs';
 import { WORKLOADS } from './lib/workloads.mjs';
 
@@ -318,10 +318,14 @@ function renderBudgets(budgets) {
     if (b.status === 'skipped') return `- ${name}: skipped (cells not run)`;
     return (
       `- ${name}: ${fmtPct(b.delta)} (budget ${fmtPct(b.maxDelta)}; ` +
+      `lowest ${b.variant} round vs highest none round ${fmtPct(b.lowestDelta)}; ` +
       `CV ${fmtPct(b.cv, { signed: false })} over ${b.rounds} round(s)): **${b.status}**`
     );
   });
-  return `Budgets (judged only at CV under ${fmtPct(MAX_CV, { signed: false })} and 2+ rounds):\n${lines.join('\n')}`;
+  return (
+    "Budgets (exceeded only when the variant's lowest round is over the highest none round by " +
+    `more than the budget, with 2+ rounds):\n${lines.join('\n')}`
+  );
 }
 
 async function main() {
@@ -392,7 +396,7 @@ async function main() {
     process.stderr.write(`[bench] ${failed.length} cell(s) failed; see "error" in the JSON.\n`);
     process.exitCode = 1;
   } else if (budgets.some((b) => b.status === 'exceeded')) {
-    process.stderr.write('[bench] an overhead budget was exceeded in a low-variance run.\n');
+    process.stderr.write('[bench] an overhead budget was exceeded; see "budgets" in the JSON.\n');
     process.exitCode = 2;
   }
 }

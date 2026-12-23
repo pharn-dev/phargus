@@ -6,24 +6,25 @@ export const BUDGETS = [
   { workload: 'trivial', variant: 'full', metric: 'cpuUsPerReq', maxDelta: 0.25 },
 ];
 
-/** A run is judged only when both cells vary less than this across rounds. */
-export const MAX_CV = 0.1;
-
 /**
- * Judge each budget against a run's `summary`. Over the budget is `exceeded` only when both cells
- * ran at least two rounds with a coefficient of variation under `maxCv`; otherwise it is `noisy`,
- * which never fails a run. A budget whose cells did not run (or failed) is `skipped`.
+ * Judge each budget against a run's `summary`. A median over the budget is `exceeded` only when at
+ * least two rounds ran and the variant's lowest round is over the highest `none` round by more than
+ * the budget; otherwise it is `noisy`, which never fails a run. A budget whose cells did not run (or
+ * failed) is `skipped`. `cv` is reported, not judged.
  */
-export function judgeBudgets(summary, budgets = BUDGETS, maxCv = MAX_CV) {
+export function judgeBudgets(summary, budgets = BUDGETS) {
   return budgets.map((budget) => {
     const base = summary[budget.workload]?.none?.[budget.metric];
     const entry = summary[budget.workload]?.[budget.variant]?.[budget.metric];
     const change = entry === undefined ? undefined : delta(entry.median, base?.median);
     if (change === undefined || !Number.isFinite(change)) return { ...budget, status: 'skipped' };
+    const lowestDelta = delta(entry.min, base.max);
     const cv = Math.max(base.cv, entry.cv);
     const rounds = Math.min(base.n, entry.n);
     let status = 'within';
-    if (change > budget.maxDelta) status = rounds >= 2 && cv < maxCv ? 'exceeded' : 'noisy';
-    return { ...budget, delta: change, cv, rounds, status };
+    if (change > budget.maxDelta) {
+      status = rounds >= 2 && lowestDelta > budget.maxDelta ? 'exceeded' : 'noisy';
+    }
+    return { ...budget, delta: change, lowestDelta, cv, rounds, status };
   });
 }

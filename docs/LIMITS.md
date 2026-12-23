@@ -10,11 +10,11 @@ implemented. These are the design's inherent limits and the known gaps in what i
   writing into a pipe (`pipe`), tracing only and samplers only, on HTTP workloads
   (`trivial`, `promise`, `cpu`, `stream`, `large`). A nightly workflow runs it against one soft
   budget, in `bench/lib/budget.mjs`: the full agent may cost at most 25% more CPU per request than
-  agent-off on `trivial`. A run over the budget fails the nightly workflow (exit 2) only when it
-  varied less than 10% across at least two rounds; a noisier run never fails. The workflow is not a
-  required check, so an exceeded budget alerts and blocks no merge or release (see "Budget" in
-  [`bench/README.md`](../bench/README.md)). Numbers depend on the workload and the machine: run it
-  on yours.
+  agent-off on `trivial`. A run fails the nightly workflow (exit 2) only when at least two rounds
+  ran and every round of the full agent is over every agent-off round by more than the budget. The
+  workflow is not a required check, so an exceeded budget alerts and blocks no merge or release (see
+  "Budget" in [`bench/README.md`](../bench/README.md)). Numbers depend on the workload and the
+  machine: run it on yours.
 - **Tracing is where the per-request cost is.** Each traced request runs inside an
   `AsyncLocalStorage` context and keeps a small record until its response finishes. The samplers
   add a fixed cost per interval. The backpressure probe adds one comparison to a write that does not
