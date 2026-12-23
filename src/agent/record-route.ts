@@ -1,0 +1,43 @@
+// `recordRoute`: how a framework integration (`src/express`) tells the agent which route template
+// answered the request in progress. Internal to this package. The agent itself knows no framework.
+import type { RouteSource } from './context.js';
+
+// On globalThis, so an integration loaded through the other module format (`require` next to an
+// `import`) reaches the agent the first copy started, as `captureError` does.
+const SINK_KEY = Symbol.for('phargus.recordRoute');
+
+type Sink = (source: RouteSource) => void;
+type SinkGlobal = { [SINK_KEY]?: Sink };
+
+/**
+ * Tell the agent how to read the current request's route template. The contract for an integration:
+ *
+ * - Call it early, inside the request's async context: a middleware that runs before the routes.
+ * - `source` runs later, when the request's span or an error line is written, so it may read
+ *   something the router has not set yet. It returns undefined when no route matched.
+ * - `source` returns only the pattern the developer declared (`/users/:id`), never text taken from
+ *   the request: a path holds ids and other user data.
+ * - Call it before `captureError`, so the error line carries the template too.
+ *
+ * Never throws. Does nothing while the agent is not running or outside a traced request.
+ */
+export function recordRoute(source: RouteSource): void {
+  try {
+    const sink = (globalThis as SinkGlobal)[SINK_KEY];
+    if (typeof sink === 'function') {
+      sink(source);
+    }
+  } catch {
+    // recordRoute is called on the request path: it must never throw into the application.
+  }
+}
+
+/** Internal: where recordRoute sends sources; undefined makes it a no-op again. */
+export function setRecordRouteSink(sink: Sink | undefined): void {
+  const g = globalThis as SinkGlobal;
+  if (sink === undefined) {
+    delete g[SINK_KEY];
+  } else {
+    g[SINK_KEY] = sink;
+  }
+}

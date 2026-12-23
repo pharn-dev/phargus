@@ -9,6 +9,7 @@ import { createHandledErrorRecorder, setCaptureErrorSink } from './capture-error
 import { readCommit, type CommitReading } from './commit.js';
 import { loadAgentConfig, readConfigEnv } from './config.js';
 import type { AgentConfig } from './config.js';
+import { setCurrentRoute } from './context.js';
 import { createErrorMonitor, writeFdSync } from './error-monitor.js';
 import type { ErrorMonitor, ErrorTarget, StdoutWriter } from './error-monitor.js';
 import {
@@ -20,6 +21,7 @@ import {
 } from './http-tracing.js';
 import { createNdjsonExporter } from './ndjson-exporter.js';
 import { assertPermission } from './permission.js';
+import { setRecordRouteSink } from './record-route.js';
 import { createSamplerController } from './sampler-controller.js';
 import type { AgentSample } from './sampler-controller.js';
 import type { SpanDrain } from './span-buffer.js';
@@ -483,8 +485,10 @@ async function start(errors: ErrorMonitor): Promise<void> {
       reportErrorNotRecorded(err);
     }
   });
+  setRecordRouteSink(setCurrentRoute);
   disable = (err: unknown): void => {
     setCaptureErrorSink(undefined);
+    setRecordRouteSink(undefined);
     errors.remove();
     controller.stop();
     disableTracing();

@@ -93,7 +93,7 @@ export function parseSpanRecord(value: unknown): SpanRecord | undefined {
   if (!isPlainObject(value) || !isSpanRecord(value)) {
     return undefined;
   }
-  const { traceId, spanId, name, method, path, parentSpanId, aborted } = value as Record<
+  const { traceId, spanId, name, method, path, parentSpanId, aborted, route } = value as Record<
     string,
     unknown
   >;
@@ -113,7 +113,8 @@ export function parseSpanRecord(value: unknown): SpanRecord | undefined {
     durationNs === undefined ||
     (parentSpanId !== undefined &&
       (typeof parentSpanId !== 'string' || !SPAN_ID_PATTERN.test(parentSpanId))) ||
-    (aborted !== undefined && typeof aborted !== 'boolean')
+    (aborted !== undefined && typeof aborted !== 'boolean') ||
+    (route !== undefined && typeof route !== 'string')
   ) {
     return undefined;
   }
@@ -134,6 +135,9 @@ export function parseSpanRecord(value: unknown): SpanRecord | undefined {
   // The agent writes `aborted` only as `true`; `false` means the same as leaving it out.
   if (aborted === true) {
     span.aborted = true;
+  }
+  if (route !== undefined) {
+    span.route = cut(route);
   }
   return span;
 }

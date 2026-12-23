@@ -14,6 +14,11 @@ export type TraceSpan = {
   parentSpanId?: string;
   /** Set only when the request closed before its response finished (client gone, destroyed). */
   aborted?: true;
+  /**
+   * The template of the route that answered (`/users/:id`), at most 256 characters. Set only when a
+   * framework integration recorded one.
+   */
+  route?: string;
 };
 
 export type SpanDrain = { spans: TraceSpan[]; dropped: number };
@@ -34,6 +39,7 @@ export type SpanBuffer = {
     durationNs: number,
     aborted?: boolean,
     parentSpanId?: string,
+    route?: string,
   ): void;
   /** Return buffered spans (oldest first) and the drop count since the last drain, then reset. */
   drain(): SpanDrain;
@@ -67,6 +73,8 @@ export function createSpanBuffer(capacity: number): SpanBuffer {
   const parentFlags = new Uint8Array(capacity);
   // The HTTP parser's own method strings: keeping a reference allocates nothing.
   const methods: (string | undefined)[] = new Array<string | undefined>(capacity).fill(undefined);
+  // Usually the template string the framework's router already holds, so kept by reference too.
+  const routes: (string | undefined)[] = new Array<string | undefined>(capacity).fill(undefined);
   const pathBytes = Buffer.alloc(capacity * PATH_SLOT_BYTES);
   const pathLengths = new Uint16Array(capacity);
   let head = 0;
@@ -84,6 +92,7 @@ export function createSpanBuffer(capacity: number): SpanBuffer {
       durationNs,
       aborted,
       parentSpanId,
+      route,
     ): void {
       // The slot for this span: the oldest one's when full (it is dropped and counted).
       const slot = (head + length) % capacity;
@@ -96,6 +105,7 @@ export function createSpanBuffer(capacity: number): SpanBuffer {
       traceIds.write(traceId, slot * TRACE_ID_BYTES, TRACE_ID_BYTES, 'hex');
       writeSpanId(spanIds, slot * SPAN_ID_BYTES);
       methods[slot] = method;
+      routes[slot] = route;
       pathLengths[slot] = pathBytes.write(path, slot * PATH_SLOT_BYTES, PATH_SLOT_BYTES, 'latin1');
       statusCodes[slot] = statusCode;
       startTimes[slot] = startTimeMs;
@@ -136,6 +146,11 @@ export function createSpanBuffer(capacity: number): SpanBuffer {
         }
         if (abortedFlags[slot] === 1) {
           span.aborted = true;
+        }
+        const route = routes[slot];
+        if (route !== undefined) {
+          span.route = route;
+          routes[slot] = undefined;
         }
         spans.push(span);
       }

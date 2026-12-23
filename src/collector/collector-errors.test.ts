@@ -74,6 +74,8 @@ describe('collector — error lines', () => {
       { code: 'ERR-X' },
       { message: 1 },
       { traceId: 'C'.repeat(32) },
+      { route: 7 },
+      { route: null },
       { frames: 'x' },
       { frames: [{ file: '/a.js', line: 0, column: 1 }] },
       { frames: [{ file: '/a.js', line: 1, column: 1, function: 1 }] },
@@ -85,6 +87,20 @@ describe('collector — error lines', () => {
     }
     expect(classifyRecord(makeError(NOW), NOW)).toBe('error');
     expect(parseErrorRecord([], NOW)).toBeUndefined();
+  });
+
+  it('keeps the route template, cut to the string cap, through a window and its persisted line', async () => {
+    const [window] = await windowsOf([
+      makeSample(NOW),
+      makeError(NOW, { route: '/users/:id' }),
+      makeError(NOW, { route: `/${'r'.repeat(MAX_ERROR_STRING_LENGTH)}` }),
+      makeError(NOW),
+    ]);
+    const items = window?.errors?.items ?? [];
+    expect(items[0]?.route).toBe('/users/:id');
+    expect(items[1]?.route).toHaveLength(MAX_ERROR_STRING_LENGTH);
+    expect(items[2]).not.toHaveProperty('route');
+    expect(parseWindowLine(serializeWindow(window as AggregatedWindow))).toEqual(window);
   });
 
   it('accepts origin handled (captureError) next to uncaught and rejection', async () => {

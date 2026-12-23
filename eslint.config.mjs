@@ -68,7 +68,8 @@ export default tseslint.config(
               message: 'agent code may import only node: builtins and its own files.',
             },
             {
-              regex: '(^|/)(collector|analyzer|dashboard|plugin-runner|otel|pharn|cli|shared)(/|$)',
+              regex:
+                '(^|/)(collector|analyzer|dashboard|plugin-runner|otel|pharn|express|cli|shared)(/|$)',
               message: 'The agent must not import from other modules of this package.',
             },
           ],
@@ -132,6 +133,25 @@ export default tseslint.config(
             {
               regex: '^(?!node:|\\.)',
               message: "pharn code may import only node: builtins and this package's own files.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // The Express integration reaches the agent only. It must not import Express, types included:
+    // its published declarations would then need `@types/express`.
+    files: ['src/express/**/*.ts'],
+    ignores: ['src/express/**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^(?!\\.\\./agent/)',
+              message: 'express code may import only agent files.',
             },
           ],
         },

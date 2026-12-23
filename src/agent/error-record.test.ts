@@ -131,6 +131,14 @@ describe('buildErrorRecord', () => {
     expect(encodeNdjsonLine(record)).not.toContain('4111');
   });
 
+  it('writes the route after the trace id when one was recorded, and no route key otherwise', () => {
+    const traceId = 'a'.repeat(32);
+    const record = buildErrorRecord(new Error('x'), { ...BASE, traceId, route: '/users/:id' });
+    expect(record.route).toBe('/users/:id');
+    expect(Object.keys(record).slice(-3)).toEqual(['traceId', 'route', 'frames']);
+    expect(buildErrorRecord(new Error('x'), { ...BASE, traceId })).not.toHaveProperty('route');
+  });
+
   it('adds the message, cut to MAX_ERROR_MESSAGE_LENGTH, only when asked', () => {
     const long = new Error('m'.repeat(MAX_ERROR_MESSAGE_LENGTH + 10));
     const record = buildErrorRecord(long, { ...BASE, includeMessage: true });

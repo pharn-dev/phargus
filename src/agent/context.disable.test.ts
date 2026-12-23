@@ -1,7 +1,14 @@
 import { request, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { currentTraceId, disableTraceContext, runInTrace, runWithTrace } from './context.js';
+import {
+  currentRoute,
+  currentTraceId,
+  disableTraceContext,
+  runInTrace,
+  runWithTrace,
+  setCurrentRoute,
+} from './context.js';
 import { disable, enable } from './http-tracing.js';
 
 const TRACE_ID = /^[0-9a-f]{32}$/;
@@ -43,7 +50,19 @@ describe('trace context disable', () => {
 
     disableTraceContext();
     const id = 'a'.repeat(32);
-    expect(runInTrace(id, () => currentTraceId())).toBe(id);
+    expect(runInTrace({ traceId: id, route: undefined }, () => currentTraceId())).toBe(id);
+  });
+});
+
+describe('trace context disable — route', () => {
+  it('hides a route recorded in a trace already in flight', () => {
+    const seen = runWithTrace(() => {
+      setCurrentRoute(() => '/users/:id');
+      const before = currentRoute();
+      disableTraceContext();
+      return [before, currentRoute()];
+    });
+    expect(seen).toEqual(['/users/:id', undefined]);
   });
 });
 

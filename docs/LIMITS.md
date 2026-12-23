@@ -36,6 +36,9 @@ implemented. These are the design's inherent limits and the known gaps in what i
   Nothing is patched for it. A call builds one `error` line (the same bounds as above) and queues it
   in the agent's sample lane, without waiting on the output. Past 10 calls in one second a call only
   increments the `dropped.errors` counter, so an error in a hot loop costs a counter per call.
+- **The Express integration adds a little to every request.** `requestMiddleware` is one more Express
+  layer that creates one function and looks up the request's context. The benchmark has no workload
+  for it, so this cost is not measured.
 - **What a stalled response costs, measured.** On `large` (one 256 KiB `res.write()` per request,
   so nearly every response stalls), the nightly benchmark (`gh workflow run nightly.yml`, which
   runs `node bench/overhead.mjs` with its defaults: 3 rounds of 5 s) on a GitHub `ubuntu-latest`
@@ -68,7 +71,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   1024, and 16 ms for 4096, with single ticks up to tens of milliseconds when a GC lands in them.
   A smaller `PHARGUS_SPAN_BUFFER` shortens that burst in proportion and drops (and counts) the
   spans above it.
-- **Memory: a few MiB at steady state.** The span buffer preallocates about 320 KiB for its 1024
+- **Memory: a few MiB at steady state.** The span buffer preallocates about 330 KiB for its 1024
   spans. With tracing on, heap after GC is unchanged and RSS after a minute of load matches the
   agent-off process within run-to-run noise. In short benchmark cells RSS can still read up to
   about 25% higher on `promise`: V8 grows its young generation to the same maximum either way,
@@ -407,6 +410,25 @@ implemented. These are the design's inherent limits and the known gaps in what i
   whose async context the call runs: a call outside it (a framework hook that runs after the
   request's context ended) carries none. The Next.js recipe is for a long-lived server; on a
   serverless function nothing reads the agent's output.
+- **The same handled error is written once per request, by object.** Passing one error object to
+  `captureError` twice in a request writes one line. These repeats still write a line each: calls
+  outside a request or with tracing off (`PHARGUS_SPAN_BUFFER=0`), one call inside `runWithTrace`
+  (a trace of its own) and one outside it, a thrown value that is not an object (`throw 'text'`), and
+  an error wrapped in a new one. An error object shared between requests is
+  written once for each.
+- **Route templates: what `route` can and cannot say.** Only an app that uses a framework integration
+  has them; today that is `@pharn-dev/phargus/express` ([`API.md`](./API.md#pharn-devphargusexpress)
+  has the rule for each kind of route).
+  - **The mount path of a mounted router is left out**, so the same pattern under two mounts reads the
+    same: `router.get('/:id')` is `/:id` under `/users` and under `/orders`. Express gives the mount
+    path only as request text, which can hold ids. The span's raw `path` tells them apart.
+  - **The last matched route wins.** When a route calls `next()` and a 404 or an `app.use` handler
+    answers, `route` still names that route.
+  - It needs tracing: with `PHARGUS_SPAN_BUFFER=0` neither spans nor errors carry it. As with
+    `captureError`, nothing is recorded in the first milliseconds after the import.
+  - It belongs to the request's trace. An error captured outside the request's async context has no
+    `route`, and code inside `runWithTrace` runs in a trace of its own, without the request's `route`.
+  - CI tests Express 5. Express 4 was checked by hand, so a later 4.x release could change it unseen.
 - **An error's signature groups by function, not by line, and can merge or split bugs.** Each error
   a window lists carries a `signature` (`errorSignature`, docs/API.md "Error signature"): the
   class plus the source file and function name of its 3 innermost in-app frames. An edit that moves
@@ -473,7 +495,9 @@ implemented. These are the design's inherent limits and the known gaps in what i
   (the "dual package hazard"). The agent itself starts only once per process, and only the copy
   that started it patches `write` and `emit`, once. The patches are never removed and are inert
   when disabled: they pass every call straight through, so `write` and `emit` keep working. Each
-  copy still keeps its own trace context. Pick one format per process.
+  copy still keeps its own trace context. `captureError` and the Express middlewares reach the running
+  agent from either copy, so the two formats can be mixed there. Pick one format per process
+  otherwise.
 - **Platform.** Phargus is developed on Linux and macOS. The required CI checks run on Linux; a
   non-required smoke job runs the build, the exports check and the test suite on Windows and macOS.
   The packed-package install check runs on Linux only, the release-workflow check is skipped only on
@@ -517,8 +541,8 @@ until a key is set, and it sends error locations only, so by design it cannot te
 
 - **Errors that differ only by message look like one error.** The message is never sent, so two
   errors with the same class, code and frames are the same error to the receiver.
-- **No grouping by route.** The request path and query are never sent, so the receiver cannot say
-  which endpoint an error came from, only which code raised it.
+- **No grouping by route.** The request path, the query and the `route` template are never sent,
+  so the receiver cannot say which endpoint an error came from, only which code raised it.
 - **Where, not why.** No variable values, request data or source code are sent: the link points at
   the line, not at the input that broke it.
 - **The commit is what the deploy says it is.** The commit sha comes from the application's
@@ -703,9 +727,10 @@ a Vercel preview deployment; the evidence is in
 - **"Heap after GC" is approximate.** The agent does not record the heap right after a collection.
   The measure is the heap used at the last sample of each window in which a GC ran, which mixes in
   what was allocated since that GC.
-- **Process-wide only.** Request time per route is not compared: a span carries the raw request
-  path, which holds ids, and no route template, and Phargus does not guess one from paths. Two
-  commits that serve different routes are compared as one process.
+- **Process-wide only.** Request time per route is not compared: the raw request path holds ids and
+  Phargus does not guess a template from it, and the comparison does not read the `route` template that
+  a framework integration records (section 3). Two commits that serve different routes are
+  compared as one process.
 - **Only what the collector still holds.** Both commits must still be in the collector's window
   buffer (`capacity` windows, restored from `persist` after a restart). Once the running commit has
   filled the buffer, the previous commit's windows are gone and there is nothing to compare.

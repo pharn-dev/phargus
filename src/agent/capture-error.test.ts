@@ -5,7 +5,7 @@ import {
   createHandledErrorRecorder,
   setCaptureErrorSink,
 } from './capture-error.js';
-import { currentTraceId, runWithTrace } from './context.js';
+import { currentTraceId, runInTrace, runWithTrace, setCurrentRoute } from './context.js';
 import type { ErrorRecord } from './error-record.js';
 
 function circular(): Record<string, unknown> {
@@ -132,6 +132,72 @@ describe('captureError', () => {
     clock.now += 1;
     recorder.record('x');
     expect(written).toHaveLength(HANDLED_ERRORS_PER_SECOND + 1);
+  });
+
+  it('the same error object twice in one request is one line, and the second call is not a drop', async () => {
+    const { written, recorder } = recorderWithClock();
+    const error = new Error('once');
+    await runWithTrace(async () => {
+      recorder.record(error);
+      await Promise.resolve();
+      recorder.record(error);
+      // Another object is another error, even with the same class and message.
+      recorder.record(new Error('once'));
+    });
+    expect(written).toHaveLength(2);
+    expect(recorder.dropped).toBe(0);
+  });
+
+  it('an error object dropped by the cap is counted once, not once per repeat', () => {
+    const { written, recorder } = recorderWithClock();
+    for (let i = 0; i < HANDLED_ERRORS_PER_SECOND; i += 1) {
+      recorder.record('x');
+    }
+    runWithTrace(() => {
+      const error = new Error('over the cap');
+      recorder.record(error);
+      recorder.record(error);
+    });
+    expect(written).toHaveLength(HANDLED_ERRORS_PER_SECOND);
+    expect(recorder.dropped).toBe(1);
+  });
+
+  it('the same error object in two requests is two lines, even when both continue one trace id', () => {
+    const { written, recorder } = recorderWithClock();
+    const shared = new Error('singleton');
+    const traceId = 'c'.repeat(32);
+    for (let i = 0; i < 2; i += 1) {
+      runInTrace({ traceId, route: undefined }, () => {
+        recorder.record(shared);
+      });
+    }
+    expect(written.map((record) => record.traceId)).toEqual([traceId, traceId]);
+  });
+
+  it('outside a request, and for a thrown primitive, every call is written', () => {
+    const { written, recorder } = recorderWithClock();
+    const error = new Error('no trace');
+    recorder.record(error);
+    recorder.record(error);
+    runWithTrace(() => {
+      recorder.record('text');
+      recorder.record('text');
+    });
+    expect(written).toHaveLength(4);
+    expect(recorder.dropped).toBe(0);
+  });
+
+  it('the line carries the route recorded in the current trace, and no route key without one', () => {
+    const { written, recorder } = recorderWithClock();
+    runWithTrace(() => {
+      recorder.record(new Error('before the route'));
+      setCurrentRoute(() => '/users/:id');
+      recorder.record(new Error('after it'));
+    });
+    recorder.record(new Error('outside'));
+    expect(written[0]).not.toHaveProperty('route');
+    expect(written[1]?.route).toBe('/users/:id');
+    expect(written[2]).not.toHaveProperty('route');
   });
 
   it('carries the message only when error messages are on', () => {

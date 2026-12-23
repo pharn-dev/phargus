@@ -2,8 +2,9 @@ import type { AggregatedWindow } from './window.js';
 
 // CORE-529: compares the windows of the running commit with the windows of the commit that ran
 // before it, both as the collector keeps them (its window ring buffer, restored from `persist` when
-// that is set). Process-wide measures only: spans carry a raw path, which holds ids, and no route
-// template, so request time per route is not compared. The report is advisory.
+// that is set). Process-wide measures only: a span's path is raw and holds ids, and its route template
+// is there only when a framework integration records one, so request time per route is not compared
+// yet. The report is advisory.
 
 /** Fewest windows each commit needs for a measure before it is compared. */
 export const MIN_REGRESSION_WINDOWS = 20;

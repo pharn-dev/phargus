@@ -2,7 +2,7 @@
 // handed to the agent, which writes it as an `error` line with origin `handled`. The call costs
 // nothing until it is made: no request path is patched for it.
 import { performance } from 'node:perf_hooks';
-import { currentTraceId } from './context.js';
+import { currentRoute, currentTrace, type TraceStore } from './context.js';
 import { buildErrorRecord, type ErrorRecord } from './error-record.js';
 
 /**
@@ -22,9 +22,10 @@ type SinkGlobal = { [SINK_KEY]?: Sink };
 
 /**
  * Record an error the application handled, as one `error` line with origin `handled` and the trace
- * id of the current request, if any. Accepts any value and never throws. Does nothing while the
- * agent is not running (not imported, disabled, in a worker thread, or before it has opened its
- * output).
+ * id of the current request, if any. The same error object passed again in one request is written
+ * once, so app code and a framework integration can both report it. Accepts any value and never
+ * throws. Does nothing while the agent is not running (not imported, disabled, in a worker thread,
+ * or before it has opened its output).
  */
 export function captureError(error: unknown): void {
   try {
@@ -57,7 +58,10 @@ export type HandledErrorRecorderOptions = {
 };
 
 export type HandledErrorRecorder = {
-  /** Write one handled error unless this second's cap is reached; then count it as dropped. */
+  /**
+   * Write one handled error unless this second's cap is reached; then count it as dropped. An error
+   * object already seen in the current trace is neither written nor counted.
+   */
   record(error: unknown): void;
   /** Integer count of handled errors not written because of the cap, since the start. */
   readonly dropped: number;
@@ -72,11 +76,21 @@ export function createHandledErrorRecorder(
   options: HandledErrorRecorderOptions,
 ): HandledErrorRecorder {
   const now = options.now ?? ((): number => performance.now());
+  // Each error object's last trace. Keyed by the trace itself, not its id: requests continuing one
+  // `traceparent` share an id, and an error object the app reuses counts once in each of them.
+  const seen = new WeakMap<object, TraceStore>();
   let windowStart = Number.NEGATIVE_INFINITY;
   let written = 0;
   let dropped = 0;
   return {
     record(error: unknown): void {
+      const trace = currentTrace();
+      if (trace !== undefined && typeof error === 'object' && error !== null) {
+        if (seen.get(error) === trace) {
+          return;
+        }
+        seen.set(error, trace);
+      }
       const at = now();
       if (at - windowStart >= RATE_WINDOW_MS || at < windowStart) {
         windowStart = at;
@@ -94,7 +108,8 @@ export function createHandledErrorRecorder(
           origin: 'handled',
           pid: process.pid,
           timestamp: Date.now(),
-          traceId: currentTraceId(),
+          traceId: trace?.traceId,
+          route: currentRoute(),
           includeMessage: options.includeMessage,
         }),
       );

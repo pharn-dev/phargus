@@ -18,7 +18,7 @@ Status legend:
 - ✅ Preload via `node --require @pharn-dev/phargus/agent app.js` or `node --import @pharn-dev/phargus/agent app.mjs` (no
   source edit needed).
 - ✅ Zero external dependencies in the agent (Node core only; enforced by ESLint).
-- ✅ Dual package: ESM + CJS, six subpath exports.
+- ✅ Dual package: ESM + CJS, eight subpath exports.
 - ✅ Config via env vars (`PHARGUS_OUTPUT`, `PHARGUS_OUTPUT_MAX_BYTES`, `PHARGUS_INTERVAL_MS`,
   `PHARGUS_QUEUE_BOUND`, `PHARGUS_SPAN_BUFFER`, `PHARGUS_ERROR_MESSAGES`, `PHARGUS_ENABLED`) + `phargus.config.json`, or one explicit `.json` file pinned with `PHARGUS_CONFIG`. A config file is parsed, never executed: a `phargus.config.js` is not read and gets one warning. Unknown `PHARGUS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT` and `PHARGUS_DEBUG` are ignored silently).
 - ✅ A file output has a size bound (`PHARGUS_OUTPUT_MAX_BYTES`, default 64 MiB, `0` = none): at
@@ -75,6 +75,10 @@ Status legend:
   an incoming W3C `traceparent`. A request aborted by the client or destroyed (a timeout) leaves a
   span marked `aborted: true`, shown as an error in the waterfall and in OTLP. Outgoing requests
   and other entry points get no span.
+- 🟡 Route templates: with the middlewares of `@pharn-dev/phargus/express`, each span and error line
+  carries `route`, the matched route's pattern as the app declares it (`/users/:id`), never a value
+  from the request. Missing: the mount path of a mounted router, other frameworks, and any use of it
+  on the dashboard or in OTLP.
 - ✅ Loss accounting: bounded output lanes with `dropped: { samples, spans }` on every sample line,
   plus `errors` (handled errors over `captureError`'s cap) once it is above 0.
 - ✅ Uncaught errors: an uncaught exception or unhandled rejection is written as one `error` line
@@ -101,9 +105,10 @@ Status legend:
 - ✅ Handled errors: `captureError(error)`, exported from `@pharn-dev/phargus/agent`, writes the same
   `error` line with origin `handled` and the trace id of the request in progress. It accepts any
   value, never throws, is a no-op while the agent is not running, queues the line without waiting on
-  the output, and writes at most 10 lines a second (the rest counted in `dropped.errors`). Recipes
-  for an Express error middleware, a Fastify `onError` hook and a Next.js `onRequestError` in
-  `docs/API.md`, each with a dependency-free example under `examples/`. The dashboard lists handled
+  the output, writes the same error object once per request, and writes at most 10 lines a second
+  (the rest counted in `dropped.errors`). For Express, `@pharn-dev/phargus/express` ships the error
+  middleware; `docs/API.md` has recipes for a Fastify `onError` hook and a Next.js `onRequestError`.
+  Each has a dependency-free example under `examples/`. The dashboard lists handled
   errors with their origin.
 
 ## 3. V8 / memory deep-dive
@@ -135,8 +140,9 @@ Status legend:
 - 🟡 A runtime regression tied to the commit it started on: `collector.regression` compares the
   running commit's median event-loop p99 and heap after GC with the previous commit's, over the
   windows the collector keeps, and says `regression`, `no-regression` or `not-enough-data` (under 20
-  windows per commit), advisory. Missing: request time per route (spans carry no route template),
-  and `phargus serve` keeps no window file, so it has no previous commit to compare with.
+  windows per commit), advisory. Missing: request time per route (spans can carry a route template,
+  but the comparison does not read it), and `phargus serve` keeps no window file, so it has no
+  previous commit to compare with.
 - ✅ Shared-stdout tolerance: `createNdjsonDecoder` (bounded line memory) and the collector's record
   guard skip, and count, lines and records that are not agent data instead of failing.
 - ✅ OpenTelemetry export of windows (metrics) and spans (traces) as OTLP/HTTP JSON, in
