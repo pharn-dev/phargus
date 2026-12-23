@@ -114,6 +114,54 @@ describe('createPharnExporter as a collector listener', () => {
     expect(intake.requests).toHaveLength(3);
     expect(link.sent).toBe(1);
     expect(link.dropped).toBe(0);
+    // One accepted request, however many attempts it took.
+    expect(link.noInAppFrames).toBe(1);
+  });
+
+  it('counts each accepted request whose groups hold no in-app frame in noInAppFrames (CORE-1141)', async () => {
+    const link = exporter({ key: KEY, url: intake.url, intervalMs: 3_600_000 });
+    expect(link.noInAppFrames).toBe(0);
+    link.listener.error?.(errorLine(1));
+    link.listener.error?.(errorLine(2, 'saveUser'));
+    await link.flush();
+    expect(link.noInAppFrames).toBe(1);
+    link.listener.error?.(errorLine(3));
+    await link.flush();
+    expect(link.noInAppFrames).toBe(2);
+
+    // One in-app frame in one of the groups is enough.
+    const mapped = errorLine(4);
+    link.listener.error?.({
+      ...mapped,
+      frames: mapped.frames.map((frame) => ({ ...frame, inApp: true, path: 'src/users.ts' })),
+    });
+    link.listener.error?.(errorLine(5, 'saveUser'));
+    await link.flush();
+    expect(bodies().at(-1)?.groups).toHaveLength(2);
+    expect(link.noInAppFrames).toBe(2);
+
+    // A refused request was not sent.
+    intake.respond((res) => {
+      res.writeHead(400).end();
+    });
+    link.listener.error?.(errorLine(6));
+    await link.flush();
+    expect(link.dropped).toBe(1);
+    expect(link.noInAppFrames).toBe(2);
+  });
+
+  it('takes a 2xx whose body breaks off as accepted: sent once and counted (CORE-1141)', async () => {
+    const link = exporter({ key: KEY, url: intake.url, intervalMs: 3_600_000, backoffMs: 1 });
+    intake.respond((res) => {
+      res.writeHead(202, { 'content-length': '100' });
+      res.write('partial', () => res.destroy());
+    });
+    link.listener.error?.(errorLine(1));
+    await link.flush();
+    expect(intake.requests).toHaveLength(1);
+    expect(link.sent).toBe(1);
+    expect(link.dropped).toBe(0);
+    expect(link.noInAppFrames).toBe(1);
   });
 
   it('with the endpoint down, consume() is not held up and the drop counter rises', async () => {

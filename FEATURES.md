@@ -172,7 +172,9 @@ Status legend:
   the commit served and how many spans the agent dropped (a lower bound when any were), so a commit
   with requests and no errors is reported too (CORE-527). Never messages, stack text, request paths or absolute
   paths. HTTPS only, no redirects, a bounded queue with retries and backoff, a 5-minute pause after
-  a 401, and `pharn.dropped` on the `counts:` line. The payload builder and a one-request sender are
+  a 401, and `pharn.dropped` on the `counts:` line. A key with neither `--repo-root` nor
+  `PHARGUS_REPO_ROOT` gives one warning at start, and `noInAppFrames` counts the accepted requests
+  that carried errors but no in-app frame. The payload builder and a one-request sender are
   exported for an in-process reporter, and `reportNextError` is that reporter for Next.js
   `onRequestError` on a serverless function: one request per error, handed to the platform's
   `waitUntil` (`@vercel/request-context`) and never awaited by the hook, the commit from
@@ -194,6 +196,8 @@ Status legend:
 - ✅ Trace detail / waterfall view of recent requests.
 - ✅ The header shows the short sha of the commit the latest window's process ran, or "commit
   unknown" when it named none.
+- ✅ With the pharn.dev link on, the header counts the accepted requests that carried errors but no
+  in-app frame, once there is one.
 - ✅ A dashed line on every sparkline marks the window where the commit changes, and "Since the
   last commit change" lists the collector's advisory commit comparison, with a verdict per route
   template.

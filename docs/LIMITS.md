@@ -621,7 +621,11 @@ until a key is set, and it sends error locations only, so by design it cannot te
   in its first interval.
 - **Without `--repo-root`, no frame has a location.** A frame is sent with a path only when the
   collector marked it in-app; without a repository root every frame is sent with its function name
-  alone, and the signature falls back to file basenames (section 3).
+  alone, and the signature falls back to file basenames (section 3). `phargus serve` warns about it
+  once at start. The dashboard counts the accepted requests whose errors had no in-app frame, with or
+  without a root; an error raised wholly in a dependency or in Node's own code also has none, so the
+  count alone does not prove the root is wrong. Requests sent while `phargus serve` shuts down are
+  not shown: the dashboard has closed by then.
 - **Delivery is best-effort and bounded.** The exporter keeps at most 100 groups per interval and
   10 requests; past that, errors are dropped and counted in `pharn.dropped`, as are errors still
   failing after 3 retries, refused by the intake, or waiting when `phargus serve` stops (it tries

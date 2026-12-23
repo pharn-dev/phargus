@@ -3,23 +3,27 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, tempDir, waitFor } from '../../test/support.js';
+import { cleanup, openEvents, parseSse, tempDir, URL_LINE, waitFor } from '../../test/support.js';
 import { encodeNdjsonLine } from '../agent/ndjson-exporter.js';
 import { schemaErrors, startIntake, type Intake } from '../pharn/fixtures/intake.js';
 import { main, type MainIo } from './main.js';
 
 // CORE-524: `phargus serve` sends error groups to pharn.dev only when PHARGUS_PHARN_KEY is set,
-// shows the link's drop counter on its `counts:` line, and never prints the key.
+// shows the link's drop counter on its `counts:` line, and never prints the key. CORE-1141: it warns
+// at start when the key is set without a repository root.
 
 /** A test value, not a credential: built so no secret scanner reads it as one. */
 const KEY = ['test', 'key', 'serve'].join('-');
 const INPUT_ENDED = 'input ended; still serving the collected data (Ctrl-C to stop)';
 const TIMEOUT_MS = 20_000;
+const NO_REPO_ROOT_WARNING =
+  'warning: PHARGUS_PHARN_KEY is set without --repo-root (or PHARGUS_REPO_ROOT): error frames are sent with no file or line, so pharn.dev cannot match an error to the commit or pull request that caused it, or to a fix run';
 
 afterAll(cleanup, 60_000);
 
 const intakes: Intake[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   await Promise.all(intakes.splice(0).map((intake) => intake.close()));
 });
@@ -69,8 +73,8 @@ function serve(argv: readonly string[], env: NodeJS.ProcessEnv): Served {
   };
 }
 
-async function served(env: NodeJS.ProcessEnv): Promise<string[]> {
-  const run = serve(['serve', '--port', '0', writeCapture()], env);
+async function served(env: NodeJS.ProcessEnv, flags: readonly string[] = []): Promise<string[]> {
+  const run = serve(['serve', '--port', '0', ...flags, writeCapture()], env);
   await waitFor(
     () => run.lines.includes(INPUT_ENDED),
     TIMEOUT_MS,
@@ -87,6 +91,8 @@ describe('phargus serve and the pharn.dev link', () => {
     const lines = await served({});
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(lines.join('\n')).not.toMatch(/pharn/);
+    // CORE-1141: no key, no warning about the missing repository root.
+    expect(lines.filter((line) => /repo-root|^warning/i.test(line))).toEqual([]);
   }, 30_000);
 
   it('with a key, sends the error groups at shutdown and counts no drop', async () => {
@@ -104,6 +110,66 @@ describe('phargus serve and the pharn.dev link', () => {
     expect(intake.requests[0]?.headers['authorization']).toBe(`Bearer ${KEY}`);
     expect(lines.at(-1)).toMatch(/ pharn\.dropped=0$/);
     expect(lines.join('\n')).not.toContain(KEY);
+  }, 30_000);
+
+  it('with a key and no repository root, warns exactly once', async () => {
+    const intake = await startIntake();
+    intakes.push(intake);
+    const lines = await served({ PHARGUS_PHARN_KEY: KEY, PHARGUS_PHARN_URL: intake.url });
+    expect(lines.filter((line) => /repo-root|^warning/i.test(line))).toEqual([
+      NO_REPO_ROOT_WARNING,
+    ]);
+    // At start: before the input has been read.
+    expect(lines.indexOf(NO_REPO_ROOT_WARNING)).toBeLessThan(lines.indexOf(INPUT_ENDED));
+  }, 30_000);
+
+  it.each(['--repo-root', 'PHARGUS_REPO_ROOT'])(
+    'with a key and %s, does not warn',
+    async (source) => {
+      const intake = await startIntake();
+      intakes.push(intake);
+      const root = tempDir('phargus-serve-pharn-root-');
+      const env = { PHARGUS_PHARN_KEY: KEY, PHARGUS_PHARN_URL: intake.url };
+      const lines =
+        source === '--repo-root'
+          ? await served(env, ['--repo-root', root])
+          : await served({ ...env, PHARGUS_REPO_ROOT: root });
+      expect(intake.requests).toHaveLength(1);
+      expect(lines.filter((line) => /repo-root|^warning/i.test(line))).toEqual([]);
+    },
+    30_000,
+  );
+
+  it('shows a batch sent with no in-app frame to a dashboard client, though no window follows it', async () => {
+    const intake = await startIntake();
+    intakes.push(intake);
+    // Only intervals are faked (the exporter's 10 s and the dashboard's 15 s heartbeat).
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const run = serve(['serve', '--port', '0', writeCapture()], {
+      PHARGUS_PHARN_KEY: KEY,
+      PHARGUS_PHARN_URL: intake.url,
+    });
+    await waitFor(
+      () => run.lines.includes(INPUT_ENDED),
+      TIMEOUT_MS,
+      () => run.lines.join('\n'),
+    );
+    const events = await openEvents(Number(URL_LINE.exec(run.lines.join('\n'))?.[1]));
+    const pharnEvents = (): unknown[] =>
+      parseSse(events.body())
+        .filter(({ event }) => event === 'pharn')
+        .map(({ data }) => JSON.parse(data.join('\n')) as unknown);
+    expect(pharnEvents()).toEqual([]);
+    await waitFor(
+      () => {
+        vi.advanceTimersByTime(15_000);
+        return pharnEvents().length > 0;
+      },
+      TIMEOUT_MS,
+      'the pharn event',
+    );
+    expect(pharnEvents()[0]).toEqual({ noInAppFrames: 1 });
+    expect(await run.stop()).toBe(0);
   }, 30_000);
 
   it('with the endpoint down, the drop counter rises and the failure is reported once', async () => {

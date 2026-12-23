@@ -15,7 +15,8 @@ export type SseClient = {
    */
   replay(chunk: string): void;
   send(chunk: string): void;
-  heartbeat(): void;
+  /** Writes `events` (default none) and a heartbeat comment, or nothing while backed up. */
+  heartbeat(events?: string): void;
   readonly dropped: number;
   end(): void;
 };
@@ -71,11 +72,11 @@ export function createSseClient(res: ServerResponse, options: SseClientOptions):
         options.onDrop();
       }
     },
-    heartbeat(): void {
+    heartbeat(events = ''): void {
       if (ended || blocked) {
         return;
       }
-      if (!res.write(HEARTBEAT)) {
+      if (!res.write(events + HEARTBEAT)) {
         blocked = true;
       }
     },

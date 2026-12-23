@@ -181,6 +181,7 @@ export async function runServe(
       port: options.port,
       ...(options.token === undefined ? {} : { token: options.token }),
       allowedHosts: options.allowedHosts,
+      ...(pharn === undefined ? {} : { pharn }),
       onError: (error) => {
         write(`dashboard error: ${describeError(error, debug)}`);
       },
@@ -238,6 +239,11 @@ export async function runServe(
     write(
       `sending error groups to ${pharn.origin} (PHARGUS_PHARN_KEY is set): class, code, origin, frames, commit and counts, never messages`,
     );
+    if (options.repoRoot === undefined) {
+      write(
+        'warning: PHARGUS_PHARN_KEY is set without --repo-root (or PHARGUS_REPO_ROOT): error frames are sent with no file or line, so pharn.dev cannot match an error to the commit or pull request that caused it, or to a fix run',
+      );
+    }
   }
   if (options.token !== undefined) {
     write(

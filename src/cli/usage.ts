@@ -72,7 +72,9 @@ Environment:
   PHARGUS_PERSIST        Window file, used when --persist is not given.
   PHARGUS_PHARN_KEY      A key from pharn.dev: turns on the optional link that sends error
                          groups (class, code, origin, frames, commit, counts; never messages)
-                         to your pharn.dev workspace. Off when unset.
+                         to your pharn.dev workspace. Off when unset. Set --repo-root or
+                         PHARGUS_REPO_ROOT too: with neither, no frame has a file or line,
+                         and serve warns at start.
   PHARGUS_PHARN_URL      Intake address for the link (default https://pharn.dev/api/v1/errors);
                          https:, or http: to a loopback host.
   PHARGUS_DEBUG          Any non-empty value prints stack traces with errors.
