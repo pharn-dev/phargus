@@ -97,8 +97,13 @@ export function createPharnSender(options: PharnSenderOptions): PharnSender {
         signal: request.signal,
       });
       const { status } = response;
+      if (status >= 200 && status < 300) {
+        // The status alone says the intake took the request: a body that then fails to arrive must
+        // not make it a failure, which would send the same errors again.
+        await discardResponseBody(response).catch(() => undefined);
+        return { ok: true, status };
+      }
       await discardResponseBody(response);
-      if (status >= 200 && status < 300) return { ok: true, status };
       const failed = (reason: string, retry: boolean): PharnSendResult => ({
         ok: false,
         status,

@@ -26,6 +26,7 @@ export function renderPage(olderWindows = false): string {
 <p id="commit">commit unknown</p>
 <p id="status">connecting</p>
 <p id="dropped" hidden></p>
+<p id="pharn" hidden></p>
 </header>
 <main>
 <section>

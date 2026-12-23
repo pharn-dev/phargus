@@ -27,6 +27,11 @@ All notable changes to Phargus are recorded here. The format follows
   report has the new optional `routes` key. Requests without a template are not compared.
 - Span lines in the NDJSON output carry the writer's integer `pid`, as sample, error and header
   lines do (CORE-1139). `SpanRecord` has it as an optional field; lines from older agents lack it.
+- `phargus serve` prints one warning at start when `PHARGUS_PHARN_KEY` is set without `--repo-root`
+  (or `PHARGUS_REPO_ROOT`): no frame then has a file or line, so pharn.dev cannot match an error to
+  the commit or pull request that caused it (CORE-1141). The pharn.dev exporter counts the accepted
+  requests whose errors had no in-app frame in the new `noInAppFrames`, and the dashboard's header
+  shows the count, through the new `pharn` option of `createDashboardServer`.
 - `profile: 'metadata'` on both OTLP exporters, `toOtlpMetrics` and `toOtlpTraces` (CORE-1130): no
   `url.path`, `host.name` or `process.pid`, and a span named by its method, plus its route template
   (also `http.route`) when it has one that does not look private (an email address, a query, a UUID, a
@@ -59,6 +64,11 @@ All notable changes to Phargus are recorded here. The format follows
   counted as before.
 - `captureError` writes the same error object once per request or `runWithTrace` call (CORE-1135). A
   repeat writes nothing and does not count in `dropped.errors`.
+
+### Fixed
+
+- The pharn.dev link counts a request as sent once the intake answers 2xx, even when the answer's
+  body then fails to arrive; before, the same errors were sent again (CORE-1141).
 
 ## [0.5.0] - 2026-12-23
 

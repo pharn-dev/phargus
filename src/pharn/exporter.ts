@@ -52,6 +52,12 @@ export type PharnExporter = {
    * and errors still waiting or arriving at `close()`.
    */
   readonly dropped: number;
+  /**
+   * Requests (not errors) the intake accepted that carried error groups but not one in-app frame,
+   * so none of their errors can be matched to a line of the repository. A request with request
+   * counts only is not one.
+   */
+  readonly noInAppFrames: number;
   /** Sends the errors seen so far and resolves once the queue is empty or paused. Never rejects. */
   flush(): Promise<void>;
   /** Stops the interval, sends what is left for at most `closeTimeoutMs`, drops the rest. */
@@ -78,6 +84,11 @@ function positive(name: string, value: number, min: number): number {
 
 function saturatingAdd(a: number, b: number): number {
   return Math.min(Number.MAX_SAFE_INTEGER, a + b);
+}
+
+/** True when the body carries errors and none of them has an in-app frame. */
+function hasNoInAppFrame({ groups }: PharnPayload): boolean {
+  return groups.length > 0 && groups.every(({ frames }) => frames.every((frame) => !frame.inApp));
 }
 
 /**
@@ -111,6 +122,7 @@ export function createPharnExporter(options: PharnExporterOptions): PharnExporte
   const queue: Queued[] = [];
   let sent = 0;
   let dropped = 0;
+  let noInAppFrames = 0;
   let closed = false;
   let closing: Promise<void> | undefined;
   /** True after a reported failure, until a request succeeds: a failure streak is reported once. */
@@ -215,6 +227,7 @@ export function createPharnExporter(options: PharnExporterOptions): PharnExporte
       const result = await sender.send(item.payload, abort.signal);
       if (result.ok) {
         sent = saturatingAdd(sent, item.errors);
+        if (hasNoInAppFrame(item.payload)) noInAppFrames = saturatingAdd(noInAppFrames, 1);
         failing = false;
         return;
       }
@@ -315,6 +328,9 @@ export function createPharnExporter(options: PharnExporterOptions): PharnExporte
     },
     get dropped(): number {
       return dropped;
+    },
+    get noInAppFrames(): number {
+      return noInAppFrames;
     },
     flush(): Promise<void> {
       cut();

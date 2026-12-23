@@ -705,6 +705,11 @@ with each `collector.regression` report (the latest one first in a new client's 
 alerts). The page lists it under "Since the last commit change", routes included, and draws a dashed
 line on every sparkline at the window where the commit changes.
 
+The optional `pharn` option takes the pharn.dev link's status, an object with a `noInAppFrames`
+number such as a `PharnExporter` (`phargus serve` passes its own). While that number is above 0, the
+stream carries a `pharn` event, `{ "noInAppFrames": n }`, in a new client's replay and with each
+heartbeat, and the page's header shows it. Without the option, or at 0, there is no such event.
+
 `GET /windows?before=<ms>` answers `{ "windows": [...] }`: up to 300 persisted windows that hold
 samples, the newest ones whose `start` is below `before` (epoch ms, digits only), in file order and
 without their `errors` and `routes`. It exists only when the collector has `persist` (otherwise
@@ -914,7 +919,8 @@ or `reportNextError` also makes every OTLP exporter in the process use its
 **Types**
 
 - `PharnError` — what a group sends from an error: `class`, `code`, `origin`, `frames`, `commit`
-- `PharnExporter` — the exporter: `listener`, `origin`, `sent`, `dropped`, `flush()`, `close()`
+- `PharnExporter` — the exporter: `listener`, `origin`, `sent`, `dropped`, `noInAppFrames`,
+  `flush()`, `close()`
 - `PharnExporterOptions` — options for `createPharnExporter`
 - `NextErrorReporterOptions` — options for `reportNextError`
 - `PharnGroupInput` — one group for `buildPharnPayload`: `{ error, count, firstSeen, lastSeen }`
@@ -932,7 +938,8 @@ test intake, `PHARGUS_PHARN_URL`. Both are read from the environment only, never
 does not show in the process list; the agent ignores both, so an environment shared with the app is
 fine, though only `phargus serve` needs the key. With a key, `phargus serve` prints the intake's
 origin once, adds `pharn.dropped` to its `counts:` line, reports the first failure of a streak on
-stderr, and sends what is left when it shuts down. A bad key or address exits 2 before any input is
+stderr, and sends what is left when it shuts down. Without `--repo-root` (or `PHARGUS_REPO_ROOT`) it
+prints one warning at start, because no frame can then be sent with a file or line. A bad key or address exits 2 before any input is
 read; the message names the variable, never its value.
 
 **`createPharnExporter(options)`** returns a `PharnExporter`; subscribe its `listener` to a
@@ -963,7 +970,10 @@ the network. At most 100 groups are kept per interval; requests go out one at a 
 the errors the intake accepted. `dropped` counts every error not delivered: a new group past 100
 in one interval, a group the payload cannot carry, a request dropped from a full queue, refused
 (a 4xx, a redirect, which is never followed) or still failing after its retries, and errors still
-waiting at `close()`. Memory is bounded by 100 groups plus `maxQueue` requests and the one in
+waiting at `close()`. `noInAppFrames` counts requests, not errors: those the intake accepted whose
+groups held not one in-app frame, so none of their errors points at a line of your repository. The
+usual cause is a missing or wrong `--repo-root`; errors raised wholly in dependencies or Node's own
+code count too. A request with `groups: []` does not. Memory is bounded by 100 groups plus `maxQueue` requests and the one in
 flight.
 
 The listener also counts each commit's requests in the interval (CORE-527): one per span the

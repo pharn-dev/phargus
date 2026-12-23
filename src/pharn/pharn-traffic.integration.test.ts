@@ -126,6 +126,8 @@ describe('the pharn.dev export carries per-commit request counts (CORE-527)', ()
     expect(body?.traffic).toEqual([{ commit: COMMIT_A, requests: 25, dropped: 0 }]);
     expect(exporter.sent).toBe(0);
     expect(exporter.dropped).toBe(0);
+    // No error was sent, so none lacked an in-app frame.
+    expect(exporter.noInAppFrames).toBe(0);
   });
 
   it('reports a commit with requests and no errors once per interval, with that interval’s count', async () => {

@@ -605,6 +605,12 @@ the OTLP exporters read it only to force their [`metadata` profile](#what-each-p
 node --import @pharn-dev/phargus/agent app.mjs | PHARGUS_PHARN_KEY=<key> npx phargus serve --repo-root .
 ```
 
+Keep `--repo-root` (or `PHARGUS_REPO_ROOT`) next to the key, pointing at the checkout of the commit
+the app runs. Without it every frame is sent with its function name only, no file or line, so
+pharn.dev cannot match an error to the commit or pull request that caused it, or to a fix run.
+`phargus serve` warns about this once at start, and the dashboard's header counts the requests
+pharn.dev accepted whose errors were all sent without a frame in your own code.
+
 Every 10 seconds it sends one request with the errors seen since the last one: per group the
 class, code, origin (`uncaught`, `rejection`, `handled`), frames (repository-relative path, line,
 column, function name), commit, count, first and last seen, per commit the number of requests it

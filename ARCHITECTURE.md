@@ -180,7 +180,8 @@ with an alert rule.
 - `src/analyzer` — Worker Threads; pure CPU work, no app coupling. The in-process frame mapper for
   serverless functions and the Next.js source-map build step are the only code that reads maps
   outside a worker.
-- `src/dashboard` — SSE server + static UI; reads from collector output.
+- `src/dashboard` — SSE server + static UI; reads from collector output, plus the pharn.dev link's
+  `noInAppFrames` count when its caller passes the link in. It never imports `src/pharn`.
 - `src/plugin-runner` — isolated-vm sandbox; reads aggregated data only. The collector never imports
   it: it takes each rule as a function.
 - `src/otel` (`@pharn-dev/phargus/otel`) — opt-in OTLP/HTTP JSON metrics and trace export; Node core only,

@@ -51,6 +51,11 @@ export type DashboardServerOptions = {
    * buffers on connect does not count against it and is never dropped.
    */
   maxBufferedEvents?: number;
+  /**
+   * The pharn.dev link's status, for example a `PharnExporter`. While `noInAppFrames` is above 0,
+   * a new client gets it on connect and every client with each heartbeat; the page then shows it.
+   */
+  pharn?: { readonly noInAppFrames: number };
   onError?: (error: Error) => void;
 };
 
@@ -210,6 +215,12 @@ export async function createDashboardServer(
   const clients = new Set<SseClient>();
   const cleanups = new Set<() => void>();
 
+  /** The link's status event, or '' while there is nothing to show. */
+  const pharnStatus = (): string => {
+    const noInAppFrames = options.pharn?.noInAppFrames ?? 0;
+    return noInAppFrames === 0 ? '' : formatEvent('pharn', { noInAppFrames });
+  };
+
   const handleSse = (req: IncomingMessage, res: ServerResponse): void => {
     if (clients.size >= MAX_SSE_CLIENTS) {
       plain(res, 503, 'too many dashboard event clients\n', { connection: 'close' });
@@ -223,6 +234,7 @@ export async function createDashboardServer(
     const replay = [
       ...collector.alerts.snapshot().map((a) => formatEvent('alert', a)),
       ...(regression === undefined ? [] : [formatEvent('regression', regression)]),
+      pharnStatus(),
       ...collector.windows.snapshot().map((w) => formatEvent('window', w)),
       ...collector.spans.snapshot().map((s) => formatEvent('span', s)),
     ].join('');
@@ -405,8 +417,10 @@ export async function createDashboardServer(
   const urlHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
 
   const heartbeat = setInterval(() => {
+    // Not sent with a window: after a crash no window follows the request that carried the error.
+    const status = pharnStatus();
     for (const client of clients) {
-      client.heartbeat();
+      client.heartbeat(status);
     }
   }, heartbeatMs);
   heartbeat.unref();
