@@ -49,7 +49,12 @@ export function reportSinkError(
 
 /** Normalizes an unknown thrown value into an Error. */
 export function toError(value: unknown): Error {
-  return value instanceof Error ? value : new Error(String(value));
+  if (value instanceof Error) return value;
+  try {
+    return new Error(String(value));
+  } catch {
+    return new Error('a value with no string form was thrown');
+  }
 }
 
 export type { Alert };

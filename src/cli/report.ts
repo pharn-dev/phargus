@@ -1,4 +1,4 @@
-import type { Alert } from '../collector/index.js';
+import type { Alert, RuleAlert } from '../collector/index.js';
 
 /** A sink for the CLI's diagnostics: stderr in production, a collector array in tests. */
 export type LineWriter = (text: string) => void;
@@ -17,6 +17,9 @@ export type Counts = {
   /** Windows dropped from, and failures of, window persistence; present only with `--persist`. */
   persistDropped?: number;
   persistFailed?: number;
+  /** Rule runs that failed and windows no run saw; present only with `--rules`. */
+  ruleFailed?: number;
+  ruleSkippedWindows?: number;
   /** Errors the pharn.dev link did not deliver; present only with `PHARGUS_PHARN_KEY`. */
   pharnDropped?: number;
 };
@@ -49,18 +52,52 @@ export function formatCounts(counts: Counts): string {
     (counts.persistFailed === undefined
       ? ''
       : ` collector.persistFailed=${String(counts.persistFailed)}`) +
+    (counts.ruleFailed === undefined ? '' : ` collector.ruleFailed=${String(counts.ruleFailed)}`) +
+    (counts.ruleSkippedWindows === undefined
+      ? ''
+      : ` collector.ruleSkippedWindows=${String(counts.ruleSkippedWindows)}`) +
     (counts.pharnDropped === undefined ? '' : ` pharn.dropped=${String(counts.pharnDropped)}`)
   );
+}
+
+/** Longest rule text put on one stderr line. */
+const MAX_LINE_CHARS = 1000;
+
+/** `text` as one bounded line: a rule's text must not add lines, drive the terminal or reorder it. */
+export function oneLine(text: string): string {
+  return (
+    text
+      .replace(/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_C}]+/gu, ' ')
+      .slice(0, MAX_LINE_CHARS)
+      // Half of a surrogate pair the cut left behind.
+      .replace(/[\uD800-\uDBFF]$/, '')
+  );
+}
+
+function formatRuleAlert(alert: RuleAlert): string {
+  const prefix = `alert ${alert.state} rule "${oneLine(alert.ruleId)}"`;
+  if (alert.state === 'resolved') {
+    return `${prefix}: no new findings`;
+  }
+  const last = alert.findings.at(-1);
+  const more = alert.count - 1;
+  const rest = more > 0 ? ` (+${String(more)} more finding${more === 1 ? '' : 's'})` : '';
+  return `${prefix}: ${oneLine(last?.message ?? '')} in the window starting ${String(last?.windowStart)}${rest}`;
 }
 
 /**
  * The stderr line for one alert edge, e.g.
  * `alert firing "eventLoop.p99>50ms": eventLoop.p99 is 61000000 in the window starting 1700000001000`,
  * or, for an error first seen on a new commit,
- * `alert firing new-since-commit: TypeError v1:… first seen on commit fa1eade (not on 0c2b9e4)`.
+ * `alert firing new-since-commit: TypeError v1:… first seen on commit fa1eade (not on 0c2b9e4)`,
+ * or, for a `--rules` rule,
+ * `alert firing rule "slow": <last finding's message> in the window starting 1700000003000 (+2 more findings)`.
  */
 export function formatAlert(alert: Alert): string {
   if ('kind' in alert) {
+    if (alert.kind === 'rule') {
+      return formatRuleAlert(alert);
+    }
     return (
       `alert firing new-since-commit: ${alert.class} ${alert.signature} first seen on commit` +
       ` ${alert.commit} (not on ${alert.previousCommit})`

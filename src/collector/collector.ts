@@ -20,6 +20,13 @@ import {
   type SymbolizeErrorFrames,
   type ErrorSymbolization,
 } from './error-symbolization.js';
+import {
+  checkWindowRules,
+  createRuleRuns,
+  MAX_RULE_WINDOWS,
+  type RuleRunCounters,
+  type WindowRule,
+} from './rule-runs.js';
 
 export const DEFAULT_SPAN_CAPACITY = 1024;
 
@@ -44,6 +51,16 @@ export type CollectorOptions = {
    * Thread, and close it after the collector. Absent, frames stay as the agent wrote them.
    */
   symbolizeErrorFrames?: SymbolizeErrorFrames;
+  /**
+   * Rules run over the windows closed since the collector was created (the newest 300, or
+   * `capacity` if smaller), off the stream pipeline, one run at a time. New findings are raised as
+   * `kind: 'rule'` alerts. A rule that fails 3 times in a row is off for the collector's life.
+   * Build each `run` with a `createPluginRunner` from `@pharn-dev/phargus/plugin-runner`, and close
+   * that runner after the collector.
+   */
+  rules?: readonly WindowRule[];
+  /** Told a rule's first failure and when it is turned off; without it, a process warning. */
+  onRuleError?: (error: Error, ruleId: string) => void;
 };
 
 /** Live view over the window store; counters are integers. */
@@ -79,6 +96,8 @@ export type Collector = {
   readonly ignored: number;
   /** Error symbolization counters across all runs; undefined without `symbolizeErrorFrames`. */
   readonly symbolization: ErrorSymbolization | undefined;
+  /** Counters of the `rules` runs; undefined without `rules`. */
+  readonly rules: RuleRunCounters | undefined;
   /**
    * The running commit against the previous one, over the windows kept (advisory), as of the
    * latest window; undefined until a window names a commit and an earlier kept window names another.
@@ -150,6 +169,11 @@ export function createCollector(options: CollectorOptions): Collector {
   if (symbolizeErrorFrames !== undefined && typeof symbolizeErrorFrames !== 'function') {
     throw new TypeError('symbolizeErrorFrames must be a function');
   }
+  const { onRuleError } = options;
+  if (onRuleError !== undefined && typeof onRuleError !== 'function') {
+    throw new TypeError('onRuleError must be a function');
+  }
+  const windowRules = options.rules === undefined ? undefined : checkWindowRules(options.rules);
   const symbolizationCounters = { symbolized: 0, failed: 0, skipped: 0 };
   const symbolization: ErrorSymbolization | undefined =
     symbolizeErrorFrames === undefined
@@ -253,12 +277,21 @@ export function createCollector(options: CollectorOptions): Collector {
       }
     }
   };
-  /** Keeps, notifies and sends one alert: a threshold rule's or a new-since-commit one. */
+  /** Keeps, notifies and sends one alert, whatever raised it. */
   const raise = (alert: Alert): void => {
     alerts.push(alert);
     emit('alert', alert);
     dispatcher.deliver(alert);
   };
+  const ruleRuns =
+    windowRules === undefined
+      ? undefined
+      : createRuleRuns({
+          rules: windowRules,
+          historySize: Math.min(capacity, MAX_RULE_WINDOWS),
+          raise,
+          onError: onRuleError,
+        });
 
   return {
     windows,
@@ -270,6 +303,7 @@ export function createCollector(options: CollectorOptions): Collector {
       return ignored;
     },
     symbolization,
+    rules: ruleRuns?.counters,
     get regression(): CommitRegressionReport | undefined {
       return regression;
     },
@@ -338,6 +372,7 @@ export function createCollector(options: CollectorOptions): Collector {
             // Hands the window to the persistence queue without waiting for the disk.
             queue?.push(window);
             emit('window', window);
+            ruleRuns?.window(window);
             for (const alert of newSinceCommit.window(window)) raise(alert);
             // A window naming no commit has no running commit to compare: skip the copy.
             regression =
@@ -368,6 +403,8 @@ export function createCollector(options: CollectorOptions): Collector {
           },
         );
       } finally {
+        // The last windows' runs may still raise alerts for the sinks.
+        await ruleRuns?.idle();
         await dispatcher.settle();
         // Windows still queued are attempted before the file is released. A persistence failure is
         // counted in `persistence.failed` and warned about, never thrown: it cannot stop consume().
@@ -382,6 +419,8 @@ export function createCollector(options: CollectorOptions): Collector {
       }
     },
     async close(): Promise<void> {
+      // First, so the alert of a run in flight still reaches the sinks.
+      await ruleRuns?.close();
       await dispatcher.close();
       // Stops accepting windows, then lets the queued appends finish, so no queued window is lost
       // to the latch below and a still-running consume() cannot keep the drain open.

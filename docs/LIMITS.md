@@ -263,6 +263,29 @@ implemented. These are the design's inherent limits and the known gaps in what i
   first window that does not breach. A metric hovering at its threshold therefore alternates
   `firing` and `resolved`, and each one is a sink delivery (a webhook `POST`). A rule's state lives
   in its collector, so it carries over from one `consume()` run to the next.
+- **Your own rules (`phargus serve --rules`, the collector's `rules`) see the recent past only.**
+  - A rule gets the newest 300 windows closed since the start (five minutes at the default window
+    length), or the collector's `capacity` if smaller. Windows restored by `--persist` are left out,
+    so a restart does not raise old incidents again.
+  - Rules never hold back the windows. When they are slower than the input, a run covers all the
+    windows closed since the last one, and past 300 the oldest are never seen: they are counted in
+    `collector.ruleSkippedWindows`. Replaying a long file is the usual case.
+  - A rule has one alert state. While it keeps reporting new windows it raises nothing more, so
+    split a rule that looks for two problems into two.
+  - New findings are told apart by `windowStart` alone. Set it to the newest window the condition
+    covers; a finding that keeps naming an old window reads as nothing new, and the alert resolves
+    while the problem goes on.
+  - After the monitored clock steps back, new windows can repeat a `windowStart` that the rule's last
+    run already reported. A finding about one reads as nothing new.
+  - A replay can end on `firing`: no window closes after the last one to resolve it.
+  - A window lists up to 10 errors with their frames. In an error storm with long messages and paths,
+    300 such windows can pass the sandbox's 64 MB; the rule then fails, and is off after 3 in a row.
+  - A rule that fails 3 times in a row is off until a restart. If its alert was firing, it is never
+    resolved.
+  - Closing waits for the rule in flight only, and starts no other: about 2 seconds at most for a run
+    that has started. `phargus serve` cuts a rule whose sandbox is still starting after 3 seconds, and
+    that run counts as failed; `collector.close()` in your own code waits for it. Windows no rule has
+    seen by then are counted as skipped.
 - **"New since this commit" is what one collector saw.** The alert compares the current commit's
   error signatures with the previous commit's, as this collector saw them: one process, or the
   processes piped into it. Whether another instance of the service raised the error on the old

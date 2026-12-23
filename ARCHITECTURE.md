@@ -11,10 +11,10 @@ Only the agent runs **inside** the process you want to observe. It samples, trac
 NDJSON to stdout or a file; it starts no server. Everything else is a library you wire to that
 stream: the collector aggregates it, the dashboard serves the collector's output to a browser, and
 the OpenTelemetry exporters receive the collector's windows and spans once your code subscribes them, and the plugin runner runs rules over
-windows your code hands it. You can run those in the
+the windows the collector or your code hands it. You can run those in the
 monitored process, but the usual setup runs them in a second process that reads the app's stdout,
 so aggregation and serving never use the app's event loop. `phargus serve` (`src/cli`) is that second
-process for the collector and dashboard; `examples/express-app` wires the same libraries by hand,
+process for the collector and dashboard, and for the plugin runner with `--rules`; `examples/express-app` wires the same libraries by hand,
 with an alert rule.
 
 ```
@@ -48,8 +48,8 @@ with an alert rule.
 │        ├─▶ @pharn-dev/phargus/otel: OTLP/HTTP JSON metrics and traces (opt-in)  │
 │        └─▶ @pharn-dev/phargus/pharn: error groups to pharn.dev (opt-in, a key)  │
 │                                                                    │
-│ @pharn-dev/phargus/plugin-runner (opt-in, called by your code): rules over     │
-│ windows you pass in, findings returned to the caller               │
+│ @pharn-dev/phargus/plugin-runner (opt-in): rules over closed windows, findings │
+│ raised as alerts (phargus serve --rules) or returned to your code  │
 │  └─ child process → isolated-vm (memory + time limit)              │
 │                                                                    │
 │ @pharn-dev/phargus/analyzer (independent): Worker Thread pool for heap-snapshot │
@@ -143,11 +143,15 @@ with an alert rule.
    (a serverless function), and `reportNextError` is that reporter for Next.js `onRequestError`:
    in the app's process, one request per error, handed to the platform's `waitUntil` and never
    awaited by the hook. It imports agent files (the error record and commit readers) but not the
-   agent entry, so it starts no sampler and no request tracing. `@pharn-dev/phargus/plugin-runner` does not
-   subscribe: your code calls `runner.run(source, windows)` or `runRules(runner, rules, windows)`
-   with windows it chose (for example `collector.windows.snapshot()`), the rules run in a sandboxed
-   child process, and the results come back to that caller. Nothing schedules rules, and a finding
-   never becomes a collector alert.
+   agent entry, so it starts no sampler and no request tracing. `@pharn-dev/phargus/plugin-runner` runs
+   rules in a sandboxed child process. The collector schedules them when it is given `rules`, each an
+   id and a `run` function (`phargus serve --rules` builds them from a plugin runner): when a window
+   closes, every rule runs over the newest 300 windows, beside the pipeline and one run at a time, so
+   aggregation never waits for a rule. Windows that close during a run go to the next one. New
+   findings become `kind: 'rule'` alerts, and a rule that fails 3 times in a row is turned off
+   (`src/collector/rule-runs.ts`). Your code can also call `runner.run(source, windows)` or
+   `runRules(runner, rules, windows)` with windows it chose; those results come back to that caller
+   only.
 6. **Heavy analysis (analyzer).** Heap-snapshot summaries and diffs and stack-trace symbolization
    run in a Worker Thread pool with `resourceLimits`, a task timeout and input size caps, so the
    calling event loop is never blocked. The analyzer has no coupling to the other modules; you call
@@ -169,7 +173,8 @@ with an alert rule.
   serverless functions and the Next.js source-map build step are the only code that reads maps
   outside a worker.
 - `src/dashboard` — SSE server + static UI; reads from collector output.
-- `src/plugin-runner` — isolated-vm sandbox; reads aggregated data only.
+- `src/plugin-runner` — isolated-vm sandbox; reads aggregated data only. The collector never imports
+  it: it takes each rule as a function.
 - `src/otel` (`@pharn-dev/phargus/otel`) — opt-in OTLP/HTTP JSON metrics and trace export; Node core only,
   reads collector output. The agent never imports it.
 - `src/pharn` (`@pharn-dev/phargus/pharn`) — the opt-in link to pharn.dev
@@ -180,8 +185,9 @@ with an alert rule.
   the collector's error signature and request helpers); an ESLint rule enforces this. The agent never
   imports it, and a test reads the built agent to prove it holds no code that opens a connection.
 - `src/cli` — the `phargus` executable (`phargus serve`). Node core plus the collector, dashboard,
-  analyzer and pharn entrypoints (`../collector/index.js`, `../dashboard/index.js`,
-  `../analyzer/index.js`, `../pharn/index.js`) only; an ESLint rule enforces this. The analyzer is there for error frame
+  analyzer, pharn and plugin-runner entrypoints (`../collector/index.js`, `../dashboard/index.js`,
+  `../analyzer/index.js`, `../pharn/index.js`, `../plugin-runner/index.js`) only; an ESLint rule enforces this. The
+  plugin runner is there for `--rules`; without `isolated-vm` installed only that flag fails. The analyzer is there for error frame
   symbolization (`--repo-root`): the collector takes a symbolizer function and imports nothing from
   the analyzer, so the CLI, or your own code for an in-process collector, wires the two together.
   Nothing imports it, and the agent's ESLint rule rejects any import of it.

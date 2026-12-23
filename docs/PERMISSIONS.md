@@ -77,7 +77,8 @@ Rules run in `isolated-vm` inside a forked child process:
 The sandbox child is forked with `--no-node-snapshot` (which `isolated-vm` needs) plus every
 `--permission`, `--experimental-permission` and `--allow-*` flag from the host's `execArgv`, so it
 runs under the same permission model as the host. Without `--allow-addons`, every rule fails with
-`PHARGUS_ISOLATED_VM_MISSING`, and the host keeps running.
+`PHARGUS_ISOLATED_VM_MISSING`, and the host keeps running. `phargus serve --rules` needs these grants
+too, with `--allow-fs-read` for each rule file; without them it exits with code 2 at start.
 
 The child gets a scrubbed environment: `PATH` (plus `SystemRoot` on Windows) and
 `PHARGUS_ENABLED=false`, nothing else. `NODE_OPTIONS` is dropped, so an agent the host preloads

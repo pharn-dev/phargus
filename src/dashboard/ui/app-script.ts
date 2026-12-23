@@ -688,6 +688,18 @@ export const APP_SCRIPT: string =
           a.previousCommit +
           ') ' +
           formatTime(a.windowEnd);
+      } else if (a.kind === 'rule') {
+        var last = a.findings[a.findings.length - 1];
+        item.textContent =
+          'rule ' +
+          a.ruleId +
+          ' ' +
+          a.state +
+          (last
+            ? ' — ' + last.message + ' in the window starting ' + formatTime(last.windowStart)
+            : '') +
+          (a.count > 1 ? ' (+' + (a.count - 1) + ' more)' : '') +
+          (last ? '' : ' ' + formatTime(a.windowEnd));
       } else {
         item.textContent =
           a.ruleId +

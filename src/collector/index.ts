@@ -43,6 +43,7 @@ export {
   type ThresholdAlert,
 } from './alert-evaluator.js';
 export type { NewSinceCommitAlert } from './new-since-commit.js';
+export type { RuleAlert, RuleRunCounters, WindowRule, WindowRuleResult } from './rule-runs.js';
 export {
   validateAlertRules,
   type AlertComparison,

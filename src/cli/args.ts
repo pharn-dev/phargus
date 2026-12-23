@@ -28,6 +28,8 @@ export type ServeOptions = {
   passthrough: boolean;
   /** Collector alert rules from `--alert`, in flag order; empty without the flag. */
   alerts: readonly AlertRule[];
+  /** Absolute paths of the rule files from `--rules`, in flag order; empty without the flag. */
+  rules: readonly string[];
   /**
    * Absolute repository root from `--repo-root`, else a non-empty `PHARGUS_REPO_ROOT`: error frames
    * are symbolized relative to it. Undefined (symbolization off) without either.
@@ -216,6 +218,7 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
         'max-line-bytes': { type: 'string' },
         'no-passthrough': { type: 'boolean' },
         alert: { type: 'string', multiple: true },
+        rules: { type: 'string', multiple: true },
         'repo-root': { type: 'string' },
         persist: { type: 'string' },
       },
@@ -324,6 +327,11 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
   }
   const alerts = alertValues.map(parseAlertFlag);
 
+  const rules = values.rules ?? [];
+  if (rules.includes('')) {
+    throw new UsageError('--rules must not be empty');
+  }
+
   const [spec] = rest;
   const input: ServeInput =
     spec === undefined || spec === '-' ? { kind: 'stdin' } : { kind: 'file', path: spec };
@@ -340,6 +348,7 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
       input,
       passthrough: input.kind === 'stdin' && values['no-passthrough'] !== true,
       alerts,
+      rules: rules.map((path) => resolve(path)),
       repoRoot: repoRootValue === undefined ? undefined : resolve(repoRootValue),
       persist: persistValue === undefined ? undefined : resolve(persistValue),
       pharnKey: nonEmpty('PHARGUS_PHARN_KEY'),

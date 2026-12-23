@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { formatAlert } from './report.js';
+import type { RuleAlert } from '../collector/index.js';
+import { formatAlert, formatCounts, oneLine } from './report.js';
+
+function ruleAlert(overrides: Partial<RuleAlert> = {}): RuleAlert {
+  return {
+    kind: 'rule',
+    state: 'firing',
+    ruleId: 'slow',
+    count: 3,
+    findings: [
+      { windowStart: 1000, message: 'first' },
+      { windowStart: 2000, message: 'last' },
+    ],
+    windowStart: 9000,
+    windowEnd: 10_000,
+    ...overrides,
+  };
+}
 
 describe('formatAlert', () => {
   it('prints a threshold alert unchanged', () => {
@@ -35,6 +52,62 @@ describe('formatAlert', () => {
       }),
     ).toBe(
       'alert firing new-since-commit: TypeError v1:abc first seen on commit fa1eade (not on 0c2b9e4)',
+    );
+  });
+
+  it('prints a rule alert with its last finding, the window it names and how many more there are (CORE-1324)', () => {
+    expect(formatAlert(ruleAlert())).toBe(
+      'alert firing rule "slow": last in the window starting 2000 (+2 more findings)',
+    );
+    expect(formatAlert(ruleAlert({ count: 2 }))).toBe(
+      'alert firing rule "slow": last in the window starting 2000 (+1 more finding)',
+    );
+    expect(
+      formatAlert(ruleAlert({ count: 1, findings: [{ windowStart: 1000, message: 'only' }] })),
+    ).toBe('alert firing rule "slow": only in the window starting 1000');
+    expect(formatAlert(ruleAlert({ state: 'resolved', count: 0, findings: [] }))).toBe(
+      'alert resolved rule "slow": no new findings',
+    );
+  });
+
+  it('keeps a rule alert on one line, without control characters from the rule', () => {
+    const line = formatAlert(
+      ruleAlert({
+        ruleId: 'a\nb',
+        count: 1,
+        findings: [{ windowStart: 1000, message: 'x\r\nphargus: fake\u001b[31m\u2028y' }],
+      }),
+    );
+    expect(line).toBe(
+      'alert firing rule "a b": x phargus: fake [31m y in the window starting 1000',
+    );
+    expect(oneLine('z'.repeat(5000))).toHaveLength(1000);
+  });
+
+  it('removes bidi controls, keeps joined emoji and never cuts one character in half', () => {
+    expect(oneLine('a\u202Eb')).toBe('a b');
+    const family = '👩\u200D👧';
+    expect(oneLine(family)).toBe(family);
+    expect(oneLine(`${'z'.repeat(999)}😀`)).toBe('z'.repeat(999));
+  });
+});
+
+describe('formatCounts', () => {
+  const counts = {
+    invalid: 0,
+    oversized: 0,
+    foreign: 0,
+    ignored: 0,
+    droppedEvents: 0,
+    passthroughDropped: 0,
+    droppedSamples: 0,
+    droppedSpans: 0,
+  };
+
+  it('has the rule counters only with --rules', () => {
+    expect(formatCounts(counts)).not.toContain('rule');
+    expect(formatCounts({ ...counts, ruleFailed: 3, ruleSkippedWindows: 7 })).toMatch(
+      / collector\.ruleFailed=3 collector\.ruleSkippedWindows=7$/,
     );
   });
 });

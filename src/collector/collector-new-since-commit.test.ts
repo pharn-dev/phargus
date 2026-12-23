@@ -84,7 +84,9 @@ function collector(options: Partial<CollectorOptions> = {}) {
 }
 
 function newSince(alerts: readonly Alert[]): NewSinceCommitAlert[] {
-  return alerts.filter((alert): alert is NewSinceCommitAlert => 'kind' in alert);
+  return alerts.filter(
+    (alert): alert is NewSinceCommitAlert => 'kind' in alert && alert.kind === 'new-since-commit',
+  );
 }
 
 const dirs: string[] = [];

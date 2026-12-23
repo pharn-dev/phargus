@@ -193,11 +193,13 @@ Status legend:
 
 ## 6. Custom diagnostic rules (plugin runner)
 
-- 🟡 User-supplied rules, e.g. "find windows where the event loop lag goes over 50 ms". Rules run
-  over aggregated windows that you pass in: `runner.run(source, windows)` or
-  `runRules(runner, rules, windows)` returns the findings to its caller. Nothing schedules rules
-  against the collector, and a finding does not become an alert; for alerts, use collector alert
-  rules (§8).
+- ✅ User-supplied rules, e.g. "flag an event loop lag over 50 ms for 3 windows in a row".
+  `phargus serve --rules <file>` (repeatable; a `.js` rule, or a `.json` file that sets up bundled
+  rules) runs them each time a window closes, over the newest 300 windows, and raises new findings
+  as `kind: 'rule'` alerts on stderr, on the dashboard and, through the collector's `rules` option,
+  in every sink. Rules never hold back the windows; one that fails 3 times in a row is turned off.
+  `runner.run(source, windows)` and `runRules(runner, rules, windows)` run rules over windows you
+  pass in and return the findings to their caller.
 - ✅ Rules execute in `isolated-vm` in a child process with a **hard memory limit and timeout**,
   and capped results (`maxFindings`, `maxResultBytes`).
 - ✅ A small bundled rule library (event loop lag, GC pause share, heap growth).
@@ -225,6 +227,7 @@ Status legend:
   time metrics and `MiB` or `GiB` for memory metrics. For example
   `--alert 'eventLoop.p99>50ms:3'` or `--alert 'memory.rssLast>=512MiB'`. No sink flags: use the
   collector API for stdout, file or webhook sinks.
+- ✅ Alerts from your own rules: `phargus serve --rules <file>` (§6).
 - ✅ Alert sinks: stdout / file / webhook. Webhook uses Node core `fetch` only, never follows
   redirects, and has a bounded `close()`. Its optional `headers` (for example
   `{ authorization: 'Bearer …' }`) go on every request; they are checked when the sink is created,

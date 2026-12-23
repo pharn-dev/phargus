@@ -7,7 +7,7 @@ import type { RuleFinding, RuleRunResult } from '../rule-result.js';
 type IvmScript = { run(context: unknown, options: { timeout: number }): Promise<unknown> };
 type IvmIsolate = {
   readonly isDisposed: boolean;
-  compileScript(code: string): Promise<IvmScript>;
+  compileScript(code: string, options: { lineOffset: number }): Promise<IvmScript>;
   createContext(): Promise<{
     global: { set(name: string, value: unknown): Promise<void> };
   }>;
@@ -113,7 +113,8 @@ async function runRule(request: RunRequest): Promise<RuleRunResult> {
 
     let script: IvmScript;
     try {
-      script = await isolate.compileScript(code);
+      // The wrapper is one line: positions are the rule text's own.
+      script = await isolate.compileScript(code, { lineOffset: -1 });
     } catch (error) {
       return failure('PHARGUS_RULE_COMPILE_ERROR', messageOf(error));
     }
@@ -207,7 +208,8 @@ const preload = process.argv[2];
 void (preload === undefined ? Promise.resolve() : loadIvm(preload).catch(() => undefined)).then(
   () => {
     const ready: ReadyMessage = { type: 'ready' };
-    process.send?.(ready);
+    // A failed send means the host is gone; 'disconnect' then ends this process.
+    process.send?.(ready, () => undefined);
   },
 );
 
@@ -241,8 +243,16 @@ process.on('message', (message: unknown) => {
   });
 });
 
+// Ctrl-C and a service manager's stop signal the whole process group. The host decides when the
+// sandbox ends (it disconnects, or sends SIGKILL), so a run in flight is not reported as a crash.
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => undefined);
+}
+
+// Not process.exit(): it waits for the isolate's thread, and a rule can be stuck in a V8 call that
+// the timeout cannot interrupt. The host is gone or closing, so there is nothing left to flush.
 process.on('disconnect', () => {
-  process.exit(0);
+  process.kill(process.pid, 'SIGKILL');
 });
 
 process.on('uncaughtException', (error: Error) => {

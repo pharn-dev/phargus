@@ -1,8 +1,14 @@
 // CORE-257: rule files have a size cap, and a run's watchdog does not time the child's start-up.
+// CORE-1324: the child ends with its host, and compile errors name the rule text's own position.
+import { fork, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { text } from 'node:stream/consumers';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createPluginRunner, loadRulesDirectory, RuleErrorCode } from './index.js';
 import { createSandboxProcess } from './sandbox-process.js';
@@ -95,5 +101,86 @@ describe('sandbox start-up is not timed as the run', { timeout: 30_000 }, () => 
       vi.useRealTimers();
       await sandbox.kill();
     }
+  });
+});
+
+describe('compile errors', { timeout: 30_000 }, () => {
+  it("name the rule text's own line and column", async () => {
+    const runner = createPluginRunner();
+    try {
+      const result = await runner.run('const a = 1;\nreturn [;', []);
+      if (result.ok) throw new Error('the rule compiled');
+      expect(result.error.code).toBe(RuleErrorCode.COMPILE_ERROR);
+      expect(result.error.message).toContain(':2:9]');
+    } finally {
+      await runner.close();
+    }
+  });
+});
+
+describe('sandbox child on its own', { timeout: 15_000 }, () => {
+  const CHILD = fileURLToPath(new URL('./workers/sandbox-child.ts', import.meta.url));
+  const children: ChildProcess[] = [];
+
+  afterAll(() => {
+    for (const child of children) child.kill('SIGKILL');
+  });
+
+  /** The real child with this test as its host. Wait for 'exit': disconnect() suppresses 'close'. */
+  function startChild(isolatedVm = 'isolated-vm'): ChildProcess {
+    const child = fork(CHILD, [isolatedVm], {
+      execArgv: ['--no-node-snapshot'],
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+    });
+    children.push(child);
+    return child;
+  }
+
+  const request = (source: string) => ({
+    type: 'run',
+    id: 1,
+    source,
+    windowsJson: '[]',
+    timeoutMs: 100,
+    memoryLimitMb: 64,
+    isolatedVmModule: 'isolated-vm',
+    maxFindings: 10,
+    maxResultBytes: 1000,
+  });
+
+  it('ends when its host is gone, even with a rule stuck in a V8 call', async () => {
+    const child = startChild();
+    await once(child, 'message');
+    const exited = once(child, 'exit');
+    // One built-in call that the isolate's timeout cannot interrupt.
+    child.send(request('return Array.prototype.indexOf.call({ length: 2 ** 53 - 1 }, 1);'));
+    await sleep(500);
+    child.disconnect();
+    await exited;
+  });
+
+  it('prints no error when its host goes away while it is loading', async () => {
+    const loader =
+      "process.send('loading'); const end = Date.now() + 500; while (Date.now() < end); export default {};";
+    const child = startChild(`data:text/javascript,${encodeURIComponent(loader)}`);
+    if (child.stderr === null) throw new Error('no stderr pipe');
+    const stderr = text(child.stderr);
+    await once(child, 'message');
+    child.disconnect();
+    expect(await stderr).not.toContain('phargus sandbox:');
+  });
+
+  // On Windows a signal ends the process whatever it handles.
+  it.skipIf(process.platform === 'win32')('keeps running after SIGTERM', async () => {
+    const child = startChild();
+    await once(child, 'message');
+    child.kill('SIGTERM');
+    const replied = once(child, 'message');
+    child.send(request('return [];'));
+    expect(await replied).toEqual([
+      { type: 'result', id: 1, result: { ok: true, findings: [] } },
+      undefined,
+    ]);
+    child.disconnect();
   });
 });
