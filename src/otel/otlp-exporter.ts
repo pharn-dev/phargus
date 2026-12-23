@@ -7,6 +7,7 @@ import {
   toOtlpMetrics,
 } from './otlp-metrics.js';
 import { toOtlpTraces } from './otlp-traces.js';
+import type { OtlpProfile } from './otlp-types.js';
 
 /** An OTLP/HTTP JSON exporter of items (collector windows or spans). */
 export type OtlpExporter<T> = {
@@ -69,13 +70,13 @@ export type OtlpTraceExporter = OtlpExporter<SpanRecord>;
  */
 function createOtlpExporter<T>(
   options: OtlpExporterOptions,
-  encode: (batch: readonly T[], serviceName: string) => string,
+  encode: (batch: readonly T[], resolved: { serviceName: string; profile: OtlpProfile }) => string,
   listen: (exportItems: (item: T) => void) => CollectorListener,
 ): OtlpExporter<T> {
-  const { serviceName, ...queueOptions } = resolveOtlpExporterOptions(options);
+  const { serviceName, profile, ...queueOptions } = resolveOtlpExporterOptions(options);
   const queue = createOtlpBatchQueue<T>({
     ...queueOptions,
-    encode: (batch) => encode(batch, serviceName),
+    encode: (batch) => encode(batch, { serviceName, profile }),
   });
 
   function exportItems(items: T | readonly T[]): void {
@@ -118,8 +119,7 @@ export function createOtlpMetricsExporter(
   const serviceInstanceId = options.serviceInstanceId ?? DEFAULT_SERVICE_INSTANCE_ID;
   return createOtlpExporter<AggregatedWindow>(
     options,
-    (batch, serviceName) =>
-      JSON.stringify(toOtlpMetrics(batch, { serviceName, serviceInstanceId })),
+    (batch, resolved) => JSON.stringify(toOtlpMetrics(batch, { ...resolved, serviceInstanceId })),
     (exportItems) => ({ window: exportItems }),
   );
 }
@@ -127,7 +127,7 @@ export function createOtlpMetricsExporter(
 export function createOtlpTraceExporter(options: OtlpTraceExporterOptions): OtlpTraceExporter {
   return createOtlpExporter<SpanRecord>(
     options,
-    (batch, serviceName) => JSON.stringify(toOtlpTraces(batch, { serviceName })),
+    (batch, resolved) => JSON.stringify(toOtlpTraces(batch, resolved)),
     (exportItems) => ({ span: exportItems }),
   );
 }

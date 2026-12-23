@@ -196,7 +196,8 @@ function start(error: unknown, options: NextErrorReporterOptions): void {
   // payload sent if the mapped frames cannot be sent.
   const unmapped = payloadOf(record.frames.map((frame) => builtFrame(frame, root)));
   if (unmapped === undefined) {
-    report(`an error of class ${JSON.stringify(record.class)} cannot be sent`, onError);
+    // The class is not quoted: it may be what looked like a secret.
+    report('an error whose class name cannot be sent was not sent', onError);
     return;
   }
   inFlight += 1;

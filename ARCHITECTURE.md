@@ -183,7 +183,8 @@ with an alert rule.
 - `src/plugin-runner` — isolated-vm sandbox; reads aggregated data only. The collector never imports
   it: it takes each rule as a function.
 - `src/otel` (`@pharn-dev/phargus/otel`) — opt-in OTLP/HTTP JSON metrics and trace export; Node core only,
-  reads collector output. The agent never imports it.
+  reads collector output. The agent never imports it. A pharn.dev key in the environment forces its
+  `metadata` profile (no request path, host name or pid).
 - `src/pharn` (`@pharn-dev/phargus/pharn`) — the opt-in link to pharn.dev
   ([`docs/decisions/0001-PHARN-DEV-LINK.md`](./docs/decisions/0001-PHARN-DEV-LINK.md); Phargus as the
   Node.js client of pharn-observatory:

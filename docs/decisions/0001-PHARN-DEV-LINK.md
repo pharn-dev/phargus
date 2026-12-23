@@ -61,8 +61,10 @@ count, both as counts. Built (CORE-527) as the payload's optional `traffic` list
 - Source code, source maps.
 - An environment name: the key on pharn.dev says which environment it is for.
 
-The allow-list limits which fields are sent, not what the application puts in them: a secret that
-the application itself places in an error's class name, code or a function name is sent with it.
+The allow-list limits which fields are sent, not what the application puts in them. Since CORE-1130 a
+class name, code or function name that looks like a random token (20 or more letters and digits in a
+row, digits in at least two places) is not sent; a short or word-like secret that the application
+itself places there still is.
 
 ## Why one package, not two
 
@@ -88,4 +90,6 @@ without changing the payload.
   - the agent entry holds no connection code: `src/release/agent-no-connection.integration.test.ts`;
   - the allow-list, and a message, request path and local variable never sent:
     `src/pharn/pharn-payload.test.ts` and `src/cli/serve-pharn-e2e.integration.test.ts`;
+  - secrets, emails, tokens and paths planted in requests and errors, class, code and function name
+    included, never sent: `src/release/privacy-markers.integration.test.ts`;
   - HTTPS only, no redirect, the key in a header only: `src/pharn/pharn-sender.test.ts`.

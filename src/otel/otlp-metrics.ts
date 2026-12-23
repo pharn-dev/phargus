@@ -7,8 +7,9 @@ import {
   type OtlpMetric,
   type OtlpMetricsRequest,
   type OtlpNumberDataPoint,
+  type OtlpProfile,
 } from './otlp-types.js';
-import { revisionAttributes } from './otlp-resource.js';
+import { requireOtlpProfile, revisionAttributes } from './otlp-resource.js';
 
 /**
  * The default `service.instance.id`: one random UUID per loaded module, so every `toOtlpMetrics`
@@ -26,17 +27,22 @@ export function requireServiceInstanceId(value: unknown): void {
 
 /**
  * The OTel semantic-convention resource attributes that identify the emitter. `host.name` and
- * `process.pid` are read on every call.
+ * `process.pid` are read on every call, and left out of the `metadata` profile.
  */
 function otlpResourceAttributes(options: {
   serviceName: string;
   serviceInstanceId: string;
+  profile: OtlpProfile;
 }): OtlpKeyValue[] {
   return [
     { key: 'service.name', value: { stringValue: options.serviceName } },
     { key: 'service.instance.id', value: { stringValue: options.serviceInstanceId } },
-    { key: 'host.name', value: { stringValue: hostname() } },
-    { key: 'process.pid', value: { intValue: String(process.pid) } },
+    ...(options.profile === 'metadata'
+      ? []
+      : [
+          { key: 'host.name', value: { stringValue: hostname() } },
+          { key: 'process.pid', value: { intValue: String(process.pid) } },
+        ]),
   ];
 }
 
@@ -205,13 +211,16 @@ const SUMS: readonly MetricSpec[] = [
  * point is left out. The resource carries
  * `service.name`, `service.instance.id` (a per-process UUID unless `serviceInstanceId` is given),
  * `host.name`, `process.pid`, and `vcs.ref.head.revision` when every window carries the same
- * `commit`. Throws a TypeError for an empty or non-string `serviceInstanceId`.
+ * `commit`. With `profile: 'metadata'` it carries no `host.name` and no `process.pid`; this function
+ * reads no environment variable, so nothing forces the profile here. Throws a TypeError for an empty
+ * or non-string `serviceInstanceId` or an unknown `profile`.
  */
 export function toOtlpMetrics(
   windows: AggregatedWindow | readonly AggregatedWindow[],
-  options: { serviceName?: string; serviceInstanceId?: string } = {},
+  options: { serviceName?: string; serviceInstanceId?: string; profile?: OtlpProfile } = {},
 ): OtlpMetricsRequest {
   requireServiceInstanceId(options.serviceInstanceId);
+  const profile = requireOtlpProfile(options.profile);
   const list: readonly AggregatedWindow[] = Array.isArray(windows)
     ? (windows as readonly AggregatedWindow[])
     : [windows as AggregatedWindow];
@@ -264,6 +273,7 @@ export function toOtlpMetrics(
             ...otlpResourceAttributes({
               serviceName: options.serviceName ?? 'phargus',
               serviceInstanceId: options.serviceInstanceId ?? DEFAULT_SERVICE_INSTANCE_ID,
+              profile,
             }),
             ...revisionAttributes(list),
           ],

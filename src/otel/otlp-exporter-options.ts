@@ -1,5 +1,7 @@
 import { refuseUrlCredentials, resolveRequestHeaders } from '../collector/http-request.js';
+import { requireOtlpProfile } from './otlp-resource.js';
 import type { OtlpTarget } from './otlp-transport.js';
+import type { OtlpProfile } from './otlp-types.js';
 
 /** Options shared by every OTLP/HTTP JSON exporter (metrics and traces). */
 export type OtlpExporterOptions = {
@@ -12,6 +14,13 @@ export type OtlpExporterOptions = {
    */
   headers?: Record<string, string>;
   serviceName?: string;
+  /**
+   * What each request carries (default `'default'`). `'metadata'` leaves out the request path, the
+   * host name and the pid, and names a span by its method and route template. It is forced, whatever
+   * is passed here and whatever the endpoint, when `PHARGUS_PHARN_KEY` or `PHARGUS_PHARN_PREVIEW_KEY`
+   * is set as the exporter is created, and for an endpoint on pharn.dev.
+   */
+  profile?: OtlpProfile;
   timeoutMs?: number;
   /**
    * How long the oldest pending items wait for a full batch before they are sent anyway, in
@@ -48,6 +57,7 @@ export type OtlpExporterOptions = {
 export type ResolvedOtlpExporterOptions = {
   target: OtlpTarget;
   serviceName: string;
+  profile: OtlpProfile;
   flushIntervalMs: number;
   maxBatchSize: number;
   maxQueueSize: number;
@@ -64,6 +74,22 @@ const DEFAULT_MAX_QUEUE_SIZE = 2048;
 const DEFAULT_RETRIES = 2;
 const DEFAULT_BACKOFF_MS = 1000;
 const DEFAULT_SERVICE_NAME = 'phargus';
+
+/** The variables that hold a pharn.dev ingest key (`src/pharn/next.ts`). */
+const PHARN_KEY_VARIABLES = ['PHARGUS_PHARN_KEY', 'PHARGUS_PHARN_PREVIEW_KEY'];
+const PHARN_HOST = /(?:^|\.)pharn\.dev\.?$/;
+
+/**
+ * Whether data from this process may reach pharn.dev, which takes metadata only (decision 0003). A
+ * key decides it whatever the endpoint, since a proxy can stand in front of pharn.dev; the host
+ * decides it for a key passed only in `headers`.
+ */
+function metadataForced(endpoint: URL): boolean {
+  return (
+    PHARN_KEY_VARIABLES.some((name) => (process.env[name] ?? '') !== '') ||
+    PHARN_HOST.test(endpoint.hostname)
+  );
+}
 
 function requirePositiveSafeInteger(name: string, value: number): void {
   if (!Number.isSafeInteger(value) || value <= 0) {
@@ -112,9 +138,11 @@ export function resolveOtlpExporterOptions(
   if (typeof serviceName !== 'string' || serviceName.length === 0) {
     throw new TypeError('serviceName must be a non-empty string');
   }
+  const profile = requireOtlpProfile(options.profile);
   return {
     target: { url: options.url, origin: parsed.origin, headers, timeoutMs },
     serviceName,
+    profile: metadataForced(parsed) ? 'metadata' : profile,
     flushIntervalMs,
     maxBatchSize,
     maxQueueSize,

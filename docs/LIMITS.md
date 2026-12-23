@@ -147,6 +147,13 @@ implemented. These are the design's inherent limits and the known gaps in what i
   `collector.persistFailed`, and the dashboard does not show it yet.
   `close()` stops accepting windows, then waits for the queued appends with no time limit, so a
   disk that never completes an append stalls it.
+- **The OTLP `metadata` profile is forced only by what the exporter can see.** That is
+  `PHARGUS_PHARN_KEY` or `PHARGUS_PHARN_PREVIEW_KEY` in its process's environment when it is created,
+  or an endpoint on `pharn.dev`. A pharn.dev key passed only in `headers`, with a proxy or a custom
+  domain as the endpoint, is not recognized: set `profile: 'metadata'`. A key applies to every OTLP
+  exporter in the process, so one that sends to another backend also loses `url.path`, `host.name`
+  and `process.pid`. The profile does not check `serviceName`, `serviceInstanceId` or a route
+  template your code builds from request text.
 - **OTLP export can deliver a batch twice.** A batch is sent again (`retries`, default 2, waits
   from `backoffMs`, default 1000, doubled, with jitter; `Retry-After` replaces the wait) after a
   429, 502, 503 or 504, a network error or a timeout. A timeout, a 502 or a 504 does not say the
@@ -471,7 +478,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   proxy in front of it does not change that.
 - **There is no redaction step.** Phargus records method, the first 256 characters of the path
   as requested (no query string), status and timing, and nothing else from a request. A secret in a
-  path segment is recorded as is.
+  path segment is recorded as is. The OTLP exporters' `metadata` profile sends no path.
 - **Error messages are off by default, frames are not.** An `error` line never carries the error's
   message unless `PHARGUS_ERROR_MESSAGES=1`, since a message can hold user data; with it on, the
   message (cut to 1024 characters) reaches the output, the collector's windows and the dashboard.
@@ -562,8 +569,12 @@ until a key is set, and it sends error locations only, so by design it cannot te
 - **Frames are only as good as the source maps.** Code that is built or bundled without source maps
   reports locations in the built files. Frames are those V8 records: `Error.stackTraceLimit`
   (10 by default) caps their number, and async callers that V8 does not keep are missing.
-- **The allow-list limits fields, not their content.** A secret the application itself puts in an
-  error's class name, code (letters, digits and `_` pass the check) or a function name is sent.
+- **A secret in a name is caught only when it looks random.** An error's class name, code and
+  function names are text the application writes. One with 20 or more letters and digits in a row,
+  digits in at least two places, is not sent: that is most long tokens and hex digests, not all. A
+  short or word-like secret (`hunter2`) is sent, and so is one in an in-app frame's file path, which
+  is not checked because bundlers put hashes there. An error whose class name is caught is not sent
+  at all, and counts in `pharn.dropped`. The signature is still a hash over those names.
 - **The environment comes from the key.** No environment name is sent; one key used in two
   environments merges their errors.
 - **The runtime version is the sender's.** Under `phargus serve` the Node.js version sent is the

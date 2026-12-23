@@ -526,6 +526,31 @@ is the collector process you wire the exporter into, not the monitored app, so t
 collector; set `serviceInstanceId` when you need to tell the monitored instances apart.
 Otherwise the trace exporter's resource carries `service.name` only.
 
+#### What each profile sends
+
+Both exporters take `profile: 'default'` (the default) or `profile: 'metadata'`:
+
+| Sent                                             | `default`       | `metadata`                                                               |
+| ------------------------------------------------ | --------------- | ------------------------------------------------------------------------ |
+| Span name                                        | method and path | the method, then the route template when the span has one                |
+| `http.request.method`                            | yes             | yes; anything that is not an HTTP method is `_OTHER`, in a span `HTTP`   |
+| `url.path` (the raw path, first 256 characters)  | yes             | no                                                                       |
+| `http.route` (`/users/:id`)                      | no              | when the span has one ([Express](./docs/API.md#pharn-devphargusexpress)) |
+| Span ids, start, end, status                     | yes             | yes                                                                      |
+| `service.name`, commit (`vcs.ref.head.revision`) | yes             | yes                                                                      |
+| `service.instance.id` (metrics)                  | yes             | yes                                                                      |
+| `host.name`, `process.pid` (metrics)             | yes             | no                                                                       |
+| The metrics above                                | yes             | yes                                                                      |
+
+Neither sends a query string, a header, a body or anything about an error. `serviceName` and
+`serviceInstanceId` are sent as you set them.
+
+The `metadata` profile is forced, whatever `profile` says and whatever the endpoint, when
+`PHARGUS_PHARN_KEY` or `PHARGUS_PHARN_PREVIEW_KEY` is set in the environment of the process that
+creates the exporter. That covers every OTLP exporter in that process, one that sends to another
+backend included. An endpoint on `pharn.dev` forces it too. If you pass a pharn.dev key only in
+`headers` and send through a proxy, Phargus cannot tell: set `profile: 'metadata'` yourself.
+
 ---
 
 ## How it fits together
@@ -557,7 +582,8 @@ CommonJS. `analyzer` runs its CPU-heavy work in Worker Threads. See
 Nothing above needs an account, and nothing leaves your machine. If you have a pharn.dev
 workspace, `phargus serve` can send it your errors, grouped by
 [signature](./docs/API.md#pharn-devpharguscollector), so it can point at the line and the commit.
-It is off until you set a key, and only `phargus serve` reads it (the agent ignores it):
+It is off until you set a key, and only `phargus serve` sends with it (the agent ignores it, and
+the OTLP exporters read it only to force their [`metadata` profile](#what-each-profile-sends)):
 
 ```bash
 node --import @pharn-dev/phargus/agent app.mjs | PHARGUS_PHARN_KEY=<key> npx phargus serve --repo-root .
@@ -568,8 +594,8 @@ class, code, origin (`uncaught`, `rejection`, `handled`), frames (repository-rel
 column, function name), commit, count, first and last seen, per commit the number of requests it
 served (a count only, marked as a lower bound when the agent dropped spans), and once the Node.js
 version. Never the
-message, the stack text, variable values, request paths, headers, host names or absolute paths:
-the payload is built from an allow-list and checked against
+message, the stack text, variable values, request paths, headers, host names or absolute paths, nor
+a class name, code or function name that looks like a random token. The payload is built from an allow-list and checked against
 [`docs/schema/production-errors.v1.json`](./docs/schema/production-errors.v1.json). It speaks HTTPS
 only, follows no redirect, and a slow or failing pharn.dev costs `phargus serve` a counter
 (`pharn.dropped` on its `counts:` line), never your app's requests. The rules are in

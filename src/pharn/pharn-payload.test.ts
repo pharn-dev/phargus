@@ -117,6 +117,47 @@ describe('the pharn.dev payload is built from an allow-list', () => {
     });
   });
 
+  // CORE-1130: class, code and function names are the free text the allow-list lets through. The
+  // values are built here so no secret scanner reads them as credentials.
+  it.each([
+    ['a prefixed token', ['ghp', 'aB3d'.repeat(9)].join('_')],
+    ['a hex digest', '9f86d081'.repeat(4)],
+    ['an email address', 'alice@example.com'],
+    ['a path', '/srv/app/customers.db'],
+  ])('does not send %s as a class, code or function name', (_, planted) => {
+    const errorOf = (fields: Partial<ErrorRecord>) =>
+      buildPharnPayload([group({ ...EVERY_FIELD, ...fields } as ErrorRecord)]);
+    expect(errorOf({ class: planted })).toBeUndefined();
+    expect(errorOf({ code: planted })?.groups[0]).not.toHaveProperty('code');
+    for (const inApp of [true, false]) {
+      const named = errorOf({
+        frames: [{ ...IN_APP_FRAME, inApp, function: `Object.${planted}` }],
+      });
+      expect(named?.groups[0]?.frames[0]).not.toHaveProperty('function');
+      expect(JSON.stringify(named)).not.toContain(planted);
+    }
+  });
+
+  it('sends long names that are words, and cannot tell a short secret from a name', () => {
+    for (const name of [
+      'PrismaClientKnownRequestError',
+      'OAuth2AuthenticationError',
+      'ERR_HTTP2_STREAM_ERROR',
+      'P2002',
+      'hunter2',
+    ]) {
+      const sent = buildPharnPayload([
+        group({
+          ...EVERY_FIELD,
+          class: name,
+          code: name,
+          frames: [{ ...IN_APP_FRAME, function: name }],
+        }),
+      ])?.groups[0];
+      expect(sent).toMatchObject({ class: name, code: name, frames: [{ function: name }] });
+    }
+  });
+
   it('a fixture error with a message, a request path and a local variable sends none of the three', () => {
     function handleRequest(requestPath: string): Error {
       const sessionSecret = 'hunter2-session-secret';

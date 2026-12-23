@@ -1,4 +1,16 @@
-import type { OtlpKeyValue } from './otlp-types.js';
+import type { OtlpKeyValue, OtlpProfile } from './otlp-types.js';
+
+/**
+ * `value`, or `default` when absent. Throws a TypeError for anything that is not a profile, so a
+ * misspelled `metadata` never sends paths and host names.
+ */
+export function requireOtlpProfile(value: unknown): OtlpProfile {
+  if (value === undefined) return 'default';
+  if (value !== 'default' && value !== 'metadata') {
+    throw new TypeError("profile must be 'default' or 'metadata'");
+  }
+  return value;
+}
 
 /**
  * The OpenTelemetry semantic-convention attribute for the revision of the source the emitter

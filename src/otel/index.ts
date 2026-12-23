@@ -17,6 +17,7 @@ export {
   type OtlpMetric,
   type OtlpMetricsRequest,
   type OtlpNumberDataPoint,
+  type OtlpProfile,
   type OtlpSpan,
   type OtlpTracesRequest,
 } from './otlp-types.js';

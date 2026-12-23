@@ -845,6 +845,18 @@ and of a key repeated in one `.json` file only the last counts.
 - `toOtlpMetrics` — converts windows to an OTLP metrics request body
 - `toOtlpTraces` — converts spans to an OTLP traces request body
 
+**Profile** (`OtlpExporterOptions`, and the `toOtlpMetrics` and `toOtlpTraces` options)
+
+- `profile` — `'default'`, or `'metadata'`: no `url.path`, `host.name` or `process.pid`, and a span
+  named by its method, plus its route template (also sent as `http.route`) when it has one. A method
+  that is not an HTTP method is sent as `_OTHER`, in a span named `HTTP`. The README lists
+  [what each profile sends](../README.md#what-each-profile-sends). Anything else throws a TypeError.
+
+Both exporters use `'metadata'` whatever `profile` says when `PHARGUS_PHARN_KEY` or
+`PHARGUS_PHARN_PREVIEW_KEY` is set (not empty) as they are created, whatever the endpoint, and for an
+endpoint on `pharn.dev` or a subdomain. `toOtlpMetrics` and `toOtlpTraces` read no environment
+variable: if you send their result to pharn.dev yourself, pass `profile: 'metadata'`.
+
 **Retry options** (`OtlpExporterOptions`)
 
 - `retries` — extra attempts after a 429, 502, 503 or 504, a network error or a timeout (default
@@ -865,6 +877,7 @@ endpoint rejected in them.
 - `OtlpMetricsExporterOptions` — options for `createOtlpMetricsExporter`
 - `OtlpMetricsRequest` — an OTLP metrics request body
 - `OtlpNumberDataPoint` — one OTLP number data point
+- `OtlpProfile` — what a request carries: `'default'` or `'metadata'`
 - `OtlpSpan` — one OTLP span
 - `OtlpTraceExporter` — the trace exporter
 - `OtlpTraceExporterOptions` — options for `createOtlpTraceExporter`
@@ -1006,7 +1019,9 @@ object:
 - Every string is checked against the schema's grammar first. A `code` or `commit` outside it is
   left out, a function name outside it is left out of its frame, and an in-app frame whose path is
   outside it (a `..` segment, a leading `/`, a `\`, a `:`) is sent as `inApp: false`. A group whose
-  class is outside the class grammar is not sent (and counted in `dropped`).
+  class is outside the class grammar is not sent (and counted in `dropped`). A class, code or
+  function name that looks like a random token (20 or more letters and digits in a row, with digits
+  in at least two places) is treated as outside its grammar. The check does not cover frame paths.
 - The message, the stack text, `traceId`, `pid`, `route`, request paths, variable values and an
   environment name are never sent: they are not on the allow-list, whatever `PHARGUS_ERROR_MESSAGES` says.
   The signature's `flags` are not sent either; a receiver can tell an `unmapped` frame from the
@@ -1175,8 +1190,9 @@ declaring a route from request text. The span still has the raw `path`.
 
 **Where it goes.** The collector keeps `route` on its spans and on the errors its windows list, and
 each window keeps the median request time per route (`routes`). The dashboard shows it in the commit
-comparison, under "Since the last commit change". The OTLP export and the pharn.dev link do not send
-it.
+comparison, under "Since the last commit change". The OTLP export sends it
+as `http.route` and in the span name with the `metadata` profile, and not with the default one. The
+pharn.dev link does not send it.
 
 CI tests Express 5; Express 4 was checked by hand. [`LIMITS.md`](./LIMITS.md) section 3 says what a
 route template cannot tell you.
