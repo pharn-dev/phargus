@@ -94,7 +94,7 @@ and passthrough.dropped (lines not echoed because 1 MiB was already waiting); wi
 --repo-root, collector.symbolizeFailed (errors kept with the frames the agent wrote); with
 --persist, collector.persistDropped and collector.persistFailed (windows not written); with
 --rules, collector.ruleFailed (failed rule runs) and collector.ruleSkippedWindows (windows no
-run saw, because the rules were too slow or serve was stopped first); with PHARGUS_PHARN_KEY,
-pharn.dropped (errors the pharn.dev link did not deliver).
+run saw, because the rules were too slow, the last one was turned off, or serve was stopped
+first); with PHARGUS_PHARN_KEY, pharn.dropped (errors the pharn.dev link did not deliver).
 Stdout carries --help, --version and the passed-through lines.
 `;

@@ -268,8 +268,8 @@ phargus serve [options] [file|-]
   the frames the agent wrote because symbolization failed), with `--persist`,
   `collector.persistDropped` and `collector.persistFailed` (windows not written to the file), and with
   `--rules`, `collector.ruleFailed` (failed runs) and `collector.ruleSkippedWindows` (windows no run
-  saw, because the rules were too slow or `serve` was stopped first). Errors print without a stack; set
-  `PHARGUS_DEBUG=1` to get one.
+  saw, because the rules were too slow, the last one was turned off, or `serve` was stopped first).
+  Errors print without a stack; set `PHARGUS_DEBUG=1` to get one.
 - **Exit codes.** `0` for help, version and a graceful stop on `SIGINT` or `SIGTERM`; `1` for a
   runtime error (unreadable file, port in use, a `--repo-root` that is not a directory, a
   `--persist` that is not a file in an existing directory) or a shutdown that did not finish in 5 seconds;

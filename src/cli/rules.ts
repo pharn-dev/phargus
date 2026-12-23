@@ -1,5 +1,7 @@
-import { readFile, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
+import { buffer } from 'node:stream/consumers';
 import type { WindowRule } from '../collector/index.js';
 import {
   BuiltinRuleId,
@@ -28,16 +30,23 @@ export type OpenedRules = {
 };
 
 async function readRuleFile(path: string): Promise<string> {
-  // Checked before opening: opening a FIFO waits for a writer, and a device never ends.
-  const info = await stat(path);
-  if (!info.isFile()) {
-    throw new Error('not a regular file');
+  // Non-blocking: opening a FIFO would wait for a writer. Windows has no such flag (`|` makes it 0).
+  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    if (!(await file.stat()).isFile()) {
+      throw new Error('not a regular file');
+    }
+    // `end` is inclusive, so this reads one byte past the limit at most, even if the file grows.
+    const bytes = await buffer(file.createReadStream({ end: MAX_RULE_FILE_BYTES }));
+    if (bytes.length > MAX_RULE_FILE_BYTES) {
+      throw new Error('over the limit of 1 MiB');
+    }
+    // Without a byte order mark, which JSON.parse refuses.
+    return bytes.toString('utf8').replace(/^\uFEFF/, '');
+  } finally {
+    // The stream closes the file too; a second close does nothing.
+    await file.close();
   }
-  if (info.size > MAX_RULE_FILE_BYTES) {
-    throw new Error(`${String(info.size)} bytes is over the limit of 1 MiB`);
-  }
-  // Without a byte order mark, which JSON.parse refuses.
-  return (await readFile(path, 'utf8')).replace(/^\uFEFF/, '');
 }
 
 /** The bundled rules named by a `.json` file: an object from rule id to parameters. */
@@ -94,10 +103,12 @@ export async function openRules(paths: readonly string[]): Promise<OpenedRules> 
   const runner = createPluginRunner();
   for (const { path, id, source } of loaded) {
     // Compiles the whole text and returns before the rule's own code. Text that closes the wrapper
-    // function early can still run here, inside the isolate like any run.
-    let result = await runner.run(`return []; ${source}`, []);
+    // function early can still run here, inside the isolate like any run. The prefix has its own
+    // line because an HTML-like comment (`-->`) is one only at the start of a line.
+    let result = await runner.run(`return [];\n${source}`, []);
     if (!result.ok && result.error.code === RuleErrorCode.COMPILE_ERROR) {
-      // Again without the prefix, which shifts the first line: it still does not compile.
+      // Again without the prefix, for the position in the file: the prefix moves it down a line.
+      // Nothing runs, because the bare text does not compile either.
       result = await runner.run(source, []);
     }
     if (!result.ok) {

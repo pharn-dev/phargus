@@ -49,7 +49,10 @@ export type RuleAlert = {
 export type RuleRunCounters = {
   /** Runs that failed: the rule threw, timed out, or gave a malformed result. */
   readonly failed: number;
-  /** Windows no run ever saw, because the rules were too slow or the collector closed first. */
+  /**
+   * Windows no run ever saw, because the rules were too slow, the last one was turned off, or the
+   * collector closed first. Windows that close once every rule is off are not counted.
+   */
   readonly skippedWindows: number;
 };
 
@@ -82,7 +85,8 @@ export function checkWindowRules(rules: unknown): readonly WindowRule[] {
     throw new TypeError('rules must be an array');
   }
   const ids = new Set<string>();
-  rules.forEach((rule: unknown, index) => {
+  // Not `forEach`, which skips the holes of a sparse array.
+  for (const [index, rule] of (rules as unknown[]).entries()) {
     const { id, run } = (rule ?? {}) as Record<string, unknown>;
     if (typeof id !== 'string' || id.length === 0) {
       throw new TypeError(`rules[${String(index)}]: id must be a non-empty string`);
@@ -94,16 +98,26 @@ export function checkWindowRules(rules: unknown): readonly WindowRule[] {
       throw new TypeError(`rule "${id}" is given more than once`);
     }
     ids.add(id);
-  });
+  }
   return rules as WindowRule[];
 }
 
 /** The findings of one result, copied and with their messages cut; throws for anything else. */
 function readFindings(result: WindowRuleResult): Finding[] {
-  if (!result.ok) {
-    throw new Error(`${result.error.code}: ${result.error.message}`);
+  // A rule is the caller's own function, so its result may not match the type.
+  if (result.ok !== true) {
+    const { error } = result as { error?: { code: string; message: string } | null };
+    throw new Error(
+      typeof error === 'object' && error !== null
+        ? `${error.code}: ${error.message}`
+        : 'the result has neither ok: true nor an error',
+    );
   }
-  return result.findings.map(({ windowStart, message }) => {
+  if (!Array.isArray(result.findings)) {
+    throw new TypeError('findings is not an array');
+  }
+  // Not `map`, which skips the holes of a sparse array.
+  return Array.from(result.findings as readonly Finding[], ({ windowStart, message }) => {
     if (!Number.isSafeInteger(windowStart) || typeof message !== 'string') {
       throw new TypeError('a finding is not { windowStart: integer, message: string }');
     }
@@ -203,7 +217,7 @@ export function createRuleRuns(options: {
   }
 
   async function drain(): Promise<void> {
-    while (unseen > 0 && !closed) {
+    while (unseen > 0 && !closed && states.some((state) => !state.off)) {
       const windows = history.snapshot();
       skippedWindows = add(skippedWindows, Math.max(0, unseen - windows.length));
       unseen = 0;
@@ -213,7 +227,10 @@ export function createRuleRuns(options: {
         if (!state.off) await runOne(state, windows);
       }
     }
-    // In the same step as the loop's check, so a window cannot arrive between the two.
+    // In the same step as the loop's check, so a window cannot arrive between the two. The
+    // windows left closed during the last run, and no other run will see them.
+    skippedWindows = add(skippedWindows, unseen);
+    unseen = 0;
     busy = false;
   }
 
@@ -239,8 +256,6 @@ export function createRuleRuns(options: {
     async close(): Promise<void> {
       closed = true;
       await idle;
-      skippedWindows = add(skippedWindows, unseen);
-      unseen = 0;
     },
   };
 }

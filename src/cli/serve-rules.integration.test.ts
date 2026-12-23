@@ -268,6 +268,15 @@ describe('phargus serve --rules', () => {
     }
   });
 
+  it('takes a rule whose first line is an HTML-like comment', async () => {
+    const opened = await openRules([file('html.js', `--> a comment${HEALTHY_RULE}`)]);
+    try {
+      expect(opened.rules.map(({ id }) => id)).toEqual(['html']);
+    } finally {
+      await opened.close();
+    }
+  });
+
   // Windows has no graceful signal for a child.
   it.skipIf(process.platform === 'win32')(
     'stops within its limit while a sandbox is still starting',

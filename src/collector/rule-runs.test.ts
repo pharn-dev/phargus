@@ -262,6 +262,26 @@ describe('rule runs: failures', () => {
     expect(runs.counters).toEqual({ failed: 3, skippedWindows: 0 });
   });
 
+  it('counts the windows that close while the last rule fails for the third time', async () => {
+    const rule = held('r');
+    const { runs } = harness([rule]);
+    for (const start of [1, 2, 3]) {
+      runs.window(windowAt(start));
+      if (start === MAX_RULE_FAILURES) {
+        runs.window(windowAt(4));
+        runs.window(windowAt(5));
+      }
+      rule.release(FAILURE);
+      await runs.idle();
+    }
+    expect(runs.counters).toEqual({ failed: MAX_RULE_FAILURES, skippedWindows: 2 });
+    // The rule is off: a later window is not counted, and close() does not count twice.
+    runs.window(windowAt(6));
+    await runs.close();
+    expect(rule.seen).toEqual([[1], [1, 2], [1, 2, 3]]);
+    expect(runs.counters.skippedWindows).toBe(2);
+  });
+
   it('counts a rejection that has no string form as a failed run', async () => {
     const rule: WindowRule = {
       id: 'odd',
@@ -277,7 +297,16 @@ describe('rule runs: failures', () => {
   it.each([
     ['a rejection', new Error('boom'), 'boom'],
     ['no result', null, 'Cannot read properties of null'],
-    ['findings that are not an array', { ok: true, findings: 5 }, 'is not a function'],
+    ['findings that are not an array', { ok: true, findings: 5 }, 'findings is not an array'],
+    // A hole, which `map` would skip.
+    ['a missing finding', { ok: true, findings: new Array(1) }, 'undefined'],
+    [
+      'a result without `ok: true`',
+      { findings: [] },
+      'the result has neither ok: true nor an error',
+    ],
+    ['a truthy `ok`', { ok: 'yes', findings: [] }, 'the result has neither ok: true nor an error'],
+    ['a failure without an error', { ok: false }, 'the result has neither ok: true nor an error'],
     ['a finding without a message', { ok: true, findings: [{ windowStart: 1 }] }, 'a finding is'],
     ['a fractional window', { ok: true, findings: [{ windowStart: 1.5, message: '' }] }, 'a find'],
   ])('counts %s as a failed run', async (_what, result, message) => {
@@ -330,6 +359,11 @@ describe('checkWindowRules', () => {
   it.each([
     ['not an array', {}, 'rules must be an array'],
     ['a rule that is not an object', [null], 'rules[0]: id must be a non-empty string'],
+    [
+      'a hole in the array',
+      Object.assign(new Array(2), { 1: { id: 'a', run } }),
+      'rules[0]: id must be a non-empty string',
+    ],
     ['an empty id', [{ id: '', run }], 'rules[0]: id must be a non-empty string'],
     ['no run function', [{ id: 'a' }], 'rule "a": run must be a function'],
     [
