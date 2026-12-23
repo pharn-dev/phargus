@@ -267,10 +267,10 @@ What `@pharn-dev/phargus/express` records for each kind of route is in
   backpressure probe's stall path), and agent output into a pipe that another process reads, as
   well as into a file.
 - The benchmark is a soft check, not a gate. `bench/README.md` records a budget (`full` against
-  `none` on `trivial`: CPU µs per request at most +25%), and the nightly benchmark fails when a run
-  exceeds it with a coefficient of variation under 10% in both cells. A noisier run never fails.
-  The nightly workflow is not a required check, so a failure alerts without blocking a merge or a
-  release; no overhead threshold gates either.
+  `none` on `trivial`: CPU µs per request at most +25%), and the nightly benchmark fails only when
+  every `full` round is over every `none` round by more than the budget. The nightly workflow is not
+  a required check, so a failure alerts without blocking a merge or a release; no overhead threshold
+  gates either.
 - Backpressure is honored end to end: the agent drops and counts instead of waiting, the
   collector's persistence queue drops its oldest windows instead of slowing the pipeline, and the
   dashboard drops per client instead of buffering without limit.
