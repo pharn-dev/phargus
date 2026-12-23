@@ -74,11 +74,11 @@ places there still is.
 A second package would leave one maintainer with two packages whose versions must match, for a
 guarantee that a test on the built agent entry can give instead:
 `src/release/agent-no-connection.integration.test.ts` reads every built agent file and fails on
-`fetch(`, `undici`, `WebSocket`, `node:net`, `node:tls`, `node:dgram` or `node:http2`. The agent does
-import `node:http` and `node:https`, for the `Server` class (request tracing wraps its `emit`) and
-`OutgoingMessage` (backpressure probes wrap its `write`); the test allows exactly those two names
-from them, so a `request`, `get` or `Agent` fails it. The link can move to its own package later
-without changing the payload.
+`fetch(`, `undici`, `WebSocket`, `node:net`, `node:tls`, `node:dgram`, `node:http2` or
+`node:child_process`. The agent does import `node:http` and `node:https`, for the `Server` class
+(request tracing wraps its `emit`) and `OutgoingMessage` (backpressure probes wrap its `write`); the
+test allows exactly those two names from them, so a `request`, `get` or `Agent` fails it. The link can
+move to its own package later without changing the payload.
 
 ## Consequences
 
