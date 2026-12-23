@@ -133,6 +133,7 @@ phargus serve [options] [file|-]
 | `--max-line-bytes <n>`  | `1048576`   | Longest accepted input line in bytes.                                                                                        |
 | `--no-passthrough`      |             | Do not copy the app's own lines to stdout.                                                                                   |
 | `--alert <rule>`        | none        | Raise an alert: `<metric><op><threshold>[:<windows>]`, for example `eventLoop.p99>50ms:3`. Repeatable.                       |
+| `--rules <file>`        | none        | Run your own rules on the closed windows and raise their findings as alerts. Needs `isolated-vm`. Repeatable.                |
 | `--repo-root <dir>`     | none        | Map error frames through source maps and name them relative to `<dir>`. Or set `PHARGUS_REPO_ROOT`.                          |
 | `--persist <file>`      | none        | Keep recent windows in `<file>` and restore them on start, so a restart keeps the previous commit. Or set `PHARGUS_PERSIST`. |
 | `-h`, `--help`          |             | Print the usage text.                                                                                                        |
@@ -199,6 +200,29 @@ phargus serve [options] [file|-]
   An unknown metric, another operator, a bad number or unit, a unit that does not fit the metric,
   or the same rule twice is a usage error (exit `2`). Quote the value: `>` is a shell redirect.
 
+- **Your own rules.** `--rules <file>` runs rules that look at several windows at once, up to the
+  newest 300, each time a window closes. They run in an `isolated-vm` sandbox, an optional peer
+  dependency, so install both: `npm install @pharn-dev/phargus isolated-vm`. A `.json` file sets up
+  bundled rules (`phargus/event-loop-lag`, `phargus/heap-growth`, `phargus/gc-pause-share`):
+
+  ```json
+  { "phargus/event-loop-lag": { "thresholdNs": 50000000, "windows": 3 } }
+  ```
+
+  A `.js` file is one rule of your own, named after the file: the body of a function that receives
+  `windows` and returns `[{ windowStart, message }]`
+  ([how to write one](./docs/API.md#writing-a-rule)). Repeat the flag for several files:
+
+  ```bash
+  node --import @pharn-dev/phargus/agent app.mjs | npx phargus serve --rules lag.json --rules slow.js
+  ```
+
+  A rule prints one stderr line when it starts to report new windows and one when it stops, and the
+  dashboard's Alerts panel shows both. A rule that throws or runs over 1 second is reported once,
+  and is turned off after 3 failures in a row, until a restart; windows keep closing meanwhile. A
+  file that cannot be used, or a missing `isolated-vm`, exits with code 2 before anything is served.
+  See [`docs/LIMITS.md`](./docs/LIMITS.md) section 3.
+
 - **Error frames name the source file and line.** The agent writes each error frame's built
   position (`dist/server.js:1:48211` for a bundled app). With `--repo-root <dir>` (or
   `PHARGUS_REPO_ROOT`), `phargus serve` maps every frame through the source map next to the built
@@ -238,13 +262,16 @@ phargus serve [options] [file|-]
   `dashboard.droppedEvents`, `passthrough.dropped` (lines not echoed because 1 MiB was already
   waiting), and `agent.droppedSamples` and `agent.droppedSpans` (the agent's own drop counters,
   from the latest window), with `--repo-root`, `collector.symbolizeFailed` (errors kept with
-  the frames the agent wrote because symbolization failed), and with `--persist`,
-  `collector.persistDropped` and `collector.persistFailed` (windows not written to the file). Errors print without a stack; set
+  the frames the agent wrote because symbolization failed), with `--persist`,
+  `collector.persistDropped` and `collector.persistFailed` (windows not written to the file), and with
+  `--rules`, `collector.ruleFailed` (failed runs) and `collector.ruleSkippedWindows` (windows no run
+  saw because the rules were too slow). Errors print without a stack; set
   `PHARGUS_DEBUG=1` to get one.
 - **Exit codes.** `0` for help, version and a graceful stop on `SIGINT` or `SIGTERM`; `1` for a
   runtime error (unreadable file, port in use, a `--repo-root` that is not a directory, a
   `--persist` that is not a file in an existing directory) or a shutdown that did not finish in 5 seconds;
-  `2` for a usage error (unknown flag, bad value, non-loopback host without a token).
+  `2` for a usage error (unknown flag, bad value, non-loopback host without a token, a `--rules` file
+  that cannot be used).
 
 #### Using the library APIs
 
@@ -440,7 +467,7 @@ under [`examples/`](./examples/) that needs no framework installed.
 | **V8 and memory**   | On-demand heap snapshots (`takeHeapSnapshot`), allocation sampling (`sampleAllocations`) and a `node --trace-deopt` output parser (`createDeoptParser`; `phargus serve` uses it for the lines on its input); snapshot summaries, diffs and stack-trace symbolization in a Worker Thread pool come from `@pharn-dev/phargus/analyzer`                                                                                                                                                                                                             | `@pharn-dev/phargus/agent`         |
 | **Collector**       | Fixed time windows with integer math, threshold alerts, alert sinks (stdout, file, webhook), opt-in persistence of recent windows to an append-only file                                                                                                                                                                                                                                                                                                                                                                                         | `@pharn-dev/phargus/collector`     |
 | **Dashboard**       | Vanilla JS, no framework, no bundler, live over Server-Sent Events: latest event loop, memory, GC and backpressure figures, or those of a picked time range, with the top stalling call sites, uncaught and handled errors, alerts, deoptimized functions, and a waterfall of recent requests                                                                                                                                                                                                                                                    | `@pharn-dev/phargus/dashboard`     |
-| **Custom rules**    | User rules run in an `isolated-vm` sandbox in a child process, with a memory limit, a timeout and capped results. `isolated-vm` is an optional peer dependency                                                                                                                                                                                                                                                                                                                                                                                   | `@pharn-dev/phargus/plugin-runner` |
+| **Custom rules**    | User rules run in an `isolated-vm` sandbox in a child process, with a memory limit, a timeout and capped results; `phargus serve --rules` raises their findings as alerts. `isolated-vm` is an optional peer dependency                                                                                                                                                                                                                                                                                                                          | `@pharn-dev/phargus/plugin-runner` |
 | **OpenTelemetry**   | Opt-in OTLP/HTTP JSON export of windows as metrics and spans as traces, batched into bounded requests with dropped items counted, using Node core `fetch` only                                                                                                                                                                                                                                                                                                                                                                                   | `@pharn-dev/phargus/otel`          |
 
 [`FEATURES.md`](./FEATURES.md) lists the full scope with the status of each item.
@@ -500,7 +527,7 @@ flowchart LR
   subgraph second["a second process (or the same one)"]
     collector["collector<br/>windows, alerts, sinks"] --> dashboard["dashboard<br/>SSE to the browser"]
     collector -.-> otel["otel<br/>(opt-in)"]
-    collector -. "windows your code passes in" .-> rules["plugin-runner<br/>(opt-in, returns findings<br/>to its caller)"]
+    collector <-. "windows out, findings back<br/>as alerts" .-> rules["plugin-runner<br/>(opt-in, your rules<br/>in a sandbox)"]
   end
   agent -- "NDJSON" --> collector
 ```

@@ -78,8 +78,8 @@ export default tseslint.config(
   },
   {
     // The CLI is a thin executable over the public APIs: Node core, plus the collector, dashboard,
-    // analyzer (error frame symbolization) and pharn (the opt-in pharn.dev link) through their
-    // entrypoints. Nothing imports it back.
+    // analyzer (error frame symbolization), pharn (the opt-in pharn.dev link) and plugin-runner
+    // (`--rules`) through their entrypoints. Nothing imports it back.
     files: ['src/cli/**/*.ts'],
     ignores: ['src/cli/**/*.test.ts'],
     rules: {
@@ -92,9 +92,9 @@ export default tseslint.config(
               message: 'CLI code may import only node: builtins and this package.',
             },
             {
-              regex: '^\\.\\./(?!(collector|dashboard|analyzer|pharn)/index\\.js$)',
+              regex: '^\\.\\./(?!(collector|dashboard|analyzer|pharn|plugin-runner)/index\\.js$)',
               message:
-                'The CLI may reach other modules only through the collector, dashboard, analyzer and pharn entrypoints.',
+                'The CLI may reach other modules only through the collector, dashboard, analyzer, pharn and plugin-runner entrypoints.',
             },
           ],
         },

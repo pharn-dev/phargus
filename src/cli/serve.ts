@@ -9,7 +9,8 @@ import { createPharnExporter, type PharnExporter } from '../pharn/index.js';
 import type { ServeOptions } from './args.js';
 import { openInput, type OpenedInput } from './input.js';
 import { createPassthrough } from './passthrough.js';
-import { describeError, formatAlert, formatCounts, isDebug, writeLine } from './report.js';
+import { describeError, formatAlert, formatCounts, isDebug, oneLine, writeLine } from './report.js';
+import { openRules, type OpenedRules } from './rules.js';
 
 /** Windows kept for replay: five minutes at the default one-second window, as in the README. */
 const RING_CAPACITY = 300;
@@ -123,6 +124,17 @@ export async function runServe(
     return 1;
   }
 
+  let rules: OpenedRules | undefined;
+  if (options.rules.length > 0) {
+    try {
+      rules = await openRules(options.rules);
+    } catch (error) {
+      write(`cannot use --rules: ${oneLine(describeError(error, false))}`);
+      await Promise.allSettled([input.close(), pharn?.close()]);
+      return 2;
+    }
+  }
+
   // Error frames are mapped on a Worker Thread, off the collector's pipeline (CORE-523).
   const symbolizer: ErrorFrameSymbolizer | undefined =
     options.repoRoot === undefined
@@ -137,6 +149,9 @@ export async function runServe(
       ? {}
       : { persist: { path: options.persist, maxBytes: PERSIST_MAX_BYTES } }),
     ...(symbolizer === undefined ? {} : { symbolizeErrorFrames: symbolizer.symbolize }),
+    ...(rules === undefined
+      ? {}
+      : { rules: rules.rules, onRuleError: (error) => write(oneLine(error.message)) }),
   });
   collector.subscribe({ alert: (alert) => write(formatAlert(alert)) });
   if (pharn !== undefined) {
@@ -173,6 +188,7 @@ export async function runServe(
       input.close(),
       collector.close(),
       symbolizer?.close(),
+      rules?.close(),
       pharn?.close(),
     ]);
     return 1;
@@ -198,6 +214,12 @@ export async function runServe(
         : {
             persistDropped: collector.persistence.dropped,
             persistFailed: collector.persistence.failed,
+          }),
+      ...(collector.rules === undefined
+        ? {}
+        : {
+            ruleFailed: collector.rules.failed,
+            ruleSkippedWindows: collector.rules.skippedWindows,
           }),
       ...(pharn === undefined ? {} : { pharnDropped: pharn.dropped }),
     });
@@ -241,6 +263,7 @@ export async function runServe(
       ['dashboard', () => dashboard.close()],
       ['collector', () => collector.close()],
       ['symbolizer', () => symbolizer?.close() ?? Promise.resolve()],
+      ['rules', () => rules?.close() ?? Promise.resolve()],
       // Last: the collector has emitted every error, so the final interval is sent.
       ['pharn.dev link', () => pharn?.close() ?? Promise.resolve()],
     ];

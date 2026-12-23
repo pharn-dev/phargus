@@ -241,6 +241,12 @@ process.on('message', (message: unknown) => {
   });
 });
 
+// Ctrl-C and a service manager's stop signal the whole process group. The host decides when the
+// sandbox ends (it disconnects, or sends SIGKILL), so a run in flight is not reported as a crash.
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => undefined);
+}
+
 process.on('disconnect', () => {
   process.exit(0);
 });

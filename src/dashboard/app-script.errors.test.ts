@@ -215,3 +215,40 @@ describe('dashboard errors', () => {
     }
   });
 });
+
+describe('dashboard rule alerts (CORE-1324)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('lists a rule alert with its newest message, and HTML in it stays text', async () => {
+    const page = await openPage();
+    try {
+      const alert = {
+        kind: 'rule',
+        state: 'firing',
+        ruleId: 'slow',
+        count: 3,
+        findings: [
+          { windowStart: WINDOW_END - 2000, message: 'older' },
+          { windowStart: WINDOW_END - 1000, message: '<img src=x onerror=alert(1)>' },
+        ],
+        windowStart: WINDOW_END - 1000,
+        windowEnd: WINDOW_END,
+      };
+      const resolved = { ...alert, state: 'resolved', count: 0, findings: [] };
+      const time = new Date(WINDOW_END).toISOString();
+      page.send('event: alert\ndata: ' + JSON.stringify(alert) + '\n\n');
+      page.send('event: alert\ndata: ' + JSON.stringify(resolved) + '\n\n');
+      await until(() => texts(page, 'alerts').length === 2, 'the alerts');
+      expect(texts(page, 'alerts')).toEqual([
+        'rule slow resolved ' + time,
+        'rule slow firing — <img src=x onerror=alert(1)> (+2 more) ' + time,
+      ]);
+      const list = page.window.document.getElementById('alerts');
+      expect(list?.querySelectorAll('img').length).toBe(0);
+    } finally {
+      await page.window.happyDOM.close();
+    }
+  });
+});

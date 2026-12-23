@@ -45,6 +45,14 @@ Options:
                          Each rule prints a stderr line when it fires and when it resolves.
                          Examples: --alert 'eventLoop.p99>50ms:3'
                                    --alert 'memory.rssLast>=512MiB'
+  --rules <file>         Run your own rules over the closed windows, up to the newest 300
+                         (repeatable). A .js file is the body of a function that gets
+                         "windows" and returns findings, an array of { windowStart, message };
+                         its id is the file name. A .json file sets up bundled rules:
+                         {"phargus/event-loop-lag":{"thresholdNs":50000000,"windows":3}}.
+                         New findings raise an alert, on stderr and on the dashboard. A rule
+                         that fails 3 times in a row is turned off until a restart. Rules run
+                         in a sandbox that needs: npm install isolated-vm
   --repo-root <dir>      Map each error frame through the source maps next to the built
                          code, and name its file relative to <dir> (the checkout of the
                          commit the app runs). Reads stay inside <dir>; a frame that
@@ -76,7 +84,8 @@ Exit codes:
   1  runtime error (unreadable input file, port in use, --repo-root not a directory,
      --persist not a file in an existing directory, failed shutdown)
   2  usage error (unknown flag, bad value or --alert rule, non-loopback host without a token,
-     bad PHARGUS_PHARN_KEY or PHARGUS_PHARN_URL)
+     bad PHARGUS_PHARN_KEY or PHARGUS_PHARN_URL, a --rules file that cannot be used or
+     isolated-vm not installed for it)
 
 Diagnostics go to stderr. The counts: line names decoder.invalid (text lines),
 decoder.oversized, decoder.foreign (JSON objects that are not agent records),
@@ -84,6 +93,8 @@ collector.ignored (agent-shaped records that could not be used), dashboard.dropp
 and passthrough.dropped (lines not echoed because 1 MiB was already waiting); with
 --repo-root, collector.symbolizeFailed (errors kept with the frames the agent wrote); with
 --persist, collector.persistDropped and collector.persistFailed (windows not written); with
-PHARGUS_PHARN_KEY, pharn.dropped (errors the pharn.dev link did not deliver).
+--rules, collector.ruleFailed (failed rule runs) and collector.ruleSkippedWindows (windows no
+run saw because the rules were too slow); with PHARGUS_PHARN_KEY, pharn.dropped (errors the
+pharn.dev link did not deliver).
 Stdout carries --help, --version and the passed-through lines.
 `;

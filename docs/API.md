@@ -185,8 +185,9 @@ way the framework calls it.
   none: `count` is every V8 bailout line received, `dropped` those credited to no function, and
   `functions` the top 5 by count, each with its latest `reason`. It needs a decoder with
   `deopts: true` and an app run with `node --trace-deopt`
-- `Alert` — an alert the collector raised: a `ThresholdAlert` (no `kind` field) or a
-  `NewSinceCommitAlert` (`kind: 'new-since-commit'`); see "New since this commit" below
+- `Alert` — an alert the collector raised: a `ThresholdAlert` (no `kind` field), a
+  `NewSinceCommitAlert` (`kind: 'new-since-commit'`; see "New since this commit" below) or a
+  `RuleAlert` (`kind: 'rule'`; see "Window rules" below)
 - `AlertComparison` — the comparison an alert rule applies
 - `AlertMetric` — a metric an alert rule can watch
 - `AlertRule` — an alert rule
@@ -229,6 +230,8 @@ way the framework calls it.
 - `RegressionMeasure` — a measure the commit comparison compares: `eventLoop.p99` or `heapAfterGc`
 - `RegressionVerdict` — `regression`, `no-regression` or `not-enough-data`
 - `RingBuffer` — the ring buffer
+- `RuleAlert` — an alert from the findings of one of the `rules`
+- `RuleRunCounters` — the read-only `collector.rules` counters: `failed` runs and `skippedWindows`
 - `SinkErrorHandler` — a callback for sink errors
 - `SpanRecord` — a trace span record, re-exported from the agent
 - `StdoutSinkOptions` — options for `createStdoutSink`
@@ -239,6 +242,8 @@ way the framework calls it.
 - `WindowErrors` — a window's `errors` field: how many error lines it received and the first 10
 - `WindowPersistence` — the read-only `collector.persistence` view: file path, size, counters and
   `readBefore()`
+- `WindowRule` — one of the collector's `rules`: `{ id, run }`
+- `WindowRuleResult` — what `run` resolves to; a plugin runner's `RuleRunResult` fits it
 - `WindowStore` — the window store
 
 ### Options
@@ -257,6 +262,9 @@ way the framework calls it.
 - `persist` — opt-in disk persistence of windows.
 - `onIgnored` — called once for each record `consume()` skips.
 - `symbolizeErrorFrames` — maps each error's frames to source positions; see "Error frames" below.
+- `rules` — functions run over the recent closed windows; see "Window rules" below.
+- `onRuleError(error, ruleId)` — called on a rule's first failure and when it is turned off. Without
+  a handler the error becomes a process warning.
 
 **Alert rules.** A rule is `{ id, metric, comparison, threshold, forWindows? }`:
 
@@ -324,6 +332,58 @@ The collector remembers the signatures of the current commit and the previous on
 
 A process that writes no commit, or serves no HTTP, raises none. `docs/LIMITS.md` says what one
 collector cannot see.
+
+**Window rules.** Each entry in `rules` is `{ id, run(windows) }`. When a window closes, the collector
+calls each `run` in turn with the windows closed since it was created, oldest first: the newest 300,
+or `capacity` if smaller. Restored windows are left out. `run` resolves to
+`{ ok: true, findings: [{ windowStart, message }] }` or `{ ok: false, error: { code, message } }`,
+which is what a plugin runner's `run()` gives:
+
+```js
+import { createCollector } from '@pharn-dev/phargus/collector';
+import { createPluginRunner, eventLoopLagRule } from '@pharn-dev/phargus/plugin-runner';
+
+const runner = createPluginRunner();
+const { id, source } = eventLoopLagRule({ thresholdNs: 50_000_000, windows: 3 });
+const collector = createCollector({
+  windowMs: 1000,
+  capacity: 300,
+  rules: [{ id, run: (windows) => runner.run(source, windows) }],
+});
+// Later, in this order:
+await collector.close();
+await runner.close();
+```
+
+A rule raises one `firing` alert when a run reports a window that its previous run did not, and one
+`resolved` alert (`count: 0`, no findings) on the first run that reports no new one:
+
+```json
+{
+  "kind": "rule",
+  "state": "firing",
+  "ruleId": "phargus/event-loop-lag",
+  "count": 3,
+  "findings": [
+    {
+      "windowStart": 1700000001000,
+      "message": "event-loop max 120000000 ns above 50000000 ns for 3 consecutive windows"
+    }
+  ],
+  "windowStart": 1700000003000,
+  "windowEnd": 1700000004000
+}
+```
+
+`count` is how many new findings the run had; `findings` lists the last 10 of them (one is shown
+here), with messages cut to 512 characters. `windowStart` and `windowEnd` are the newest window the
+run saw.
+
+Rules run beside the pipeline, one run at a time: aggregation never waits, and windows that close
+during a run go to the next one. A `run` that rejects, gives `ok: false` or a malformed result has
+failed: that is counted in `collector.rules.failed`, and after 3 failures in a row the rule is off
+for the collector's life. A `run` must settle: `consume()` waits for the last runs, and `close()`
+waits for the one in flight. [`LIMITS.md`](./LIMITS.md) section 3 has the limits.
 
 **Sinks.** Each entry in `sinks` is a ready `AlertSink`: built with one of the factories below or
 your own object with `send` and `close`. A configuration object such as `{ type: 'webhook', url }`
@@ -662,9 +722,9 @@ A rule is the **body of a function** that receives `windows`, an array of collec
   `process`, no Node APIs. A returned promise is not awaited.
 - Window values use the units of the alert metrics above: nanoseconds for lag, pauses and stalls,
   bytes for memory, all integers.
-- Findings are **returned to the caller, not raised as alerts**: `runner.run()` resolves to
-  `{ ok: true, findings }` or `{ ok: false, error: { code, message } }`, and never rejects. Nothing
-  goes to the collector's alerts or sinks.
+- `runner.run()` **returns the findings to its caller**: it resolves to `{ ok: true, findings }` or
+  `{ ok: false, error: { code, message } }`, and never rejects. To raise findings as alerts, give the
+  rule to the collector (see "Window rules" above) or use `phargus serve --rules <file>`.
 
 Limits for one run, set through `createPluginRunner(options)`:
 
@@ -677,7 +737,8 @@ Limits for one run, set through `createPluginRunner(options)`:
 
 A rule that throws fails with `PHARGUS_RULE_THREW`, one that does not compile with
 `PHARGUS_RULE_COMPILE_ERROR`, and a result that is not an array of `{ windowStart, message }` with
-`PHARGUS_RULE_INVALID_RESULT`. A failing rule is not disabled; you decide whether to run it again.
+`PHARGUS_RULE_INVALID_RESULT`. The runner does not disable a failing rule; the collector's `rules` do, after 3 failures
+in a row.
 
 **Rule files.** `loadRulesDirectory(dir)` reads every `.js` file directly inside `dir`
 (subdirectories are not read) as rule text, sorted by name. The rule's id is the file name without

@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { formatAlert } from './report.js';
+import type { RuleAlert } from '../collector/index.js';
+import { formatAlert, formatCounts, oneLine } from './report.js';
+
+function ruleAlert(overrides: Partial<RuleAlert> = {}): RuleAlert {
+  return {
+    kind: 'rule',
+    state: 'firing',
+    ruleId: 'slow',
+    count: 3,
+    findings: [
+      { windowStart: 1000, message: 'older' },
+      { windowStart: 2000, message: 'newest' },
+    ],
+    windowStart: 2000,
+    windowEnd: 3000,
+    ...overrides,
+  };
+}
 
 describe('formatAlert', () => {
   it('prints a threshold alert unchanged', () => {
@@ -35,6 +52,51 @@ describe('formatAlert', () => {
       }),
     ).toBe(
       'alert firing new-since-commit: TypeError v1:abc first seen on commit fa1eade (not on 0c2b9e4)',
+    );
+  });
+
+  it('prints a rule alert with its newest message and how many findings came with it (CORE-1324)', () => {
+    expect(formatAlert(ruleAlert())).toBe('alert firing rule "slow": newest (+2 more findings)');
+    expect(formatAlert(ruleAlert({ count: 2 }))).toBe(
+      'alert firing rule "slow": newest (+1 more finding)',
+    );
+    expect(
+      formatAlert(ruleAlert({ count: 1, findings: [{ windowStart: 1000, message: 'only' }] })),
+    ).toBe('alert firing rule "slow": only');
+    expect(formatAlert(ruleAlert({ state: 'resolved', count: 0, findings: [] }))).toBe(
+      'alert resolved rule "slow": no new findings',
+    );
+  });
+
+  it('keeps a rule alert on one line, without control characters from the rule', () => {
+    const line = formatAlert(
+      ruleAlert({
+        ruleId: 'a\nb',
+        count: 1,
+        findings: [{ windowStart: 1000, message: 'x\r\nphargus: fake\u001b[31m\u2028y' }],
+      }),
+    );
+    expect(line).toBe('alert firing rule "a b": x phargus: fake [31m y');
+    expect(oneLine('z'.repeat(5000))).toHaveLength(1000);
+  });
+});
+
+describe('formatCounts', () => {
+  const counts = {
+    invalid: 0,
+    oversized: 0,
+    foreign: 0,
+    ignored: 0,
+    droppedEvents: 0,
+    passthroughDropped: 0,
+    droppedSamples: 0,
+    droppedSpans: 0,
+  };
+
+  it('has the rule counters only with --rules', () => {
+    expect(formatCounts(counts)).not.toContain('rule');
+    expect(formatCounts({ ...counts, ruleFailed: 3, ruleSkippedWindows: 7 })).toMatch(
+      / collector\.ruleFailed=3 collector\.ruleSkippedWindows=7$/,
     );
   });
 });

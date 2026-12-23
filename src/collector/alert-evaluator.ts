@@ -8,6 +8,7 @@ import {
   type ResolvedAlertRule,
 } from './alert-rules.js';
 import type { NewSinceCommitAlert } from './new-since-commit.js';
+import type { RuleAlert } from './rule-runs.js';
 import type { AggregatedWindow } from './window.js';
 
 export type AlertState = 'firing' | 'resolved';
@@ -25,10 +26,11 @@ export type ThresholdAlert = {
 };
 
 /**
- * An alert the collector raised: a threshold rule's (no `kind`) or `kind: 'new-since-commit'`, an
- * error signature first seen on a new commit (`NewSinceCommitAlert`).
+ * An alert the collector raised: a threshold rule's (no `kind`), `kind: 'new-since-commit'`, an
+ * error signature first seen on a new commit (`NewSinceCommitAlert`), or `kind: 'rule'`, the
+ * findings of one of `CollectorOptions.rules` (`RuleAlert`).
  */
-export type Alert = ThresholdAlert | NewSinceCommitAlert;
+export type Alert = ThresholdAlert | NewSinceCommitAlert | RuleAlert;
 
 /** Each rule's state, plus the end of the last window seen (to tell adjacent windows from a gap). */
 export type AlertEvaluatorState = {
