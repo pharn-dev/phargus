@@ -63,8 +63,9 @@ count, both as counts. Built (CORE-527) as the payload's optional `traffic` list
 
 The allow-list limits which fields are sent, not what the application puts in them. Since CORE-1130 a
 class name, code or function name that looks like a random token (20 or more letters and digits in a
-row, digits in at least two places) is not sent; a short or word-like secret that the application
-itself places there still is.
+row, digits in at least two places, that are not words and numbers such as
+`Base64ToUtf8ConversionError`) is not sent; a short or word-like secret that the application itself
+places there still is.
 
 ## Why one package, not two
 

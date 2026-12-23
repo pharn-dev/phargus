@@ -142,6 +142,11 @@ describe('the pharn.dev payload is built from an allow-list', () => {
     for (const name of [
       'PrismaClientKnownRequestError',
       'OAuth2AuthenticationError',
+      'Base64ToUtf8ConversionError',
+      'Http2ToHttp1DowngradeError',
+      'S3MultipartUploadV2Error',
+      'X509CertificateV3ParserError',
+      'convertUtf8ToUtf16String',
       'ERR_HTTP2_STREAM_ERROR',
       'P2002',
       'hunter2',

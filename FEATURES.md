@@ -158,8 +158,10 @@ Status legend:
   `serviceInstanceId`), `host.name` and `process.pid`, and `vcs.ref.head.revision` when every window
   of the request names the same commit (spans the same, beside `service.name`).
 - ✅ OTLP `metadata` profile (CORE-1130), on both exporters: no request path, host name or pid, and
-  spans named by method and route template. Forced when a pharn.dev key is set in the environment,
-  whatever the endpoint. A test plants secrets, emails, tokens and paths in requests and errors and
+  spans named by method and by a route template that does not look private; a `commit` that is not one
+  is left out, and a `serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8 goes as a hash.
+  Forced, whatever the endpoint, once the process has a pharn.dev key, in the environment or passed in
+  code. A test plants secrets, emails, tokens and paths in requests, a declared route and errors and
   finds none in any OTLP or pharn.dev body.
 - ✅ Optional link to pharn.dev, in `@pharn-dev/phargus/pharn`, outside the agent core: off until a
   key is set (`phargus serve` reads `PHARGUS_PHARN_KEY`), it groups each 10 s interval's errors by

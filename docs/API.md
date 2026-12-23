@@ -848,14 +848,21 @@ and of a key repeated in one `.json` file only the last counts.
 **Profile** (`OtlpExporterOptions`, and the `toOtlpMetrics` and `toOtlpTraces` options)
 
 - `profile` — `'default'`, or `'metadata'`: no `url.path`, `host.name` or `process.pid`, and a span
-  named by its method, plus its route template (also sent as `http.route`) when it has one. A method
-  that is not an HTTP method is sent as `_OTHER`, in a span named `HTTP`. The README lists
-  [what each profile sends](../README.md#what-each-profile-sends). Anything else throws a TypeError.
+  named by its method, plus its route template (also sent as `http.route`) when it has one that does
+  not look private (an email address, a query, a UUID, a long number, a random token). A method that is
+  not an HTTP method is sent as `_OTHER`, in a span named `HTTP`, and a `commit` that is not 7 to 40
+  hexadecimal characters is left out. A `serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8
+  is sent as a version 8 UUID made from its SHA-256 (versions 1 and 6 can hold the machine's MAC
+  address). The README lists [what each profile sends](../README.md#what-each-profile-sends). Any
+  other `profile` throws a TypeError.
 
-Both exporters use `'metadata'` whatever `profile` says when `PHARGUS_PHARN_KEY` or
-`PHARGUS_PHARN_PREVIEW_KEY` is set (not empty) as they are created, whatever the endpoint, and for an
-endpoint on `pharn.dev` or a subdomain. `toOtlpMetrics` and `toOtlpTraces` read no environment
-variable: if you send their result to pharn.dev yourself, pass `profile: 'metadata'`.
+Both exporters use `'metadata'` whatever `profile` says for an endpoint on `pharn.dev` or a subdomain,
+and for any endpoint once the process has a pharn.dev key: `PHARGUS_PHARN_KEY` or
+`PHARGUS_PHARN_PREVIEW_KEY` set (not empty), or a key passed to `createPharnExporter`,
+`createPharnSender` or `reportNextError` (from the first error it sends). They look for a key when they
+are created and again for each batch, and a key once seen counts until the process ends.
+`toOtlpMetrics` and `toOtlpTraces` do not look for one: if you send their result to pharn.dev yourself,
+pass `profile: 'metadata'`.
 
 **Retry options** (`OtlpExporterOptions`)
 
@@ -890,7 +897,9 @@ sent unless you create it with a key. The rules (off by default, what may and ma
 [`decisions/0001-PHARN-DEV-LINK.md`](./decisions/0001-PHARN-DEV-LINK.md); the body is
 [`schema/production-errors.v1.json`](./schema/production-errors.v1.json). This entry point is
 separate from the agent's: `@pharn-dev/phargus/agent` holds no code that opens a connection (a test
-reads the built agent files to prove it).
+reads the built agent files to prove it). A key passed to `createPharnExporter`, `createPharnSender`
+or `reportNextError` also makes every OTLP exporter in the process use its
+[`metadata` profile](#pharn-devphargusotel).
 
 **Runtime exports**
 
@@ -1021,7 +1030,8 @@ object:
   outside it (a `..` segment, a leading `/`, a `\`, a `:`) is sent as `inApp: false`. A group whose
   class is outside the class grammar is not sent (and counted in `dropped`). A class, code or
   function name that looks like a random token (20 or more letters and digits in a row, with digits
-  in at least two places) is treated as outside its grammar. The check does not cover frame paths.
+  in at least two places, that are not words and numbers such as `Base64ToUtf8ConversionError`) is
+  treated as outside its grammar. The check does not cover frame paths.
 - The message, the stack text, `traceId`, `pid`, `route`, request paths, variable values and an
   environment name are never sent: they are not on the allow-list, whatever `PHARGUS_ERROR_MESSAGES` says.
   The signature's `flags` are not sent either; a receiver can tell an `unmapped` frame from the
@@ -1191,8 +1201,9 @@ declaring a route from request text. The span still has the raw `path`.
 **Where it goes.** The collector keeps `route` on its spans and on the errors its windows list, and
 each window keeps the median request time per route (`routes`). The dashboard shows it in the commit
 comparison, under "Since the last commit change". The OTLP export sends it
-as `http.route` and in the span name with the `metadata` profile, and not with the default one. The
-pharn.dev link does not send it.
+as `http.route` and in the span name with the `metadata` profile, unless it
+[looks private](../README.md#what-each-profile-sends), and not with the default one. The pharn.dev
+link does not send it.
 
 CI tests Express 5; Express 4 was checked by hand. [`LIMITS.md`](./LIMITS.md) section 3 says what a
 route template cannot tell you.

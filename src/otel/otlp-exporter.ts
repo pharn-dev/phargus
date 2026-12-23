@@ -1,4 +1,5 @@
 import type { AggregatedWindow, CollectorListener, SpanRecord } from '../collector/index.js';
+import { pharnKeySeen } from '../shared/pharn-key.js';
 import { createOtlpBatchQueue } from './otlp-batch-queue.js';
 import { resolveOtlpExporterOptions, type OtlpExporterOptions } from './otlp-exporter-options.js';
 import {
@@ -51,7 +52,9 @@ export type OtlpExporter<T> = {
 export type OtlpMetricsExporterOptions = OtlpExporterOptions & {
   /**
    * The `service.instance.id` resource attribute: a non-empty string. Defaults to a random UUID
-   * generated once per process, shared by every metrics exporter in it.
+   * generated once per process, shared by every metrics exporter in it. The `metadata` profile sends
+   * a value that is not a UUID of version 4, 5, 7 or 8 as a UUID made from its SHA-256, since it may
+   * hold a host name or a MAC address.
    */
   serviceInstanceId?: string;
 };
@@ -76,7 +79,9 @@ function createOtlpExporter<T>(
   const { serviceName, profile, ...queueOptions } = resolveOtlpExporterOptions(options);
   const queue = createOtlpBatchQueue<T>({
     ...queueOptions,
-    encode: (batch) => encode(batch, { serviceName, profile }),
+    // Asked again for each batch: a key can reach the process after the exporter was created.
+    encode: (batch) =>
+      encode(batch, { serviceName, profile: pharnKeySeen() ? 'metadata' : profile }),
   });
 
   function exportItems(items: T | readonly T[]): void {

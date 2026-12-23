@@ -28,18 +28,24 @@ All notable changes to Phargus are recorded here. The format follows
 
 - `profile: 'metadata'` on both OTLP exporters, `toOtlpMetrics` and `toOtlpTraces` (CORE-1130): no
   `url.path`, `host.name` or `process.pid`, and a span named by its method, plus its route template
-  (also `http.route`) when it has one. The default profile is unchanged. The README lists what each
-  profile sends.
+  (also `http.route`) when it has one that does not look private (an email address, a query, a UUID, a
+  long number, a random token). A `commit` that is not 7 to 40 hexadecimal characters is left out. A
+  `serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8 goes as a UUID made from its SHA-256
+  (versions 1 and 6 can hold the machine's MAC address). The default profile is unchanged. The README
+  lists what each profile sends.
 
 ### Changed
 
-- With `PHARGUS_PHARN_KEY` or `PHARGUS_PHARN_PREVIEW_KEY` set, every OTLP exporter created in that
-  process uses the `metadata` profile, whatever its endpoint and `profile` option (CORE-1130). An
-  exporter that sends to another backend from such a process no longer sends `url.path`, `host.name`
-  and `process.pid`. An endpoint on `pharn.dev` forces the profile too.
+- Once a process has a pharn.dev key, every OTLP exporter in it uses the `metadata` profile, whatever
+  its endpoint and `profile` option (CORE-1130). That is a key in `PHARGUS_PHARN_KEY` or
+  `PHARGUS_PHARN_PREVIEW_KEY`, also when it is set after the exporter was created, or one passed to
+  `createPharnExporter`, `createPharnSender` or `reportNextError`. An exporter that sends to another
+  backend from such a process no longer sends `url.path`, `host.name` and `process.pid`. An endpoint
+  on `pharn.dev` forces the profile too.
 - The pharn.dev link does not send an error's class name, code or function name that looks like a
   random token (CORE-1130). An error with such a class name is not sent and counts in
-  `pharn.dropped`; a code or function name is left out.
+  `pharn.dropped`; a code or function name is left out. A name made of words and numbers
+  (`Base64ToUtf8ConversionError`) is sent.
 - `captureError` writes the same error object once per request or `runWithTrace` call (CORE-1135). A
   repeat writes nothing and does not count in `dropped.errors`.
 

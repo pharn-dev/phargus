@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createReadStream, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -28,6 +29,8 @@ const PASSWORD = 'hunter2-marker';
 const MARKERS = { TOKEN, HEX, EMAIL, PATH, PASSWORD };
 const KEY = ['test', 'key', 'markers'].join('-');
 
+type PharnModule = typeof import('../pharn/index.js');
+
 const APP = `
 import { readFileSync } from 'node:fs';
 import { request } from 'node:http';
@@ -54,6 +57,8 @@ const app = express();
 app.set('env', 'test');
 app.use(requestMiddleware);
 app.post('/reset/:value/:failure', (req) => { failures[Number(req.params.failure)](); });
+// A route declared with a secret in it.
+app.post('/hook/' + TOKEN, (_req, res) => { res.end(); });
 app.use(errorMiddleware);
 const server = app.listen(0, '127.0.0.1', async () => {
   const send = (path) => new Promise((resolve, reject) => {
@@ -68,7 +73,8 @@ const server = app.listen(0, '127.0.0.1', async () => {
   for (const [i] of failures.entries()) await send('/reset/' + TOKEN + '/' + i + query);
   // No route matches: the span has no template.
   await send('/files' + PATH + '/' + HEX + '/' + EMAIL + query);
-  for (let i = 0; lines('span') <= failures.length || lines('error') < failures.length; i += 1) {
+  await send('/hook/' + TOKEN);
+  for (let i = 0; lines('span') < failures.length + 2 || lines('error') < failures.length; i += 1) {
     if (i === 400) throw new Error('the agent never wrote every line');
     await delay(25);
   }
@@ -77,7 +83,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
 });
 `;
 
-const REQUESTS = 9;
+const REQUESTS = 10;
 const CLASS_ERRORS = 3;
 const OTHER_ERRORS = 5;
 
@@ -109,7 +115,15 @@ function expectNoMarkers(text: string): void {
     expect(text.includes(marker), `${name} was sent`).toBe(false);
   }
   // Pieces of the markers and of the planted requests.
-  for (const piece of ['example.com', '/reset/ghp', '/files', 'customers', 'hunter2', 'password']) {
+  for (const piece of [
+    'example.com',
+    '/reset/ghp',
+    '/hook',
+    '/files',
+    'customers',
+    'hunter2',
+    'password',
+  ]) {
     expect(text, `${piece} was sent`).not.toContain(piece);
   }
 }
@@ -130,18 +144,22 @@ beforeAll(() => {
 }, 60_000);
 afterEach(async () => {
   vi.unstubAllEnvs();
+  // The mark a key leaves on the process (`src/shared/pharn-key.ts`).
+  Reflect.deleteProperty(globalThis, Symbol.for('phargus.pharnKey'));
   await Promise.all(intakes.splice(0).map((started) => started.close()));
 });
 afterAll(cleanup, 60_000);
 
 describe('planted secrets, emails, tokens and paths', () => {
-  it('are in what the agent writes: path, message, class, code and function name', () => {
+  it('are in what the agent writes: path, route, message, class, code and function name', () => {
     const lines = readFileSync(output, 'utf8')
       .split('\n')
       .filter((line) => line !== '')
       .map((line) => JSON.parse(line) as Record<string, unknown>);
     const errors = lines.filter((line) => line['type'] === 'error');
-    expect(lines.filter((line) => line['type'] === 'span')).toHaveLength(REQUESTS);
+    const spans = lines.filter((line) => line['type'] === 'span');
+    expect(spans).toHaveLength(REQUESTS);
+    expect(spans.map((span) => span['route'])).toContain(`/hook/${TOKEN}`);
     expect(errors).toHaveLength(CLASS_ERRORS + OTHER_ERRORS);
     expect(errors.map((e) => e['class'])).toEqual(expect.arrayContaining([TOKEN, EMAIL, PATH]));
     expect(errors.map((e) => e['code'])).toEqual(expect.arrayContaining([TOKEN, HEX]));
@@ -169,7 +187,8 @@ describe('planted secrets, emails, tokens and paths', () => {
     const traces = await intake();
     const metrics = await intake();
     const trace = createOtlpTraceExporter({ url: traces.url });
-    const metric = createOtlpMetricsExporter({ url: metrics.url });
+    const serviceInstanceId = `${hostname()}-${String(process.pid)}`;
+    const metric = createOtlpMetricsExporter({ url: metrics.url, serviceInstanceId });
     await replay(trace.listener, metric.listener);
     await Promise.all([trace.close(), metric.close()]);
 
@@ -199,6 +218,19 @@ describe('planted secrets, emails, tokens and paths', () => {
         'service.instance.id',
       ]);
     }
+  });
+
+  it('are in no OTLP body when only the CommonJS copy of the package was given a key', async () => {
+    vi.stubEnv('PHARGUS_PHARN_KEY', '');
+    vi.stubEnv('PHARGUS_PHARN_PREVIEW_KEY', '');
+    const traces = await intake();
+    const trace = createOtlpTraceExporter({ url: traces.url });
+    const built = createRequire(import.meta.url)('@pharn-dev/phargus/pharn') as PharnModule;
+    built.createPharnSender({ key: KEY });
+    await replay(trace.listener);
+    await trace.close();
+    expect(trace.exportedItems).toBe(REQUESTS);
+    expectNoMarkers(bodies(traces));
   });
 
   it('are in no body of the pharn.dev link, which still sends what it can', async () => {

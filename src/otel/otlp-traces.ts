@@ -1,5 +1,6 @@
 import { METHODS } from 'node:http';
 import type { SpanRecord } from '../collector/index.js';
+import { looksLikeSecret } from '../shared/looks-like-secret.js';
 import {
   SPAN_KIND_SERVER,
   STATUS_CODE_ERROR,
@@ -39,15 +40,40 @@ function describe(record: SpanRecord): Described {
   };
 }
 
+/** What a route template never needs to hold. Each pattern is linear on any text. */
+const PRIVATE_TEXT = [
+  /[\s\p{Cc}]/u, // whitespace or a control character
+  /[^\s/](?:@|%40)[\p{L}\p{N}.\\-]+\.\p{L}{2,}/u, // an email address (`\.` in a regular expression)
+  /\?[\w.%[\]-]+=/, // a query: `?name=value`
+  /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/i, // a UUID
+  /[0-9]{9}/, // a long number: a phone number, the id in a Telegram bot token
+];
+
+/**
+ * The route template, or undefined when it may hold more than a pattern: a route can be declared
+ * with a secret in it (`app.post('/webhook/' + secret)`), and a span line can be forged. Read a second
+ * time without `-` and `_`, which a base64url token holds.
+ */
+function sendableRoute(route: string | undefined): string | undefined {
+  return route === undefined ||
+    route === '' ||
+    PRIVATE_TEXT.some((pattern) => pattern.test(route)) ||
+    looksLikeSecret(route) ||
+    looksLikeSecret(route.replace(/[-_]/g, ''))
+    ? undefined
+    : route;
+}
+
 /**
  * The `metadata` profile: never reads `name` or `path`, which hold the raw request path. Span lines
  * can be forged (they share the app's stdout), so a method Node's parser does not know is sent as
- * the semantic conventions say: `_OTHER`, in a span named `HTTP`.
+ * the semantic conventions say: `_OTHER`, in a span named `HTTP`. A route that is not sendable is
+ * treated as no route.
  */
 function describeMetadata(record: SpanRecord): Described {
   const known = KNOWN_METHODS.has(record.method);
   const verb = known ? record.method : 'HTTP';
-  const { route } = record;
+  const route = sendableRoute(record.route);
   return {
     name: route === undefined ? verb : `${verb} ${route}`,
     attributes: [
@@ -104,7 +130,8 @@ function toOtlpSpan(record: SpanRecord, profile: OtlpProfile): OtlpSpan {
  * Converts span records to one OTLP/HTTP JSON traces request: one resource, one scope, one
  * span per record in input order. The resource carries `service.name`, and
  * `vcs.ref.head.revision` when every record carries the same `commit`. With `profile: 'metadata'` a
- * span carries no request path, and its route template when it has one; this function reads no
+ * span carries no request path, and its route template when it has one that holds no private text (an
+ * email address, a query, a token); a `commit` that is not one is left out. This function reads no
  * environment variable, so nothing forces the profile here. Pure and synchronous. Throws a
  * RangeError for a record with a malformed id or a non-integer time or status, and a TypeError for
  * an unknown `profile`.
@@ -124,7 +151,7 @@ export function toOtlpTraces(
               key: 'service.name',
               value: { stringValue: options.serviceName ?? DEFAULT_SERVICE_NAME },
             },
-            ...revisionAttributes(records),
+            ...revisionAttributes(records, profile),
           ],
         },
         scopeSpans: [

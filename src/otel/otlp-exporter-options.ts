@@ -1,4 +1,5 @@
 import { refuseUrlCredentials, resolveRequestHeaders } from '../collector/http-request.js';
+import { pharnKeySeen } from '../shared/pharn-key.js';
 import { requireOtlpProfile } from './otlp-resource.js';
 import type { OtlpTarget } from './otlp-transport.js';
 import type { OtlpProfile } from './otlp-types.js';
@@ -16,9 +17,11 @@ export type OtlpExporterOptions = {
   serviceName?: string;
   /**
    * What each request carries (default `'default'`). `'metadata'` leaves out the request path, the
-   * host name and the pid, and names a span by its method and route template. It is forced, whatever
-   * is passed here and whatever the endpoint, when `PHARGUS_PHARN_KEY` or `PHARGUS_PHARN_PREVIEW_KEY`
-   * is set as the exporter is created, and for an endpoint on pharn.dev.
+   * host name and the pid, and names a span by its method, and by its route template when that does
+   * not look private. It is forced, whatever is passed here, for an endpoint on pharn.dev, and for
+   * any endpoint once this process has a pharn.dev key: in `PHARGUS_PHARN_KEY` or
+   * `PHARGUS_PHARN_PREVIEW_KEY`, or passed to `@pharn-dev/phargus/pharn`. That is decided again for
+   * each batch, and stays once decided.
    */
   profile?: OtlpProfile;
   timeoutMs?: number;
@@ -75,21 +78,7 @@ const DEFAULT_RETRIES = 2;
 const DEFAULT_BACKOFF_MS = 1000;
 const DEFAULT_SERVICE_NAME = 'phargus';
 
-/** The variables that hold a pharn.dev ingest key (`src/pharn/next.ts`). */
-const PHARN_KEY_VARIABLES = ['PHARGUS_PHARN_KEY', 'PHARGUS_PHARN_PREVIEW_KEY'];
 const PHARN_HOST = /(?:^|\.)pharn\.dev\.?$/;
-
-/**
- * Whether data from this process may reach pharn.dev, which takes metadata only (decision 0003). A
- * key decides it whatever the endpoint, since a proxy can stand in front of pharn.dev; the host
- * decides it for a key passed only in `headers`.
- */
-function metadataForced(endpoint: URL): boolean {
-  return (
-    PHARN_KEY_VARIABLES.some((name) => (process.env[name] ?? '') !== '') ||
-    PHARN_HOST.test(endpoint.hostname)
-  );
-}
 
 function requirePositiveSafeInteger(name: string, value: number): void {
   if (!Number.isSafeInteger(value) || value <= 0) {
@@ -139,10 +128,13 @@ export function resolveOtlpExporterOptions(
     throw new TypeError('serviceName must be a non-empty string');
   }
   const profile = requireOtlpProfile(options.profile);
+  // pharn.dev takes metadata only (decision 0003). A key decides it whatever the endpoint, since a
+  // proxy can stand in front of pharn.dev; the host decides it for a key passed only in `headers`.
+  const forced = pharnKeySeen() || PHARN_HOST.test(parsed.hostname);
   return {
     target: { url: options.url, origin: parsed.origin, headers, timeoutMs },
     serviceName,
-    profile: metadataForced(parsed) ? 'metadata' : profile,
+    profile: forced ? 'metadata' : profile,
     flushIntervalMs,
     maxBatchSize,
     maxQueueSize,

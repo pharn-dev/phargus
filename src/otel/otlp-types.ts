@@ -12,7 +12,7 @@ export const STATUS_CODE_ERROR = 2;
 
 /**
  * What a request carries. `default`: everything. `metadata`: no request path, host name or pid; a
- * span is named by its method, and by its route template when it has one.
+ * span is named by its method, and by its route template when it has one that does not look private.
  */
 export type OtlpProfile = 'default' | 'metadata';
 

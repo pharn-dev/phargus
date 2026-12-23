@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { readCommit } from '../agent/commit.js';
 import { buildErrorRecord, type ErrorFrame } from '../agent/error-record.js';
 import { mapErrorFramesInProcess } from '../analyzer/error-frames-in-process.js';
+import { PHARN_KEY_VARIABLE, PHARN_PREVIEW_KEY_VARIABLE } from '../shared/pharn-key.js';
 import { buildPharnPayload, type PharnPayload } from './payload.js';
 import { createPharnSender } from './sender.js';
 
@@ -12,10 +13,7 @@ import { createPharnSender } from './sender.js';
 // waits on it: the promise goes to the platform's `waitUntil` when there is one, else it runs on
 // its own with a short timeout. Importing this file starts nothing: no sampler, no request tracing.
 
-/** The key, as `phargus serve` reads it. */
-export const PHARN_KEY_VARIABLE = 'PHARGUS_PHARN_KEY';
-/** The key used on a Vercel deployment whose `VERCEL_ENV` is not `production`. */
-export const PHARN_PREVIEW_KEY_VARIABLE = 'PHARGUS_PHARN_PREVIEW_KEY';
+export { PHARN_KEY_VARIABLE, PHARN_PREVIEW_KEY_VARIABLE };
 /** The intake address, for a test intake, as `phargus serve` reads it. */
 export const PHARN_URL_VARIABLE = 'PHARGUS_PHARN_URL';
 

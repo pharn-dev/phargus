@@ -1,6 +1,7 @@
 import type { ErrorFrame, ErrorOrigin, ErrorRecord } from '../agent/error-record.js';
 import type { CommitRequests } from '../collector/commit-requests.js';
 import { errorSignature } from '../collector/error-signature.js';
+import { looksLikeSecret } from '../shared/looks-like-secret.js';
 
 // The one payload builder of the pharn.dev link (decision 0001, point 5): the collector listener
 // and an in-process sender both build their body here. Every field is copied by name from an
@@ -125,19 +126,6 @@ function isPosition(value: unknown): value is number {
   return (
     typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= MAX_POSITION
   );
-}
-
-const LONG_RUN = /[A-Za-z0-9]{20,}/g;
-const SCATTERED_DIGITS = /[0-9][A-Za-z]+[0-9]/;
-
-/**
- * Whether `text` holds a run shaped like a random token: 20 or more letters and digits with digits
- * in at least two places (`ghp_…`, a hex digest). Class names, codes and function names are free
- * text the application writes, and their grammars let a token through. A heuristic: a short or
- * word-like secret passes. `text` must already fit its grammar, which bounds its length.
- */
-function looksLikeSecret(text: string): boolean {
-  return (text.match(LONG_RUN) ?? []).some((run) => SCATTERED_DIGITS.test(run));
 }
 
 /**

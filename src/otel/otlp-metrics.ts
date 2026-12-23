@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import type { AggregatedWindow } from '../collector/index.js';
 import {
@@ -25,19 +25,38 @@ export function requireServiceInstanceId(value: unknown): void {
   }
 }
 
+/** Versions 4, 5, 7 and 8 only: versions 1 and 6 can hold the machine's MAC address. */
+const SENDABLE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[4578][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * An instance id for the `metadata` profile: a `SENDABLE_UUID` as is, and anything else, often a host
+ * name or `<host>-<pid>`, as a version 8 UUID (RFC 9562) made from its SHA-256. The same value always
+ * gives the same id, so instances stay apart.
+ */
+function metadataInstanceId(value: string): string {
+  if (SENDABLE_UUID.test(value)) return value;
+  const hex = createHash('sha256').update(value).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
 /**
  * The OTel semantic-convention resource attributes that identify the emitter. `host.name` and
- * `process.pid` are read on every call, and left out of the `metadata` profile.
+ * `process.pid` are read on every call, and left out of the `metadata` profile, which sends
+ * `serviceInstanceId` through `metadataInstanceId`.
  */
 function otlpResourceAttributes(options: {
   serviceName: string;
   serviceInstanceId: string;
   profile: OtlpProfile;
 }): OtlpKeyValue[] {
+  const metadata = options.profile === 'metadata';
+  const instanceId = metadata
+    ? metadataInstanceId(options.serviceInstanceId)
+    : options.serviceInstanceId;
   return [
     { key: 'service.name', value: { stringValue: options.serviceName } },
-    { key: 'service.instance.id', value: { stringValue: options.serviceInstanceId } },
-    ...(options.profile === 'metadata'
+    { key: 'service.instance.id', value: { stringValue: instanceId } },
+    ...(metadata
       ? []
       : [
           { key: 'host.name', value: { stringValue: hostname() } },
@@ -211,9 +230,11 @@ const SUMS: readonly MetricSpec[] = [
  * point is left out. The resource carries
  * `service.name`, `service.instance.id` (a per-process UUID unless `serviceInstanceId` is given),
  * `host.name`, `process.pid`, and `vcs.ref.head.revision` when every window carries the same
- * `commit`. With `profile: 'metadata'` it carries no `host.name` and no `process.pid`; this function
- * reads no environment variable, so nothing forces the profile here. Throws a TypeError for an empty
- * or non-string `serviceInstanceId` or an unknown `profile`.
+ * `commit`. With `profile: 'metadata'` it carries no `host.name` and no `process.pid`, a
+ * `serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8 as a UUID made from its SHA-256, and
+ * no `commit` that is not one; this function reads no environment variable, so nothing forces the
+ * profile here. Throws a TypeError for an empty or non-string `serviceInstanceId` or an unknown
+ * `profile`.
  */
 export function toOtlpMetrics(
   windows: AggregatedWindow | readonly AggregatedWindow[],
@@ -275,7 +296,7 @@ export function toOtlpMetrics(
               serviceInstanceId: options.serviceInstanceId ?? DEFAULT_SERVICE_INSTANCE_ID,
               profile,
             }),
-            ...revisionAttributes(list),
+            ...revisionAttributes(list, profile),
           ],
         },
         scopeMetrics: [{ scope: { name: 'phargus' }, metrics }],
