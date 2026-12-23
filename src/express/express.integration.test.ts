@@ -1,3 +1,4 @@
+import { EventEmitter, once } from 'node:events';
 import { createServer, request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -8,9 +9,15 @@ import {
   createHandledErrorRecorder,
   setCaptureErrorSink,
 } from '../agent/capture-error.js';
-import { setCurrentRoute } from '../agent/context.js';
+import { currentTrace, runWithTrace, type TraceStore } from '../agent/context.js';
 import type { ErrorRecord } from '../agent/error-record.js';
-import { disable, drainSpans, enable } from '../agent/http-tracing.js';
+import {
+  disable,
+  drainSpans,
+  enable,
+  requestTrace,
+  setRequestRoute,
+} from '../agent/http-tracing.js';
 import { setRecordRouteSink } from '../agent/record-route.js';
 import type { TraceSpan } from '../agent/span-buffer.js';
 import { errorMiddleware, requestMiddleware } from './index.js';
@@ -32,10 +39,10 @@ function startAgent(): void {
     now: () => (clock += 1_000),
   });
   enable();
-  setCaptureErrorSink((error) => {
-    recorder.record(error);
+  setCaptureErrorSink((error, request) => {
+    recorder.record(error, request === undefined ? undefined : requestTrace(request));
   });
-  setRecordRouteSink(setCurrentRoute);
+  setRecordRouteSink(setRequestRoute);
 }
 
 function stopAgent(): void {
@@ -54,7 +61,7 @@ function quietApp(): Express {
 
 type Answer = { status: number; body: string };
 
-function send(port: number, method: string, path: string): Promise<Answer> {
+function send(port: number, method: string, path: string, content?: string): Promise<Answer> {
   return new Promise((resolve, reject) => {
     const req = httpRequest({ host: '127.0.0.1', port, method, path, agent: false }, (res) => {
       let body = '';
@@ -66,30 +73,45 @@ function send(port: number, method: string, path: string): Promise<Answer> {
       res.on('error', reject);
     });
     req.on('error', reject);
-    req.end();
+    req.end(content);
   });
 }
 
-type Outcome = Answer & { span: TraceSpan | undefined; errors: ErrorRecord[] };
-
-/** One request to `app` on a server of its own: the answer, its span, and the errors recorded. */
-async function run(app: Express, path: string, method = 'GET'): Promise<Outcome> {
+/** Runs `use` with the port of a server of `app`, then closes it. */
+async function serve<T>(app: Express, use: (port: number) => Promise<T>): Promise<T> {
   drainSpans();
   written = [];
   const server = createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
-    const answer = await send((server.address() as AddressInfo).port, method, path);
-    // The client can see the end of a response a tick before the server's finish event.
-    await delay(10);
-    const { spans } = drainSpans();
-    expect(spans.length).toBeLessThanOrEqual(1);
-    return { ...answer, span: spans[0], errors: written };
+    return await use((server.address() as AddressInfo).port);
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((err) => (err ? reject(err) : resolve())),
     );
   }
+}
+
+/** Polls `condition` every 5 ms for up to 5 s. */
+async function until(condition: () => boolean, what: string): Promise<void> {
+  for (let i = 0; i < 1000 && !condition(); i += 1) {
+    await delay(5);
+  }
+  expect(condition(), what).toBe(true);
+}
+
+type Outcome = Answer & { span: TraceSpan | undefined; errors: ErrorRecord[] };
+
+/** One request to `app` on a server of its own: the answer, its span, and the errors recorded. */
+function run(app: Express, path: string, method = 'GET', content?: string): Promise<Outcome> {
+  return serve(app, async (port) => {
+    const answer = await send(port, method, path, content);
+    // The client can see the end of a response a tick before the server's finish event.
+    await delay(10);
+    const { spans } = drainSpans();
+    expect(spans.length).toBeLessThanOrEqual(1);
+    return { ...answer, span: spans[0], errors: written };
+  });
 }
 
 beforeEach(startAgent);
@@ -207,6 +229,155 @@ describe('AC-a: a route error is reported once, with its route template and trac
   });
 });
 
+describe('the middlewares find the trace from the request, in any async context', () => {
+  it("an error raised in another request's context has its own request's trace id and route", async () => {
+    const bus = new EventEmitter();
+    let finishOpener: (() => void) | undefined;
+    const app = quietApp();
+    app.use(requestMiddleware);
+    // Like a pooled connection the first request opened: its events run in that request's context.
+    app.get('/opener/:id', (_req, res) => {
+      const timer = setInterval(() => bus.emit('data'), 5);
+      finishOpener = () => {
+        clearInterval(timer);
+        res.send('ok');
+      };
+    });
+    app.get('/victim/:name', (_req, _res, next) => {
+      bus.once('data', () => {
+        next(new TypeError('failed'));
+      });
+    });
+    app.use(errorMiddleware);
+    const spans = await serve(app, async (port) => {
+      const opener = send(port, 'GET', '/opener/1');
+      await until(() => finishOpener !== undefined, 'the opener is in flight');
+      try {
+        expect((await send(port, 'GET', '/victim/bob')).status).toBe(500);
+      } finally {
+        finishOpener?.();
+      }
+      expect((await opener).status).toBe(200);
+      await delay(10);
+      return new Map(drainSpans().spans.map((span) => [span.path, span]));
+    });
+    const victim = spans.get('/victim/bob');
+    expect(victim?.route).toBe('/victim/:name');
+    expect(spans.get('/opener/1')?.route).toBe('/opener/:id');
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({ traceId: victim?.traceId, route: '/victim/:name' });
+  });
+
+  /** An app whose upload route fails from the body's `end` listener, outside the request's context. */
+  function uploadApp(report: (error: Error) => void = () => {}): Express {
+    const app = quietApp();
+    app.use(requestMiddleware);
+    app.post('/upload/:id', (req, _res, next) => {
+      req.on('end', () => {
+        const error = new TypeError('failed');
+        report(error);
+        next(error);
+      });
+      req.resume();
+    });
+    app.use(errorMiddleware);
+    return app;
+  }
+
+  for (const times of [1, 2]) {
+    it(`an error from a request's 'end' listener is one line, with errorMiddleware registered ${String(times)}x`, async () => {
+      const app = uploadApp();
+      if (times === 2) {
+        app.use(errorMiddleware);
+      }
+      const { status, span, errors } = await run(app, '/upload/7', 'POST', 'body');
+      expect(status).toBe(500);
+      expect(span?.route).toBe('/upload/:id');
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatchObject({ traceId: span?.traceId, route: '/upload/:id' });
+    });
+  }
+
+  it("the app's own captureError in such a listener is a second line, without the request's trace", async () => {
+    const { span, errors } = await run(uploadApp(captureError), '/upload/7', 'POST', 'body');
+    expect(errors).toHaveLength(2);
+    expect(errors[0]).not.toHaveProperty('traceId');
+    expect(errors[0]).not.toHaveProperty('route');
+    expect(errors[1]).toMatchObject({ traceId: span?.traceId, route: '/upload/:id' });
+  });
+
+  it('requestMiddleware after a body reader still records the route', async () => {
+    const app = quietApp();
+    app.use((req, _res, next) => {
+      req.on('end', () => {
+        next();
+      });
+      req.resume();
+    });
+    app.use(requestMiddleware);
+    app.post('/upload/:id', ok);
+    const { status, span } = await run(app, '/upload/7', 'POST', 'body');
+    expect(status).toBe(200);
+    expect(span?.route).toBe('/upload/:id');
+  });
+
+  it('an app that runs inside runWithTrace keeps the trace id and route of the request', async () => {
+    const app = quietApp();
+    app.use(requestMiddleware);
+    app.get('/users/:id', () => {
+      throw new TypeError('failed');
+    });
+    app.use(errorMiddleware);
+    const outer = quietApp();
+    outer.use((req, res, next) => {
+      runWithTrace(() => {
+        app(req, res, next);
+      });
+    });
+    const { span, errors } = await run(outer, '/users/s3cret');
+    expect(span?.route).toBe('/users/:id');
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ traceId: span?.traceId, route: '/users/:id' });
+  });
+
+  for (const aborted of [false, true]) {
+    const how = aborted ? 'the client aborted' : 'the response finished';
+    it(`an error thrown after ${how} keeps its route, and the trace does not keep the request`, async () => {
+      let store: TraceStore | undefined;
+      const app = quietApp();
+      app.use(requestMiddleware);
+      app.get('/late/:id', async (_req, res) => {
+        store = currentTrace();
+        const closed = once(res, 'close');
+        if (!aborted) {
+          res.send('ok');
+        }
+        await closed;
+        throw new TypeError('late');
+      });
+      app.use(errorMiddleware);
+      const span = await serve(app, async (port) => {
+        const client = httpRequest({ host: '127.0.0.1', port, path: '/late/7', agent: false });
+        // An aborted request ends in an error on the client.
+        client.on('error', () => {});
+        client.on('response', (res) => res.resume());
+        client.end();
+        await until(() => store !== undefined, 'the handler ran');
+        if (aborted) {
+          client.destroy();
+        }
+        await until(() => written.length > 0, 'the late error was reported');
+        return drainSpans().spans[0];
+      });
+      expect(span?.aborted).toBe(aborted ? true : undefined);
+      expect(span?.route).toBe('/late/:id');
+      expect(store?.route).toBe('/late/:id');
+      expect(written).toHaveLength(1);
+      expect(written[0]).toMatchObject({ traceId: span?.traceId, route: '/late/:id' });
+    });
+  }
+});
+
 describe('AC-b: the route is the declared pattern, never text of the request', () => {
   type Case = {
     name: string;
@@ -277,6 +448,12 @@ describe('AC-b: the route is the declared pattern, never text of the request', (
       route: '/',
     },
     {
+      name: "a mounted router's root declared as an empty path",
+      routes: mount('/users/:id', (router) => router.get('', ok)),
+      path: '/users/s3cret',
+      route: '/',
+    },
+    {
       name: 'an array of paths: all of them',
       routes: (app) => app.get(['/a', '/b/:id'], ok),
       path: '/b/s3cret',
@@ -307,6 +484,14 @@ describe('AC-b: the route is the declared pattern, never text of the request', (
       path: '/users/s3cret',
       status: 404,
       route: undefined,
+    },
+    {
+      name: 'a HEAD request to a path with a POST route only',
+      routes: (app) => app.post('/users/:id', ok),
+      path: '/users/s3cret',
+      method: 'HEAD',
+      status: 404,
+      route: '/users/:id',
     },
     {
       name: 'an app.use handler',
@@ -372,6 +557,21 @@ describe('AC-b: the route is the declared pattern, never text of the request', (
       expect(outcome.errors).toEqual([]);
     });
   }
+
+  it('a route path that is not a string, a regular expression or an array of them is no route', async () => {
+    for (const declared of [{}, null, 42, ['/a', {}]]) {
+      const app = quietApp();
+      app.use(requestMiddleware);
+      app.use((req, res) => {
+        (req as { route: unknown }).route = { path: declared };
+        res.send('ok');
+      });
+      const { status, span } = await run(app, '/users/s3cret');
+      expect(status).toBe(200);
+      expect(span).toBeDefined();
+      expect(span, JSON.stringify(declared)).not.toHaveProperty('route');
+    }
+  });
 
   it('an error inside a mounted router carries the same route as a success there', async () => {
     const app = quietApp();

@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { Server as HttpServer } from 'node:http';
 import { Server as HttpsServer } from 'node:https';
 import { disableTraceContext, runInTrace, settleRoute } from './context.js';
-import type { TraceStore } from './context.js';
+import type { RouteSource, TraceStore } from './context.js';
 import { createSpanBuffer } from './span-buffer.js';
 import type { SpanBuffer, SpanDrain } from './span-buffer.js';
 import { newTraceId, parseTraceparent } from './trace-id.js';
@@ -98,11 +98,18 @@ function onClose(this: unknown): void {
 
 function onResponseClose(response: unknown): void {
   try {
-    if (!enabled || !isObject(response) || !isObject(response.req)) {
+    if (!isObject(response) || !isObject(response.req)) {
       return;
     }
     const entry = inflight.get(response.req);
     if (entry === undefined) {
+      return;
+    }
+    if (!enabled) {
+      // Tracing was switched off while the request ran, so it gets no span. Its trace can outlive it
+      // (a pooled connection it opened), so the source, which holds the request, goes now.
+      inflight.delete(response.req);
+      entry.trace.route = undefined;
       return;
     }
     const statusCode =
@@ -151,6 +158,22 @@ function recordSpan(request: object, entry: Inflight, statusCode: number, aborte
     entry.parentSpanId,
     settleRoute(entry.trace),
   );
+}
+
+/**
+ * The trace of a request in flight. Undefined once its span is written, while tracing is off, and
+ * for an object the tracer did not see (a wrapper around the request).
+ */
+export function requestTrace(request: object): TraceStore | undefined {
+  return enabled ? inflight.get(request)?.trace : undefined;
+}
+
+/** Set where a request in flight reads its route from; a late call keeps nothing. */
+export function setRequestRoute(request: object, source: RouteSource): void {
+  const trace = requestTrace(request);
+  if (trace !== undefined) {
+    trace.route = source;
+  }
 }
 
 // ---- `emit` wrap -----------------------------------------------------------------------------

@@ -10,18 +10,20 @@ All notable changes to Phargus are recorded here. The format follows
 ### Added
 
 - `@pharn-dev/phargus/express`: two Express middlewares (CORE-1135). `errorMiddleware`, after your
-  routes, passes each error a route throws, rejects with or hands to `next(err)` to `captureError`,
-  then to the next error handler. `requestMiddleware`, before them, records the matched route's
-  pattern. Express is not a dependency. CI tests Express 5; Express 4 was checked by hand.
+  routes, passes each error a route throws or hands to `next(err)`, or that its promise rejects with
+  (Express 5), to `captureError`, then to the next error handler. Only Express 5 forwards rejected
+  promises: an Express 4 async handler must pass its error to `next`. `requestMiddleware`, before the
+  routes, records the matched route's pattern. Express is not a dependency. CI tests Express 5;
+  Express 4 was checked by hand.
 - Span and error lines carry an optional `route`, the matched route's pattern as the app declares it
-  (`/users/:id`), never a value from the request (CORE-1135). It is present only with the Express
+  (`/users/:id`), not the path of the request (CORE-1135). It is present only with the Express
   middlewares, the mount path of a mounted router is left out, and the collector keeps it. It is not
   on the dashboard, in the OTLP export or in what is sent to pharn.dev.
 
 ### Changed
 
-- `captureError` writes the same error object once per request (CORE-1135). A repeat writes nothing
-  and does not count in `dropped.errors`.
+- `captureError` writes the same error object once per request or `runWithTrace` call (CORE-1135). A
+  repeat writes nothing and does not count in `dropped.errors`.
 
 ## [0.5.0] - 2026-12-23
 

@@ -1,14 +1,17 @@
+import { once } from 'node:events';
 import { createServer, request as httpRequest } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { runWithTrace, setCurrentRoute } from './context.js';
+import { currentTrace, runWithTrace, type TraceStore } from './context.js';
 import {
   DEFAULT_SPAN_BUFFER_SIZE,
   disable,
   drainSpans,
   enable,
+  requestTrace,
+  setRequestRoute,
   setSpanBufferSize,
 } from './http-tracing.js';
 import { recordRoute, setRecordRouteSink } from './record-route.js';
@@ -51,7 +54,7 @@ async function nextSpans(count: number): Promise<Map<string, TraceSpan>> {
 
 beforeAll(async () => {
   enable();
-  setRecordRouteSink(setCurrentRoute);
+  setRecordRouteSink(setRequestRoute);
   const s = createServer((req, res) => {
     handler(req, res);
   });
@@ -78,9 +81,9 @@ afterAll(async () => {
 
 describe('agent HTTP tracing — route template on spans (CORE-1135)', () => {
   it('a span carries the route its handler recorded, read when the response finishes', async () => {
-    handler = (_req, res) => {
+    handler = (req, res) => {
       let matched: string | undefined;
-      recordRoute(() => matched);
+      recordRoute(req, () => matched);
       setImmediate(() => {
         matched = '/users/:id';
         res.end('ok');
@@ -93,8 +96,8 @@ describe('agent HTTP tracing — route template on spans (CORE-1135)', () => {
   });
 
   it('an aborted request keeps its route', async () => {
-    handler = (_req, res) => {
-      recordRoute(() => '/slow/:id');
+    handler = (req, res) => {
+      recordRoute(req, () => '/slow/:id');
       setImmediate(() => res.destroy());
     };
     await get('/slow/7');
@@ -117,7 +120,7 @@ describe('agent HTTP tracing — route template on spans (CORE-1135)', () => {
     const waiting: (() => void)[] = [];
     handler = (req, res) => {
       const kind = (req.url ?? '').split('/')[1] ?? '';
-      recordRoute(() => `/${kind}/:id`);
+      recordRoute(req, () => `/${kind}/:id`);
       waiting.push(() => res.end('ok'));
       // Answer in reverse order once every request is in flight.
       if (waiting.length === 3) {
@@ -131,21 +134,68 @@ describe('agent HTTP tracing — route template on spans (CORE-1135)', () => {
     expect(spans.get('/c/3')?.route).toBe('/c/:id');
   });
 
-  it('a route recorded inside a nested runWithTrace belongs to that trace, not to the span', async () => {
-    handler = (_req, res) => {
+  it("a route recorded inside a nested runWithTrace is the request's, and the nested trace has none", async () => {
+    let nested: TraceStore | undefined;
+    handler = (req, res) => {
       runWithTrace(() => {
-        recordRoute(() => '/nested/:id');
+        nested = currentTrace();
+        recordRoute(req, () => '/nested/:id');
       });
       res.end('ok');
     };
     await get('/outer');
-    const span = (await nextSpans(1)).get('/outer');
-    expect(Object.hasOwn(span ?? {}, 'route')).toBe(false);
+    expect((await nextSpans(1)).get('/outer')?.route).toBe('/nested/:id');
+    expect(nested).toBeDefined();
+    expect(nested?.route).toBeUndefined();
+  });
+
+  it("once the span is written, the request's trace holds the template and takes no other source", async () => {
+    let store: TraceStore | undefined;
+    let request: IncomingMessage | undefined;
+    handler = (req, res) => {
+      store = currentTrace();
+      request = req;
+      recordRoute(req, () => '/kept/:id');
+      res.end('ok');
+    };
+    await get('/kept/1');
+    await nextSpans(1);
+    expect(store?.route).toBe('/kept/:id');
+    expect(requestTrace(request ?? {})).toBeUndefined();
+    recordRoute(request ?? {}, () => '/late/:id');
+    expect(store?.route).toBe('/kept/:id');
+  });
+
+  it('disable() during a request: no trace is found for it, and its source goes when it closes', async () => {
+    let store: TraceStore | undefined;
+    let found: unknown;
+    let held: string | undefined;
+    let closed: Promise<unknown> | undefined;
+    handler = (req, res) => {
+      store = currentTrace();
+      recordRoute(req, () => '/off/:id');
+      held = typeof store?.route;
+      disable();
+      found = requestTrace(req);
+      closed = once(res, 'close');
+      res.end('ok');
+    };
+    try {
+      await get('/off/1');
+      await closed;
+    } finally {
+      enable();
+    }
+    expect(held).toBe('function');
+    expect(found).toBeUndefined();
+    expect(store).toBeDefined();
+    expect(store?.route).toBeUndefined();
+    expect(drainSpans().spans).toEqual([]);
   });
 
   it('a buffered span keeps its route when setSpanBufferSize() moves it', async () => {
-    handler = (_req, res) => {
-      recordRoute(() => '/moved/:id');
+    handler = (req, res) => {
+      recordRoute(req, () => '/moved/:id');
       // `finish` runs after the span is buffered.
       res.on('finish', () => setSpanBufferSize(DEFAULT_SPAN_BUFFER_SIZE / 2));
       res.end('ok');

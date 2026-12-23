@@ -2,10 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   HANDLED_ERRORS_PER_SECOND,
   captureError,
+  captureRequestError,
   createHandledErrorRecorder,
   setCaptureErrorSink,
 } from './capture-error.js';
-import { currentTraceId, runInTrace, runWithTrace, setCurrentRoute } from './context.js';
+import { currentTraceId, runInTrace, runWithTrace, type TraceStore } from './context.js';
 import type { ErrorRecord } from './error-record.js';
 
 function circular(): Record<string, unknown> {
@@ -174,6 +175,51 @@ describe('captureError', () => {
     expect(written.map((record) => record.traceId)).toEqual([traceId, traceId]);
   });
 
+  it('one error object shared by two requests in progress is one line in each, whatever the order', () => {
+    const { written, recorder } = recorderWithClock();
+    const shared = new Error('cached rejection');
+    const a: TraceStore = { traceId: 'a'.repeat(32), route: undefined };
+    const b: TraceStore = { traceId: 'b'.repeat(32), route: undefined };
+    for (const trace of [a, b, a, b]) {
+      runInTrace(trace, () => {
+        recorder.record(shared);
+      });
+    }
+    expect(written.map((record) => record.traceId)).toEqual([a.traceId, b.traceId]);
+    expect(recorder.dropped).toBe(0);
+  });
+
+  it('a thrown function is written once in one request, like an object', () => {
+    const { written, recorder } = recorderWithClock();
+    const thrown = (): void => {};
+    runWithTrace(() => {
+      recorder.record(thrown);
+      recorder.record(thrown);
+    });
+    expect(written).toHaveLength(1);
+    expect(recorder.dropped).toBe(0);
+  });
+
+  it("record(error, trace) uses that trace's id, route and repeats, not the current trace's", () => {
+    const { written, recorder } = recorderWithClock();
+    const error = new Error('late');
+    const own: TraceStore = { traceId: 'a'.repeat(32), route: () => '/victim/:name' };
+    const other: TraceStore = { traceId: 'b'.repeat(32), route: () => '/opener/:id' };
+    runInTrace(other, () => {
+      recorder.record(error, own);
+      recorder.record(error, own);
+    });
+    runInTrace(own, () => {
+      recorder.record(error);
+    });
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({ traceId: own.traceId, route: '/victim/:name' });
+    runInTrace(other, () => {
+      recorder.record(error);
+    });
+    expect(written[1]).toMatchObject({ traceId: other.traceId, route: '/opener/:id' });
+  });
+
   it('outside a request, and for a thrown primitive, every call is written', () => {
     const { written, recorder } = recorderWithClock();
     const error = new Error('no trace');
@@ -191,7 +237,8 @@ describe('captureError', () => {
     const { written, recorder } = recorderWithClock();
     runWithTrace(() => {
       recorder.record(new Error('before the route'));
-      setCurrentRoute(() => '/users/:id');
+    });
+    runInTrace({ traceId: 'a'.repeat(32), route: () => '/users/:id' }, () => {
       recorder.record(new Error('after it'));
     });
     recorder.record(new Error('outside'));
@@ -213,5 +260,39 @@ describe('captureError', () => {
     const { written: quiet, recorder: quietRecorder } = recorderWithClock();
     quietRecorder.record(new Error('hidden'));
     expect(quiet[0]).not.toHaveProperty('message');
+  });
+});
+
+describe('captureRequestError', () => {
+  it('hands the error and its request to the sink; captureError hands no request', () => {
+    const calls: unknown[][] = [];
+    setCaptureErrorSink((error, request) => {
+      calls.push([error, request]);
+    });
+    const error = new Error('x');
+    const request = {};
+    captureRequestError(error, request);
+    captureError(error);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.[0]).toBe(error);
+    expect(calls[0]?.[1]).toBe(request);
+    expect(calls[1]).toEqual([error, undefined]);
+  });
+
+  it('works with the one-argument sink of an older agent', () => {
+    const { written, recorder } = recorderWithClock();
+    setCaptureErrorSink((error) => {
+      recorder.record(error);
+    });
+    captureRequestError(new TypeError('x'), {});
+    expect(written.map((record) => record.class)).toEqual(['TypeError']);
+  });
+
+  it('never throws, without a sink or with one that throws', () => {
+    expect(captureRequestError(new Error('x'), {}) === undefined).toBe(true);
+    setCaptureErrorSink(() => {
+      throw new Error('sink failed');
+    });
+    expect(captureRequestError(new Error('x'), {}) === undefined).toBe(true);
   });
 });

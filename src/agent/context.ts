@@ -11,7 +11,11 @@ export type RouteSource = () => string | undefined;
 /** What one trace (an HTTP request, or a `runWithTrace` call) carries through its async work. */
 export type TraceStore = {
   readonly traceId: string;
-  /** The integration's source until the span is written, then the template itself. */
+  /**
+   * A request's route: the integration's source until the span is written, then the template itself.
+   * Only the HTTP tracer sets it, and only while the request is in flight, because the source holds
+   * the framework's request.
+   */
   route: RouteSource | string | undefined;
 };
 
@@ -37,9 +41,9 @@ export function currentTrace(): TraceStore | undefined {
 }
 
 /** The route template of `store`: a non-empty string of at most MAX_ROUTE_LENGTH, or undefined. */
-function readRoute(store: TraceStore): string | undefined {
+export function routeOf(store: TraceStore | undefined): string | undefined {
   try {
-    const route: unknown = typeof store.route === 'function' ? store.route() : store.route;
+    const route: unknown = typeof store?.route === 'function' ? store.route() : store?.route;
     return typeof route === 'string' && route !== '' ? route.slice(0, MAX_ROUTE_LENGTH) : undefined;
   } catch {
     // The source is an integration's code reading a framework's object: a failure means no route.
@@ -49,16 +53,7 @@ function readRoute(store: TraceStore): string | undefined {
 
 /** The route template recorded in the current trace, if any. */
 export function currentRoute(): string | undefined {
-  const store = currentTrace();
-  return store === undefined ? undefined : readRoute(store);
-}
-
-/** Set where the current trace reads its route template from; does nothing outside a trace. */
-export function setCurrentRoute(source: RouteSource): void {
-  const store = currentTrace();
-  if (store !== undefined) {
-    store.route = source;
-  }
+  return routeOf(currentTrace());
 }
 
 /**
@@ -67,7 +62,7 @@ export function setCurrentRoute(source: RouteSource): void {
  * connection it opened) keeps the store alive, and must not keep the request with it.
  */
 export function settleRoute(store: TraceStore): string | undefined {
-  const route = readRoute(store);
+  const route = routeOf(store);
   store.route = route;
   return route;
 }

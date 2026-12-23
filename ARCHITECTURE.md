@@ -215,23 +215,29 @@ The agent knows no framework. An integration is a module of its own that runs in
 process and hands the agent two things: the error a framework caught, and the route template of the
 request. `src/express` is the first one. Any integration follows this contract:
 
-- **Import only `captureError` (`src/agent/capture-error.ts`) and `recordRoute`
+- **Import only `captureRequestError` (`src/agent/capture-error.ts`) and `recordRoute`
   (`src/agent/record-route.ts`)**, never the agent entry (which starts the agent), the framework or
   its types. The framework's objects are described by the few fields that are read.
-  `recordRoute` is internal: it is not an export of `@pharn-dev/phargus/agent`.
-- **Call `recordRoute(source)` early, inside the request's async context.** `source` is a function
-  that returns the template or `undefined`. The agent calls it when it writes the request's span or
-  one of its errors, so it may be registered before the framework has matched a route. No `finish`
-  or `close` listener is needed.
+  Both functions are internal: neither is an export of `@pharn-dev/phargus/agent`.
+- **Call `recordRoute(request, source)` early, with the request object the `node:http` server
+  emitted**, not a wrapper (`request.raw` in Fastify). The agent finds the request's trace from it, so
+  the async context does not matter. `source` is a function that returns the template or `undefined`.
+  The agent calls it when it writes the request's span or one of its errors, so it may be registered
+  before the framework has matched a route, and drops it when the span is written. After that, or for
+  an object the agent did not see, the call does nothing. No `finish` or `close` listener is needed.
 - **Return only the pattern the developer declared, never text from the request.** When the framework
   offers part of the route only as request text, leave that part out and document it. Return
   `undefined` when no route matched. The agent ignores a value that is not a string, an empty one and
   a source that throws, and cuts the rest to 256 characters.
-- **Record the route before calling `captureError`**, so the error line carries it, then pass the
-  error on: the framework's own handling must not change.
-- **Do nothing while the agent is off.** Both functions are no-ops then, so an integration needs no
-  check. Like `captureError`, `recordRoute` finds the running agent through a `globalThis` symbol, so
-  either module format works.
+- **Then call `captureRequestError(error, request)`** and pass the error on: the framework's own
+  handling must not change. The line gets the request's trace id and route in any async context; once
+  the request's span is written it uses the current trace.
+- **A framework that does not hand over that request** (Next.js `onRequestError`, a Lambda handler)
+  calls `captureError(error)`, from the same file: its line uses the current trace and names no route
+  of its own.
+- **Do nothing while the agent is off.** `captureRequestError` and `recordRoute` are no-ops then, so an
+  integration needs no check. Both find the running agent through a `globalThis` symbol, so either
+  module format works.
 
 What `@pharn-dev/phargus/express` records for each kind of route is in
 [`docs/API.md`](./docs/API.md#pharn-devphargusexpress).

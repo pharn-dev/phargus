@@ -9,7 +9,6 @@ import { createHandledErrorRecorder, setCaptureErrorSink } from './capture-error
 import { readCommit, type CommitReading } from './commit.js';
 import { loadAgentConfig, readConfigEnv } from './config.js';
 import type { AgentConfig } from './config.js';
-import { setCurrentRoute } from './context.js';
 import { createErrorMonitor, writeFdSync } from './error-monitor.js';
 import type { ErrorMonitor, ErrorTarget, StdoutWriter } from './error-monitor.js';
 import {
@@ -17,6 +16,8 @@ import {
   enable as enableTracing,
   disable as disableTracing,
   drainSpans,
+  requestTrace,
+  setRequestRoute,
   setSpanBufferSize,
 } from './http-tracing.js';
 import { createNdjsonExporter } from './ndjson-exporter.js';
@@ -302,9 +303,10 @@ export type AgentExport = {
   exportSample(sample: AgentSample): void;
   /**
    * Queue one handled error line (origin `handled`) in the sample lane, at most
-   * HANDLED_ERRORS_PER_SECOND per second; the rest are counted in `dropped.errors`.
+   * HANDLED_ERRORS_PER_SECOND per second; the rest are counted in `dropped.errors`. It belongs to
+   * the trace of `request` while that request is in flight, else to the current trace.
    */
-  captureError(error: unknown): void;
+  captureError(error: unknown, request?: object): void;
   /** Cumulative integer loss counters, as the next sample line will carry them. */
   readonly dropped: AgentLossCounters;
   /** Flush both lanes and end the destination. */
@@ -372,8 +374,8 @@ export function createAgentExport(
       const line: AgentSampleLine = { ...sample, pid: process.pid, dropped: lossCounters() };
       exporter.export(line);
     },
-    captureError(error: unknown): void {
-      handled.record(error);
+    captureError(error: unknown, request?: object): void {
+      handled.record(error, request === undefined ? undefined : requestTrace(request));
     },
     get dropped(): AgentLossCounters {
       return lossCounters();
@@ -478,14 +480,14 @@ async function start(errors: ErrorMonitor): Promise<void> {
   });
   // Handled errors go through the same non-blocking queue as samples: the process is not exiting,
   // so nothing is written synchronously. A failure is reported once and never reaches the caller.
-  setCaptureErrorSink((error) => {
+  setCaptureErrorSink((error, request) => {
     try {
-      output.captureError(error);
+      output.captureError(error, request);
     } catch (err) {
       reportErrorNotRecorded(err);
     }
   });
-  setRecordRouteSink(setCurrentRoute);
+  setRecordRouteSink(setRequestRoute);
   disable = (err: unknown): void => {
     setCaptureErrorSink(undefined);
     setRecordRouteSink(undefined);

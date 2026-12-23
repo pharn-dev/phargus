@@ -2,7 +2,7 @@
 // handed to the agent, which writes it as an `error` line with origin `handled`. The call costs
 // nothing until it is made: no request path is patched for it.
 import { performance } from 'node:perf_hooks';
-import { currentRoute, currentTrace, type TraceStore } from './context.js';
+import { currentTrace, routeOf, type TraceStore } from './context.js';
 import { buildErrorRecord, type ErrorRecord } from './error-record.js';
 
 /**
@@ -17,21 +17,35 @@ const RATE_WINDOW_MS = 1000;
 // `import`) reaches the agent the first copy started.
 const SINK_KEY = Symbol.for('phargus.captureError');
 
-type Sink = (error: unknown) => void;
+type Sink = (error: unknown, request?: object) => void;
 type SinkGlobal = { [SINK_KEY]?: Sink };
 
 /**
  * Record an error the application handled, as one `error` line with origin `handled` and the trace
- * id of the current request, if any. The same error object passed again in one request is written
- * once, so app code and a framework integration can both report it. Accepts any value and never
- * throws. Does nothing while the agent is not running (not imported, disabled, in a worker thread,
- * or before it has opened its output).
+ * id of the current request, if any. The same error object is written once per request or
+ * `runWithTrace` call, so app code and a framework integration can both report it. Accepts any value
+ * and never throws. Does nothing while the agent is not running (not imported, disabled, in a
+ * worker thread, or before it has opened its output).
  */
 export function captureError(error: unknown): void {
+  send(error);
+}
+
+/**
+ * Internal, for framework integrations: `captureError` for an error caught while serving `request`
+ * (the object the HTTP server emitted). The line belongs to that request's trace, whatever
+ * async context the framework reports from. Once the request's span is written, the current trace is
+ * used. An agent of an older version ignores `request`.
+ */
+export function captureRequestError(error: unknown, request: object): void {
+  send(error, request);
+}
+
+function send(error: unknown, request?: object): void {
   try {
     const sink = (globalThis as SinkGlobal)[SINK_KEY];
     if (typeof sink === 'function') {
-      sink(error);
+      sink(error, request);
     }
   } catch {
     // captureError is called from error handlers: it must never throw into one.
@@ -59,10 +73,11 @@ export type HandledErrorRecorderOptions = {
 
 export type HandledErrorRecorder = {
   /**
-   * Write one handled error unless this second's cap is reached; then count it as dropped. An error
-   * object already seen in the current trace is neither written nor counted.
+   * Write one handled error of `trace` (the current one by default) unless this second's cap is
+   * reached; then count it as dropped. An error object is taken once per request or `runWithTrace`
+   * call: a repeat is neither written nor counted.
    */
-  record(error: unknown): void;
+  record(error: unknown, trace?: TraceStore): void;
   /** Integer count of handled errors not written because of the cap, since the start. */
   readonly dropped: number;
 };
@@ -76,20 +91,27 @@ export function createHandledErrorRecorder(
   options: HandledErrorRecorderOptions,
 ): HandledErrorRecorder {
   const now = options.now ?? ((): number => performance.now());
-  // Each error object's last trace. Keyed by the trace itself, not its id: requests continuing one
-  // `traceparent` share an id, and an error object the app reuses counts once in each of them.
-  const seen = new WeakMap<object, TraceStore>();
+  // The error objects taken in each trace. Keyed by the trace, so an error the app holds keeps no
+  // trace alive, and by the trace itself, not its id: requests continuing one `traceparent` share it.
+  const seen = new WeakMap<TraceStore, WeakSet<object>>();
   let windowStart = Number.NEGATIVE_INFINITY;
   let written = 0;
   let dropped = 0;
   return {
-    record(error: unknown): void {
-      const trace = currentTrace();
-      if (trace !== undefined && typeof error === 'object' && error !== null) {
-        if (seen.get(error) === trace) {
+    record(error: unknown, trace: TraceStore | undefined = currentTrace()): void {
+      if (
+        trace !== undefined &&
+        ((typeof error === 'object' && error !== null) || typeof error === 'function')
+      ) {
+        let errors = seen.get(trace);
+        if (errors === undefined) {
+          errors = new WeakSet();
+          seen.set(trace, errors);
+        }
+        if (errors.has(error)) {
           return;
         }
-        seen.set(error, trace);
+        errors.add(error);
       }
       const at = now();
       if (at - windowStart >= RATE_WINDOW_MS || at < windowStart) {
@@ -109,7 +131,7 @@ export function createHandledErrorRecorder(
           pid: process.pid,
           timestamp: Date.now(),
           traceId: trace?.traceId,
-          route: currentRoute(),
+          route: routeOf(trace),
           includeMessage: options.includeMessage,
         }),
       );

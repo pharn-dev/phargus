@@ -7,7 +7,7 @@ import {
   disableTraceContext,
   runInTrace,
   runWithTrace,
-  setCurrentRoute,
+  type TraceStore,
 } from './context.js';
 import { disable, enable } from './http-tracing.js';
 
@@ -56,8 +56,8 @@ describe('trace context disable', () => {
 
 describe('trace context disable — route', () => {
   it('hides a route recorded in a trace already in flight', () => {
-    const seen = runWithTrace(() => {
-      setCurrentRoute(() => '/users/:id');
+    const store: TraceStore = { traceId: 'a'.repeat(32), route: () => '/users/:id' };
+    const seen = runInTrace(store, () => {
       const before = currentRoute();
       disableTraceContext();
       return [before, currentRoute()];

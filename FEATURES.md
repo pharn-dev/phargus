@@ -75,9 +75,9 @@ Status legend:
   an incoming W3C `traceparent`. A request aborted by the client or destroyed (a timeout) leaves a
   span marked `aborted: true`, shown as an error in the waterfall and in OTLP. Outgoing requests
   and other entry points get no span.
-- 🟡 Route templates: with the middlewares of `@pharn-dev/phargus/express`, each span and error line
-  carries `route`, the matched route's pattern as the app declares it (`/users/:id`), never a value
-  from the request. Missing: the mount path of a mounted router, other frameworks, and any use of it
+- 🟡 Route templates: with the middlewares of `@pharn-dev/phargus/express`, a request's span and error
+  lines carry `route` when a route matched: its pattern as the app declares it (`/users/:id`), not the
+  path of the request. Missing: the mount path of a mounted router, other frameworks, and any use of it
   on the dashboard or in OTLP.
 - ✅ Loss accounting: bounded output lanes with `dropped: { samples, spans }` on every sample line,
   plus `errors` (handled errors over `captureError`'s cap) once it is above 0.
@@ -105,11 +105,11 @@ Status legend:
 - ✅ Handled errors: `captureError(error)`, exported from `@pharn-dev/phargus/agent`, writes the same
   `error` line with origin `handled` and the trace id of the request in progress. It accepts any
   value, never throws, is a no-op while the agent is not running, queues the line without waiting on
-  the output, writes the same error object once per request, and writes at most 10 lines a second
-  (the rest counted in `dropped.errors`). For Express, `@pharn-dev/phargus/express` ships the error
-  middleware; `docs/API.md` has recipes for a Fastify `onError` hook and a Next.js `onRequestError`.
-  Each has a dependency-free example under `examples/`. The dashboard lists handled
-  errors with their origin.
+  the output, writes the same error object once per request or `runWithTrace` call, and
+  writes at most 10 lines a second (the rest counted in `dropped.errors`). For Express,
+  `@pharn-dev/phargus/express` ships the error middleware; `docs/API.md` has recipes for a
+  Fastify `onError` hook and a Next.js `onRequestError`. Each has a dependency-free example under
+  `examples/`. The dashboard lists handled errors with their origin.
 
 ## 3. V8 / memory deep-dive
 

@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  currentRoute,
   MAX_ROUTE_LENGTH,
-  runWithTrace,
-  setCurrentRoute,
+  routeOf,
   settleRoute,
   type RouteSource,
   type TraceStore,
@@ -14,80 +12,60 @@ afterEach(() => {
   setRecordRouteSink(undefined);
 });
 
-/** The route the current trace shows after `source` is recorded in a fresh trace. */
-function routeOf(source: RouteSource): string | undefined {
-  return runWithTrace(() => {
-    recordRoute(source);
-    return currentRoute();
-  });
+function storeWith(route: TraceStore['route']): TraceStore {
+  return { traceId: 'a'.repeat(32), route };
 }
 
 describe('recordRoute', () => {
-  it('does nothing without a running agent, and stops doing anything once the sink is removed', () => {
-    expect(routeOf(() => '/users/:id')).toBeUndefined();
-    setRecordRouteSink(setCurrentRoute);
-    expect(routeOf(() => '/users/:id')).toBe('/users/:id');
+  it('hands the request and the source to the sink, and does nothing without one', () => {
+    const calls: [object, RouteSource][] = [];
+    const request = {};
+    const source = (): string => '/users/:id';
+    recordRoute(request, source);
+    setRecordRouteSink((...call) => {
+      calls.push(call);
+    });
+    recordRoute(request, source);
     setRecordRouteSink(undefined);
-    expect(routeOf(() => '/users/:id')).toBeUndefined();
-  });
-
-  it('does nothing outside a trace', () => {
-    setRecordRouteSink(setCurrentRoute);
-    recordRoute(() => '/users/:id');
-    expect(currentRoute()).toBeUndefined();
-    expect(runWithTrace(() => currentRoute())).toBeUndefined();
+    recordRoute(request, source);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.[0]).toBe(request);
+    expect(calls[0]?.[1]).toBe(source);
   });
 
   it('a sink that throws never reaches the caller', () => {
     setRecordRouteSink(() => {
       throw new Error('sink failed');
     });
-    expect(recordRoute(() => '/x') === undefined).toBe(true);
+    expect(recordRoute({}, () => '/x') === undefined).toBe(true);
+  });
+});
+
+describe('routeOf', () => {
+  it('reads the source each time it is asked', () => {
+    const request: { matched?: string } = {};
+    const store = storeWith(() => request.matched);
+    expect(routeOf(store)).toBeUndefined();
+    request.matched = '/orders/:orderId';
+    expect(routeOf(store)).toBe('/orders/:orderId');
   });
 
-  it('reads the source when the route is needed, not when it is recorded', () => {
-    setRecordRouteSink(setCurrentRoute);
-    runWithTrace(() => {
-      const request: { matched?: string } = {};
-      recordRoute(() => request.matched);
-      expect(currentRoute()).toBeUndefined();
-      request.matched = '/orders/:orderId';
-      expect(currentRoute()).toBe('/orders/:orderId');
-    });
-  });
-
-  it('a source that throws, or returns an empty string or something else, gives no route', () => {
-    setRecordRouteSink(setCurrentRoute);
+  it('gives no route without a store, or when the source throws or returns anything but text', () => {
+    expect(routeOf(undefined)).toBeUndefined();
     const bad: unknown[] = ['', 42, null, { path: '/x' }, ['/x'], undefined];
     for (const value of bad) {
-      expect(routeOf(() => value as string)).toBeUndefined();
+      expect(routeOf(storeWith(() => value as string))).toBeUndefined();
     }
-    expect(
-      routeOf(() => {
-        throw new Error('source failed');
-      }),
-    ).toBeUndefined();
+    const failing = storeWith(() => {
+      throw new Error('source failed');
+    });
+    expect(routeOf(failing)).toBeUndefined();
   });
 
   it('cuts a route at MAX_ROUTE_LENGTH characters', () => {
-    setRecordRouteSink(setCurrentRoute);
     const long = `/${'a'.repeat(1_000)}`;
     expect(MAX_ROUTE_LENGTH).toBe(256);
-    expect(routeOf(() => long)).toBe(long.slice(0, 256));
-  });
-
-  it('traces in progress at the same time keep their own route', async () => {
-    setRecordRouteSink(setCurrentRoute);
-    const seen = await Promise.all(
-      ['/a/:id', '/b/:id', '/c/:id'].map((route) =>
-        runWithTrace(async () => {
-          recordRoute(() => route);
-          await new Promise((resolve) => setImmediate(resolve));
-          return currentRoute();
-        }),
-      ),
-    );
-    expect(seen).toEqual(['/a/:id', '/b/:id', '/c/:id']);
+    expect(routeOf(storeWith(() => long))).toBe(long.slice(0, 256));
   });
 });
 

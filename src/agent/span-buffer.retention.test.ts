@@ -1,3 +1,6 @@
+import { setImmediate as nextTask } from 'node:timers/promises';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { createSpanBuffer, type SpanBuffer, type TraceSpan } from './span-buffer.js';
 
@@ -121,6 +124,25 @@ describe('span buffer — keeps span fields, not span objects', () => {
     const { spans, dropped } = buffer.drain();
     expect(dropped).toBe(1);
     expect(spans.map((span) => Object.hasOwn(span, 'route'))).toEqual([false, false]);
+  });
+
+  it('drain() lets go of the route it handed out', async () => {
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    const buffer = createSpanBuffer(2);
+    // An object in place of the text, because only an object can be watched with a WeakRef.
+    const ref = ((): WeakRef<object> => {
+      const route = { text: '/users/:id' };
+      buffer.record(TRACE_ID, 'GET', '/', 200, 1, 2, false, undefined, route as unknown as string);
+      buffer.drain();
+      return new WeakRef(route);
+    })();
+    // A WeakRef keeps its target until the current task ends.
+    await nextTask();
+    gc();
+    expect(ref.deref()).toBeUndefined();
+    // Used after the collection, so the buffer itself was still held during it.
+    expect(buffer.drain()).toEqual({ spans: [], dropped: 0 });
   });
 
   it('round-trips paths of every shape the tracer produces: empty, Latin-1, and a path cut at the 256-character limit', () => {

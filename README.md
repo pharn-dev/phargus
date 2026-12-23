@@ -435,6 +435,7 @@ ties it to that request:
 
 ```js
 // Express
+import '@pharn-dev/phargus/agent'; // first, so the agent is running
 import { errorMiddleware, requestMiddleware } from '@pharn-dev/phargus/express';
 
 app.use(requestMiddleware); // before your routes
@@ -451,11 +452,11 @@ fastify.addHook('onError', async (request, reply, error) => {
 });
 ```
 
-The Express middlewares call `captureError` for you and add `route`, the matched route's pattern
+The Express middlewares report the errors for you and add `route`, the matched route's pattern
 (`/users/:id`), to the request's span and errors. A mounted router's mount path is left out; the
 rules are in [`docs/API.md`](./docs/API.md#pharn-devphargusexpress).
 
-For Next.js (15 and later), call it from `onRequestError` in `instrumentation.ts`. `captureError`
+For Next.js (15 and later), call `captureError` from `onRequestError` in `instrumentation.ts`. It
 accepts any value, never throws, and does nothing while the agent is not running. It never waits on
 the output, and it writes at most 10 lines a second: the rest are counted in the sample line's
 `dropped.errors`. The recipes, the Next.js one included, are in
@@ -472,7 +473,7 @@ under [`examples/`](./examples/) that needs no framework installed.
 | **Backpressure**    | How often and how long writes stalled, grouped by the call site that wrote. Covers `Writable` subclasses, `fs.WriteStream`, `Duplex`, `Transform`, `PassThrough`, `net.Socket`, `tls.TLSSocket`, `http.ServerResponse` and `http.ClientRequest`                                                                                                                                                                                                                                                                                                  | `@pharn-dev/phargus/agent`         |
 | **Request tracing** | Each request to a `node:http` or `node:https` server gets a trace id, carried by `AsyncLocalStorage` with no code change; an inbound `traceparent` sets its trace id and parent span id. Spans record method, the first 256 characters of the requested path (no query), status and duration, plus the route's pattern as `route` with the middlewares of `@pharn-dev/phargus/express`. `currentTraceId()` reads the id                                                                                                                          | `@pharn-dev/phargus/agent`         |
 | **Uncaught errors** | An uncaught exception or unhandled rejection becomes one `error` line, written synchronously before the process exits: `class`, `code` (letters, digits and `_` only), `origin` (`uncaught` or `rejection`), up to 32 `frames` (`file`, `line`, `column`, `function`) parsed from the stack, the `traceId` of the request in progress and a `timestamp`; the `message` only with `PHARGUS_ERROR_MESSAGES=1`. The agent listens on `uncaughtExceptionMonitor` only, so the process exits, or keeps running, exactly as it would without the agent | `@pharn-dev/phargus/agent`         |
-| **Handled errors**  | `captureError(error)` from your framework's error handler (`errorMiddleware` from `@pharn-dev/phargus/express`, Fastify `onError`, Next.js `onRequestError`) writes the same `error` line with origin `handled` and the request's `traceId`; the same error object once per request, at most 10 a second, the rest counted in `dropped.errors`                                                                                                                                                                                                   | `@pharn-dev/phargus/agent`         |
+| **Handled errors**  | `captureError(error)` from your framework's error handler (`errorMiddleware` from `@pharn-dev/phargus/express`, Fastify `onError`, Next.js `onRequestError`) writes the same `error` line with origin `handled` and the request's `traceId`; the same error object once per request or `runWithTrace` call, at most 10 a second, the rest counted in `dropped.errors`                                                                                                                                                                            | `@pharn-dev/phargus/agent`         |
 | **Loss accounting** | Output queues are bounded and drop the oldest lines; every sample line carries cumulative `dropped: { samples, spans }` counters (plus `errors` once handled errors went over the cap)                                                                                                                                                                                                                                                                                                                                                           | `@pharn-dev/phargus/agent`         |
 | **V8 and memory**   | On-demand heap snapshots (`takeHeapSnapshot`), allocation sampling (`sampleAllocations`) and a `node --trace-deopt` output parser (`createDeoptParser`; `phargus serve` uses it for the lines on its input); snapshot summaries, diffs and stack-trace symbolization in a Worker Thread pool come from `@pharn-dev/phargus/analyzer`                                                                                                                                                                                                             | `@pharn-dev/phargus/agent`         |
 | **Collector**       | Fixed time windows with integer math, threshold alerts, alert sinks (stdout, file, webhook), opt-in persistence of recent windows to an append-only file                                                                                                                                                                                                                                                                                                                                                                                         | `@pharn-dev/phargus/collector`     |

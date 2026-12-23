@@ -100,9 +100,10 @@ that request's span. It:
   are counted, cumulatively, in `dropped.errors` on every later sample line (the field appears once
   it is above 0), and the dashboard shows the count next to the agent's other drops. A hot loop
   that calls it costs one counter increment per call past the cap.
-- writes the same error object once per request: a second call with it in the same request writes
-  nothing and is not counted as dropped, so an error your code reports and then passes to an error
-  middleware appears once. [`LIMITS.md`](./LIMITS.md) section 3 lists the repeats it cannot see.
+- writes the same error object once per request, or once per `runWithTrace` call: a repeat there
+  writes nothing and is not counted as dropped, so an error your code reports and then passes to an
+  error middleware appears once. [`LIMITS.md`](./LIMITS.md) section 3 lists the repeats it cannot
+  see.
 - costs nothing until it is called: no request path is patched for it.
 - works from either format: a `require()`d copy reaches the agent an `import` started.
 
@@ -112,6 +113,7 @@ The message is left out unless `errorMessages` is on, as for uncaught errors.
 template:
 
 ```js
+import '@pharn-dev/phargus/agent'; // first, so the agent is running
 import { errorMiddleware, requestMiddleware } from '@pharn-dev/phargus/express';
 
 app.use(requestMiddleware); // before your routes
@@ -119,8 +121,8 @@ app.use(requestMiddleware); // before your routes
 app.use(errorMiddleware); // after your routes
 ```
 
-`errorMiddleware` is an error middleware, `(err, req, res, next)`, that calls `captureError(err)` and
-then `next(err)`, so Express's default handler still answers 500. See
+`errorMiddleware` is an error middleware, `(err, req, res, next)`, that reports the error as
+`captureError` does and then calls `next(err)`, so Express's default handler still answers 500. See
 [`@pharn-dev/phargus/express`](#pharn-devphargusexpress).
 [`examples/express-app`](../examples/express-app/) calls it from a `node:http` app, whose
 `GET /error` throws.
@@ -1077,8 +1079,8 @@ only call `next`.
 
 - `requestMiddleware` — `(req, res, next)`: puts the matched route's pattern on the request's span
   and on its errors, as `route`
-- `errorMiddleware` — `(err, req, res, next)`: records the route, passes the error to `captureError`,
-  then calls `next(err)`
+- `errorMiddleware` — `(err, req, res, next)`: records the route, reports the error as `captureError`
+  does, for the request it was given, then calls `next(err)`
 
 It exports no types. Both functions fit `app.use` in `@types/express`.
 
@@ -1100,35 +1102,55 @@ app.use(errorMiddleware);
 **Placement.** Register `requestMiddleware` before your routes, and `errorMiddleware` after them but
 before any error handler of your own that answers the request, since Express stops there. Pass the
 functions themselves; they take no options. `errorMiddleware` also works alone: it records the route
-of each request that fails, and the other requests' spans have no `route`.
+of each request that fails, and the other requests' spans have no `route`. Alone, it has no route for
+an error your code already passed to `captureError`, or for one raised after the response finished.
+Register both.
 
 **Errors.** A handler that throws, one whose promise rejects (Express 5) and `next(err)` each give one
-`error` line with origin `handled`, the request's `traceId` and its `route`. The response does not
-change: the error goes on to your next error handler, or to Express's default one. Every error that
-reaches the middleware is reported, those that end as a 4xx included. The rules of
-[`captureError`](#reporting-handled-errors-captureerror) apply: at most 10 handled error lines per
-second, and the same error object once per request.
+`error` line with origin `handled`, the request's `traceId` and its `route`. This holds wherever
+`next(err)` is called from, a `data` or `end` listener on `req` included, until the response has
+finished. Express 4 does not forward a rejected promise: there, an async handler must catch its error
+and pass it to `next`. The response does not change: the error goes on to your next error handler, or
+to Express's default one. The rules of [`captureError`](#reporting-handled-errors-captureerror) apply:
+at most 10 handled error lines per second, and the same error object once per request or
+`runWithTrace` call.
+
+Every error that reaches the middleware is reported, those that end as a 4xx included. They share the
+10 lines a second, so a burst of bad requests can push out a 500 (counted in `dropped.errors`). To
+leave them out, register this instead:
+
+```js
+app.use((err, req, res, next) =>
+  err.status < 500 ? next(err) : errorMiddleware(err, req, res, next),
+);
+```
+
+It goes by `err.status`, so it also leaves out an error that carries a 4xx status from an upstream
+call, even if your app answers 500.
 
 **The route template.** `route` is the path of the matched route as your code declares it
-(`req.route.path`), cut to 256 characters, and absent when no route matched:
+(`req.route.path`), cut to 256 characters. It is absent when no route matched, or when the path is not
+a string, a regular expression or an array of them:
 
-| Case                                                                                                  | `route`                                             |
-| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `app.get('/users/:id')`                                                                               | `/users/:id`                                        |
-| `app.use('/users', router)` with `router.get('/:id')`                                                 | `/:id`                                              |
-| `app.use('/users/:userId', router)` with `router.get('/orders/:orderId')`                             | `/orders/:orderId`                                  |
-| Nested routers and mounted apps                                                                       | the innermost route's own pattern                   |
-| `router.get('/')`                                                                                     | `/`                                                 |
-| `app.get(['/a', '/b/:id'])`                                                                           | `/a,/b/:id`: Express does not say which one matched |
-| `app.get(/^\/fly$/)`                                                                                  | the regular expression's source, `/^\/fly$/`        |
-| A 404, `express.static`, an `app.use` handler, an automatic `OPTIONS` answer, an error before a match | absent                                              |
-| A route matched and called `next()`, then something else answered                                     | the last matched route                              |
+| Case                                                                                                                                         | `route`                                                 |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `app.get('/users/:id')`                                                                                                                      | `/users/:id`                                            |
+| `app.use('/users', router)` with `router.get('/:id')`                                                                                        | `/:id`                                                  |
+| `app.use('/users/:userId', router)` with `router.get('/orders/:orderId')`                                                                    | `/orders/:orderId`                                      |
+| Nested routers and mounted apps                                                                                                              | the innermost route's own pattern                       |
+| `router.get('/')` or `router.get('')`                                                                                                        | `/`                                                     |
+| `app.get(['/a', '/b/:id'])`                                                                                                                  | `/a,/b/:id`: `req.route` does not say which one matched |
+| `app.get(/^\/fly$/)`                                                                                                                         | the regular expression's source, `/^\/fly$/`            |
+| A 404 where no route matched, `express.static`, an `app.use` handler, an automatic `OPTIONS` answer, an error before a match                 | absent                                                  |
+| A route matched, then something else answered: it called `next()`, or a `HEAD` request met a path that has only, say, a `POST` route (a 404) | the last matched route                                  |
 
-The mount path is left out because Express gives it only as the text of the request (`/users/42`),
-so `router.get('/:id')` mounted at `/users` and at `/orders` reads `/:id` in both.
+The mount path is left out because `req.route` does not have it and `req.baseUrl` has it only as the
+text of the request (`/users/42`), so `router.get('/:id')` mounted at `/users` and at
+`/orders` reads `/:id` in both.
 
 The middlewares never read `req.baseUrl`, `req.url`, `req.originalUrl` or `req.params`, so `route`
-holds no value from the request. The span still has the raw `path`.
+holds no value from the request, unless your code puts one there: by setting `req.route` itself, or by
+declaring a route from request text. The span still has the raw `path`.
 
 **Where it goes.** The collector keeps `route` on its spans and on the errors its windows list. The
 dashboard does not show it, and the OTLP export and the pharn.dev link do not send it.
