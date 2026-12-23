@@ -76,7 +76,7 @@ phargus/
 │   ├── plugin-runner/  # @pharn-dev/phargus/plugin-runner — isolated-vm sandbox for user rules
 │   ├── otel/           # @pharn-dev/phargus/otel — opt-in OTLP/HTTP JSON export (Node core only)
 │   ├── pharn/          # @pharn-dev/phargus/pharn — opt-in link sending error groups to pharn.dev
-│   ├── cli/            # `phargus serve`: collector + dashboard (+ pharn link) on the agent's stdout
+│   ├── cli/            # `phargus serve`: collector + dashboard (+ rules, pharn link) on the agent's stdout
 │   ├── shared/         # Node-core helpers for more than one module (not an exports subpath)
 │   └── release/        # release-pipeline tests (public API surface, publish workflow)
 ├── test/               # Vitest global setup (builds dist/ once when stale), test/support.ts helpers
@@ -106,7 +106,8 @@ phargus/
   data over SSE (Server-Sent Events).
 - **plugin-runner** — optional. Users can write custom diagnostic rules (e.g.
   "flag event loop p99 above 50 ms for 3 windows in a row"). Rules execute inside `isolated-vm` with a
-  hard memory limit and timeout.
+  hard memory limit and timeout. `phargus serve --rules <file>` (the collector's `rules` option) runs
+  them on each closed window and raises their findings as alerts.
 - **otel** — optional. OTLP/HTTP JSON export of collector windows (metrics) and
   spans (traces), Node core only, outside the agent.
 - **pharn** — optional. The link to pharn.dev (`docs/decisions/0001-PHARN-DEV-LINK.md`): off until
@@ -130,9 +131,11 @@ phargus/
   function's own process, as `ARCHITECTURE.md` says.
 - OTel export lives in an opt-in adapter outside the agent core; so does the pharn.dev link
   (`src/pharn`). The built agent holds no code that opens a connection (a test reads it).
-- `src/cli` imports Node core plus the collector, dashboard, analyzer and pharn entrypoints only
-  (the analyzer for error frame symbolization, which the collector takes as a function; pharn for
-  the opt-in link, created only when `PHARGUS_PHARN_KEY` is set); nothing imports it.
+- `src/cli` imports Node core plus the collector, dashboard, analyzer, pharn and plugin-runner
+  entrypoints only (the analyzer for error frame symbolization, which the collector takes as a
+  function; pharn for the opt-in link, created only when `PHARGUS_PHARN_KEY` is set; the plugin
+  runner for `--rules`, which the collector takes as rule runs and never imports itself); nothing
+  imports it.
 
 ---
 
@@ -157,8 +160,9 @@ These aren't bolted on — each is load-bearing in the design:
   `--experimental-permission`), the plugin runner's child inherits those flags.
 - **V8 performance / memory** → exposes `v8.getHeapSpaceStatistics()`, surfaces GC
   events through a `PerformanceObserver` on `'gc'` entries, supports on-demand heap
-  snapshots, and ships a parser for `--trace-deopt` output (nothing captures that
-  output automatically yet).
+  snapshots, and ships a parser for `--trace-deopt` output. `phargus serve` feeds it the deopt
+  lines of an app started with `node --trace-deopt` and shows the deoptimized functions; the agent
+  itself captures nothing.
 
 ---
 
