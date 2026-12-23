@@ -99,7 +99,7 @@ jobs:
       # renamed repository, so the step names the new path (CORE-1221). The step id stays.
       - id: pharn-gate
         if: github.event_name == 'pull_request'
-        uses: pharn-dev/pharn-guard@94ef53047465529255121bdc5ed6c1c597a6c2e4 # v0.16.0
+        uses: pharn-dev/pharn-guard@6a6d6d3b686580321a73ba6cee9551fb56d09805 # v0.18.0
         timeout-minutes: 5
         with:
           test-integrity: block
