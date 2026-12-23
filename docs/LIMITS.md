@@ -119,7 +119,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   a true percentile of the range, and its call sites are merged from each window's top 5, so a site
   that never made a window's top 5 is missing. Its GC counts by kind add up only the windows that
   carry them, so a range that reaches into windows written by 0.4.x or earlier can show fewer than
-  its collections.
+  its collections. The Errors, Alerts and Deoptimizations lists do not follow the picked range, and
+  loading older windows adds nothing to them.
 - **Persistence failures are counted and reported, not fatal.** A file that cannot be read,
   appended to or compacted (a missing grant, a full disk) costs persisted windows only: each
   failure is counted in `collector.persistence.failed`, the first of each run of consecutive

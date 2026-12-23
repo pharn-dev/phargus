@@ -879,9 +879,10 @@ export const APP_SCRIPT: string =
       scheduleFrame();
     }
 
-    /** A window as the sparklines and the range keep it: its errors are listed elsewhere. */
+    /** A window as the trends and the range keep it: errors and deopts are listed elsewhere. */
     function trendPoint(w) {
       delete w.errors;
+      delete w.deopts;
       return {
         lag: w.eventLoop.p99,
         heap: w.memory.heapUsedLast,

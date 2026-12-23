@@ -618,6 +618,37 @@ describe('dashboard time range — live updates while a range is picked', () => 
       expect(pointCount(page, 'lag')).toBe(13);
     }));
 
+  it('lists the deopts of live windows, whatever range is picked and older windows hold', () =>
+    withPage(async (page) => {
+      const deopting = (i: number, name: string): AggregatedWindow =>
+        makeWindow(i, {
+          deopts: { count: 1, dropped: 0, functions: [{ name, count: 1, reason: 'not a Smi' }] },
+        });
+      const items = (): (string | null)[] =>
+        Array.from(el(page, 'deopts').querySelectorAll('li')).map((li) => li.textContent);
+      const line = (i: number, name: string): string =>
+        `${iso(i * 1000 + 1000)} ${name} — 1 deopt · not a Smi`;
+
+      await page.send(windowFrames([deopting(10, 'before'), ...range(11, 20)]));
+      drag(page, 'lag', 292, 295);
+      const picked = figures(page);
+      expect(items()).toEqual([line(10, 'before')]);
+
+      await page.send(windowFrames([deopting(20, 'during')]));
+      expect(figures(page)).toEqual(picked);
+      expect(items()).toEqual([line(20, 'during'), line(10, 'before')]);
+
+      el(page, 'load-older').click();
+      await page.answer({ status: 200, windows: [deopting(9, 'older')] });
+      expect(text(page, 'load-older-status')).toBe('Loaded 1 older window');
+      expect(figures(page)).toEqual(picked);
+      expect(items()).toHaveLength(2);
+
+      el(page, 'range-reset').click();
+      expect(text(page, 'lag')).toBe('p99 21.0 ms · max 42.0 ms');
+      expect(items()).toEqual([line(20, 'during'), line(10, 'before')]);
+    }, renderPage(true)));
+
   it('keeps the range when every window it holds has left the live buffer', () =>
     withPage(async (page) => {
       await page.send(windowFrames(range(0, 300)));
