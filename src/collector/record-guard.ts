@@ -11,8 +11,8 @@ import { DeoptLine } from './deopts.js';
 import { parseErrorRecord } from './error-record.js';
 
 /**
- * Why a record was skipped: not agent data at all, agent-shaped but unusable, or a sample from a
- * process other than the one this `consume()` run follows (the first sample `pid` it saw).
+ * Why a record was skipped: not agent data at all, agent-shaped but unusable, or a record from a
+ * process other than the one this `consume()` run follows (the first `pid` it saw on any line).
  */
 export type IgnoredReason = 'foreign' | 'malformed' | 'other-process';
 
@@ -87,16 +87,15 @@ function cut(text: string): string {
  * Rebuild a span line as a fresh object holding only the agent's span fields, strings cut to
  * MAX_SPAN_STRING_LENGTH. Returns undefined when any field is missing or has the wrong type:
  * ids that are not lowercase hex of the agent's length, a non-string name, method or path, a
- * count that is not a non-negative safe integer, or an optional field of the wrong type.
+ * count that is not a non-negative safe integer, or an optional field (`pid` included) of the
+ * wrong type.
  */
 export function parseSpanRecord(value: unknown): SpanRecord | undefined {
   if (!isPlainObject(value) || !isSpanRecord(value)) {
     return undefined;
   }
-  const { traceId, spanId, name, method, path, parentSpanId, aborted, route } = value as Record<
-    string,
-    unknown
-  >;
+  const { pid, traceId, spanId, name, method, path, parentSpanId, aborted, route } =
+    value as Record<string, unknown>;
   const statusCode = nonNegativeInt(value.statusCode);
   const startTimeMs = nonNegativeInt(value.startTimeMs);
   const durationNs = nonNegativeInt(value.durationNs);
@@ -114,7 +113,8 @@ export function parseSpanRecord(value: unknown): SpanRecord | undefined {
     (parentSpanId !== undefined &&
       (typeof parentSpanId !== 'string' || !SPAN_ID_PATTERN.test(parentSpanId))) ||
     (aborted !== undefined && typeof aborted !== 'boolean') ||
-    (route !== undefined && typeof route !== 'string')
+    (route !== undefined && typeof route !== 'string') ||
+    (pid !== undefined && !Number.isSafeInteger(pid))
   ) {
     return undefined;
   }
@@ -129,6 +129,9 @@ export function parseSpanRecord(value: unknown): SpanRecord | undefined {
     startTimeMs,
     durationNs,
   };
+  if (pid !== undefined) {
+    span.pid = pid as number;
+  }
   if (parentSpanId !== undefined) {
     span.parentSpanId = parentSpanId;
   }
@@ -209,14 +212,14 @@ function samplePid(sample: Record<string, unknown>): number | undefined {
   return Number.isSafeInteger(pid) ? (pid as number) : undefined;
 }
 
-/** The one process warning of a run that skipped samples from `others` other processes. */
+/** The one process warning of a run that skipped records from `others` other processes. */
 function warnOtherProcesses(followed: number | undefined, others: number): void {
   const count =
     others >= MAX_COUNTED_OTHER_PIDS
       ? `${String(MAX_COUNTED_OTHER_PIDS)} or more other processes`
       : `${String(others)} other process${others === 1 ? '' : 'es'}`;
   process.emitWarning(
-    `phargus collector: skipped samples from ${count} on this stream; windows follow pid ` +
+    `phargus collector: skipped samples and spans from ${count} on this stream; windows follow pid ` +
       `${String(followed)} only (counted in collector.ignored as other-process; see docs/LIMITS.md)`,
     'PhargusCollectorWarning',
   );
@@ -230,9 +233,9 @@ function warnOtherProcesses(followed: number | undefined, others: number): void 
  * them errors the Transform, so the pipeline rejects. A span with a route template is then forwarded
  * too, in stream order, so that it is tallied in the right window; other spans and headers are not.
  *
- * One guard serves one `consume()` run and follows one process: the first sample, error or header
- * `pid` it sees. A sample, error or header with another `pid` is skipped as `other-process`;
- * samples without a `pid` (an older agent) and all spans pass. When the guard is destroyed
+ * One guard serves one `consume()` run and follows one process: the first `pid` it sees on a
+ * sample, span, error or header. Any of them with another `pid` is skipped as `other-process`;
+ * samples and spans without a `pid` (an older agent) pass. When the guard is destroyed
  * (its run ended, failed or was aborted) it emits one process warning saying how many other
  * processes it skipped, if any.
  */
@@ -262,8 +265,9 @@ export function createRecordGuard(
             : error !== undefined
               ? 'error'
               : classifyRecord(chunk);
-      if (kind === 'sample' || kind === 'header' || kind === 'error') {
-        const pid = header?.pid ?? error?.pid ?? samplePid(chunk as Record<string, unknown>);
+      if (kind !== 'foreign' && kind !== 'malformed') {
+        const pid =
+          span?.pid ?? header?.pid ?? error?.pid ?? samplePid(chunk as Record<string, unknown>);
         followed ??= pid;
         if (pid !== undefined && pid !== followed) {
           kind = 'other-process';
@@ -288,7 +292,8 @@ export function createRecordGuard(
         callback(error instanceof Error ? error : new Error(String(error)));
         return;
       }
-      if (span?.route !== undefined) {
+      // A span of another process has a route too, but `kind` is then `other-process`.
+      if (kind === 'span' && span?.route !== undefined) {
         callback(null, span);
         return;
       }

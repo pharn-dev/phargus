@@ -65,8 +65,8 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `HeapSpaceEntry` — one V8 heap space reading
 - `HeapSpaceSample` — all heap spaces at one moment
 - `MemorySample` — one memory reading
-- `SpanRecord` — a trace span as it appears in the NDJSON stream, with the optional `route` of
-  `TraceSpan`
+- `SpanRecord` — a trace span as it appears in the NDJSON stream: `TraceSpan` plus the writer's `pid`
+  (absent on lines from older agents)
 - `TraceSpan` — a finished HTTP request span. `route` is the request's route template, optional as on
   `ErrorRecord`; `path` is still the path as requested
 
@@ -326,8 +326,9 @@ rule from the command line, with unit suffixes (see the README).
 
 **New since this commit.** Besides the rules, the collector raises one alert when an error signature
 (see "Error signature" below) is seen on a commit and was not seen on the previous commit, once the
-new commit has served 100 requests (100 spans, one per incoming HTTP request). It needs no rule and
-no option, and goes to `collector.alerts`, the `alert` listener and every sink, the webhook included:
+new commit has served 100 requests (100 spans of the process the collector follows, one per incoming
+HTTP request). It needs no rule and no option, and goes to `collector.alerts`, the `alert` listener
+and every sink, the webhook included:
 
 ```json
 {
@@ -1036,14 +1037,14 @@ object:
   environment name are never sent: they are not on the allow-list, whatever `PHARGUS_ERROR_MESSAGES` says.
   The signature's `flags` are not sent either; a receiver can tell an `unmapped` frame from the
   frame itself.
-- `traffic` (optional) holds, per commit, counts only: `requests`, the spans the collector received,
-  and `dropped`, the spans the agent dropped because its span buffer or output queue was full, with
-  `lowerBound: true` when `dropped` is above 0 (the commit served at least `requests` requests). No
-  path, method or status is sent. A commit with no request data in the interval has no entry, and a
-  payload with none has no `traffic` field: absent means "no request data" (a worker or queue
-  consumer that serves no HTTP, or an idle interval), never 0 requests. An entry whose commit is
-  outside the commit grammar, or whose counts are not safe integers, is not sent; `commit` is
-  absent for a process that named none.
+- `traffic` (optional) holds, per commit, counts only: `requests`, the spans the collector received
+  from the process it follows, and `dropped`, the spans the agent dropped because its span buffer or
+  output queue was full, with `lowerBound: true` when `dropped` is above 0 (the commit served at
+  least `requests` requests). No path, method or status is sent. A commit with no request data in
+  the interval has no entry, and a payload with none has no `traffic` field: absent means "no
+  request data" (a worker or queue consumer that serves no HTTP, or an idle interval), never 0
+  requests. An entry whose commit is outside the commit grammar, or whose counts are not safe
+  integers, is not sent; `commit` is absent for a process that named none.
 
 **`createPharnSender({ key, url?, timeoutMs? })`** sends one body with `send(payload, signal?)`:
 one POST, no retry, no redirect followed, and a promise that never rejects and resolves with

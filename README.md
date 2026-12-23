@@ -90,7 +90,10 @@ to `phargus serve`'s stdout, so your app's own output still reaches the terminal
 Ctrl-C.
 
 With `node:cluster` or forked children, every process inherits the agent and the pipe, but the
-runtime figures follow one process only; see
+dashboard follows one process only, for runtime figures, requests and errors alike. The warning that
+other processes were skipped comes only when the input ends or you stop `phargus serve`. Until then,
+if the followed process serves no HTTP, as a cluster primary does, the sign is a request list that
+stays empty while your app serves requests. See
 [`docs/LIMITS.md`](./docs/LIMITS.md#2-in-process-so-shared-fate).
 
 ### Other ways to load the agent

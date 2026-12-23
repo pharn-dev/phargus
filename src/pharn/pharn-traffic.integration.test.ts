@@ -1,8 +1,9 @@
-import { writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ErrorRecord } from '../agent/error-record.js';
 import { createCollector } from '../collector/index.js';
 import {
@@ -31,6 +32,7 @@ const COMMIT_A = 'aaaaaaa0123456789abcdef0123456789abcdef0';
 const COMMIT_B = 'bbbbbbb0123456789abcdef0123456789abcdef0';
 const T0 = Math.floor(Date.now() / 1000) * 1000 - 3_600_000;
 const AGENT = pathToFileURL(join(repoRoot, 'dist', 'esm', 'agent', 'auto.js')).href;
+const AGENT_INDEX = pathToFileURL(join(repoRoot, 'dist', 'esm', 'agent', 'index.js')).href;
 
 function sample(timestamp: number, droppedSpans = 0): Record<string, unknown> {
   return { ...makeSample(timestamp), pid: 7, dropped: { samples: 0, spans: droppedSpans } };
@@ -53,7 +55,7 @@ function spanLine(n: number): Record<string, unknown> {
 /** One process's lines: its header, `requests` spans, and samples around them. */
 function run(commit: string, requests: number, droppedSpans = 0): unknown[] {
   const lines: unknown[] = [{ type: 'header', pid: 7, commit }, sample(T0)];
-  for (let n = 0; n < requests; n += 1) lines.push(spanLine(n));
+  for (let n = 0; n < requests; n += 1) lines.push({ ...spanLine(n), pid: 7 });
   lines.push(sample(T0 + 500, droppedSpans));
   return lines;
 }
@@ -223,5 +225,117 @@ describe('the pharn.dev export carries per-commit request counts (CORE-527)', ()
     expect(traffic?.dropped).toBeGreaterThan(0);
     // Every request is either counted or counted as dropped.
     expect((traffic?.requests ?? 0) + (traffic?.dropped ?? 0)).toBe(100);
+  }, 60_000);
+
+  it('CORE-1139: span lines without a pid (an older agent) are still counted', async () => {
+    const exporter = link();
+    const collector = createCollector({ windowMs: 1000, capacity: 10 });
+    collector.subscribe(exporter.listener);
+    const spans = Array.from({ length: 25 }, (_, n) => spanLine(n));
+    await collector.consume(
+      Readable.from([{ type: 'header', pid: 7, commit: COMMIT_A }, sample(T0), ...spans]),
+    );
+    await exporter.flush();
+    expect(bodies()[0]?.traffic).toEqual([{ commit: COMMIT_A, requests: 25, dropped: 0 }]);
+    expect(collector.ignored).toBe(0);
+  });
+
+  it('CORE-1139: two real processes on one stream: requests and errors are both counted for the followed pid only', async () => {
+    const dir = tempDir('phargus-pharn-two-pids-');
+    const app = join(dir, 'app.mjs');
+    writeFileSync(
+      app,
+      [
+        "import { readFileSync } from 'node:fs';",
+        "import { createServer, get } from 'node:http';",
+        `import { captureError } from ${JSON.stringify(AGENT_INDEX)};`,
+        '// captureError does nothing until the agent has started: wait for a line with this pid.',
+        'const started = () => {',
+        '  try {',
+        '    return readFileSync(process.env.PHARGUS_OUTPUT, "utf8").includes(`"pid":${process.pid}`);',
+        '  } catch {',
+        '    return false; // The agent has not created its output file yet.',
+        '  }',
+        '};',
+        'for (let i = 0; !started(); i += 1) {',
+        "  if (i === 400) throw new Error('the agent did not start');",
+        '  await new Promise((resolve) => setTimeout(resolve, 25));',
+        '}',
+        'const server = createServer((_req, res) => {',
+        "  captureError(new Error('boom'));",
+        "  res.end('ok');",
+        '});',
+        "server.listen(0, '127.0.0.1', async () => {",
+        '  const { port } = server.address();',
+        '  for (let i = 0; i < Number(process.argv[2]); i += 1) {',
+        '    await new Promise((resolve, reject) => {',
+        "      get({ host: '127.0.0.1', port, path: '/', agent: false }, (res) => {",
+        "        res.resume(); res.on('end', resolve);",
+        "      }).on('error', reject);",
+        '    });',
+        '  }',
+        '  server.close();',
+        '  setTimeout(() => {}, 250);',
+        '});',
+        '',
+      ].join('\n'),
+    );
+    // Both agents append to one output file; this process opens it once, to read it.
+    const stream = join(dir, 'stream.ndjson');
+    const start = (requests: number): number => {
+      const child = spawnSync(process.execPath, ['--import', AGENT, app, String(requests)], {
+        cwd: dir,
+        env: cliEnv({
+          PHARGUS_COMMIT: COMMIT_A,
+          PHARGUS_INTERVAL_MS: '25',
+          PHARGUS_OUTPUT: stream,
+        }),
+        encoding: 'utf8',
+        timeout: RUN_TIMEOUT_MS,
+      });
+      expect(child.status, child.stderr).toBe(0);
+      return child.pid;
+    };
+    const followed = start(3);
+    const other = start(5);
+    const lines = readFileSync(stream, 'utf8')
+      .split('\n')
+      .filter((line) => line.length > 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    const count = (type: string, pid: number): number =>
+      lines.filter((line) => line['type'] === type && line['pid'] === pid).length;
+    expect([count('span', followed), count('error', followed)]).toEqual([3, 3]);
+    expect([count('span', other), count('error', other)]).toEqual([5, 5]);
+
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
+    const skipped: unknown[] = [];
+    const exporter = link();
+    const collector = createCollector({
+      windowMs: 1000,
+      capacity: 10,
+      onIgnored: (record, reason) => skipped.push([(record as { type?: string }).type, reason]),
+    });
+    collector.subscribe(exporter.listener);
+    await collector.consume(Readable.from(lines));
+    await exporter.flush();
+
+    const [body] = bodies();
+    expect(schemaErrors(body)).toEqual([]);
+    expect(body?.traffic).toEqual([{ commit: COMMIT_A, requests: 3, dropped: 0 }]);
+    expect(body?.groups.map((group) => group.count)).toEqual([3]);
+    expect(collector.spans.snapshot().map((span) => span.pid)).toEqual([
+      followed,
+      followed,
+      followed,
+    ]);
+    expect(skipped.filter((s) => (s as string[])[0] === 'span')).toEqual(
+      Array.from({ length: 5 }, () => ['span', 'other-process']),
+    );
+    expect(collector.ignored).toBe(lines.filter((line) => line['pid'] === other).length);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain(
+      'skipped samples and spans from 1 other process',
+    );
+    warn.mockRestore();
   }, 60_000);
 });

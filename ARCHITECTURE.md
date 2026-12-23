@@ -70,7 +70,7 @@ with an alert rule.
 
 1. **Collection (agent).** `import '@pharn-dev/phargus/agent'` (or `--require`/`--import`) starts one agent
    per process, in the main thread only: worker threads run the preload too but are not sampled,
-   and each forked or cluster child runs its own agent. Every sample line carries the writer's
+   and each forked or cluster child runs its own agent. Every line carries the writer's
    `pid`. Tracing subscribes to the `http.server.request.start` and
    `http.server.response.finish` diagnostics channels and wraps `Server.prototype.emit` for
    `node:http` and `node:https`, so each request's handler runs inside an `AsyncLocalStorage`
@@ -113,9 +113,10 @@ with an alert rule.
    keeps from that run), and skips and counts the rest in `collector.ignored`, as `foreign` (not
    agent data) or `malformed` (agent-shaped but unusable), with an optional
    `onIgnored` hook. A sample whose `timestamp` is not a safe integer, or is more than 24 hours
-   ahead of the collector's `Date.now()`, is `malformed`. Each run follows the first sample `pid`
-   it sees: a sample with another `pid` is `other-process`, and the run emits one process warning
-   naming how many other processes it skipped; samples without a `pid` and all spans pass. Windows follow sample timestamps: a
+   ahead of the collector's `Date.now()`, is `malformed`. Each run follows the first `pid`
+   it sees on any line: a sample, span, error or header with another `pid` is `other-process`, and
+   the run emits one process warning naming how many other processes it skipped; samples and spans
+   without a `pid` (an older agent) pass. Windows follow sample timestamps: a
    sample up to 60 windows older than the open window is counted in its `late` and dropped, and
    one more than 60 windows older (a clock stepped back) emits the open window and restarts
    aggregation at the sample's time, so window `start` values are then not monotonic. A span with a

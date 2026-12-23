@@ -5,10 +5,15 @@ import type { TraceSpan } from './span-buffer.js';
 export const SPAN_RECORD_TYPE = 'span';
 
 /**
- * A span line. The agent never writes `commit` on it: the collector sets it from the process's
- * header line, so a stored span names the commit its process ran.
+ * A span line. `pid` is the writer's integer `process.pid`; lines from older agents carry none.
+ * The agent never writes `commit` on it: the collector sets it from the process's header line, so
+ * a stored span names the commit its process ran.
  */
-export type SpanRecord = { type: typeof SPAN_RECORD_TYPE; commit?: string } & TraceSpan;
+export type SpanRecord = {
+  type: typeof SPAN_RECORD_TYPE;
+  pid?: number;
+  commit?: string;
+} & TraceSpan;
 
 /** Discriminator on the header line. */
 export const HEADER_RECORD_TYPE = 'header';

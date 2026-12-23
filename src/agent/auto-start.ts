@@ -366,7 +366,7 @@ export function createAgentExport(
       const result = drain();
       tracerDrops += result.dropped;
       for (const span of result.spans) {
-        const record: SpanRecord = { type: SPAN_RECORD_TYPE, ...span };
+        const record: SpanRecord = { type: SPAN_RECORD_TYPE, pid: process.pid, ...span };
         exporter.exportSpan(record);
       }
     },

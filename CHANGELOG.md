@@ -25,7 +25,8 @@ All notable changes to Phargus are recorded here. The format follows
   window keeps the median request time per template in the new optional `routes` field (at most 64
   templates), which `persist` stores, older files simply lack and `GET /windows` leaves out; the
   report has the new optional `routes` key. Requests without a template are not compared.
-
+- Span lines in the NDJSON output carry the writer's integer `pid`, as sample, error and header
+  lines do (CORE-1139). `SpanRecord` has it as an optional field; lines from older agents lack it.
 - `profile: 'metadata'` on both OTLP exporters, `toOtlpMetrics` and `toOtlpTraces` (CORE-1130): no
   `url.path`, `host.name` or `process.pid`, and a span named by its method, plus its route template
   (also `http.route`) when it has one that does not look private (an email address, a query, a UUID, a
@@ -46,6 +47,16 @@ All notable changes to Phargus are recorded here. The format follows
   random token (CORE-1130). An error with such a class name is not sent and counts in
   `pharn.dropped`; a code or function name is left out. A name made of words and numbers
   (`Base64ToUtf8ConversionError`) is sent.
+- Requests are counted for the same process as errors (CORE-1139). When several processes write to
+  one stream (`node:cluster`, forked children), the collector follows the first `pid` it sees, but
+  it kept the spans of all of them: with 4 workers the `traffic` count sent to pharn.dev was about
+  4 times too high for the errors beside it. Spans of other processes are now skipped as
+  `other-process`, counted in `collector.ignored` and named in the process warning, so they also
+  leave the waterfall, `collector.spans`, the request time per route and the OTLP traces, and no
+  longer count towards the 100 requests that the "new since this commit" alert waits for. If the
+  followed process serves no HTTP, as a cluster primary does, no request is kept and that alert
+  never fires; `docs/LIMITS.md` section 2 shows how to follow a worker. Spans without a `pid` are
+  counted as before.
 - `captureError` writes the same error object once per request or `runWithTrace` call (CORE-1135). A
   repeat writes nothing and does not count in `dropped.errors`.
 

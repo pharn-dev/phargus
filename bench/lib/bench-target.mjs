@@ -37,7 +37,8 @@ async function setUpVariant() {
     const tracing = await internal('./http-tracing.js');
     tracing.enable();
     const flushSpans = () => {
-      for (const span of tracing.drainSpans().spans) exporter.export({ type: 'span', ...span });
+      for (const span of tracing.drainSpans().spans)
+        exporter.export({ type: 'span', pid: process.pid, ...span });
     };
     setInterval(flushSpans, SAMPLE_INTERVAL_MS).unref();
   } else {

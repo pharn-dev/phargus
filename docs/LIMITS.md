@@ -190,16 +190,23 @@ implemented. These are the design's inherent limits and the known gaps in what i
   stdout keeps running. Set `PHARGUS_OUTPUT` to a file if the app's stdout reader may go away and
   its first write must not be lost. On Windows with stdout a pipe the agent writes fd 1 through its
   own writer, not `process.stdout`, so it adds no listeners there.
-- **Runtime figures are for one process per stream.** When several agents write to one stream (a
+- **Everything kept is for one process per stream.** When several agents write to one stream (a
   `node:cluster` app, or an app that forks children, where every child inherits `--import` and
-  stdout), each `collector.consume()` run follows the first sample `pid` it sees. Samples from
-  every other process are skipped, counted in `collector.ignored` with the reason
-  `other-process`, and passed to `onIgnored`; the run emits one process warning saying how many
-  other processes it skipped. To choose the process, enable the agent only there: load it in the
-  primary, or set `PHARGUS_ENABLED=false` in the environment of the processes you do not want to
-  see. Spans are not filtered: requests from every process appear in the waterfall and count in the
-  request time per route (section 10). Samples without a `pid` (an older agent) are treated as one
-  process. One window series per process is not built yet.
+  stdout), each `collector.consume()` run follows the first `pid` it sees on any line. Samples,
+  request spans and errors from every other process are skipped, counted in `collector.ignored` with
+  the reason `other-process`, and passed to `onIgnored`. One process warning says how many other
+  processes the run skipped, but only when the run ends: when the input ends or `phargus serve` is
+  stopped. To choose the process, enable the agent only there: load it in the primary, or set
+  `PHARGUS_ENABLED=false` in the environment of the processes you do not want to see. So requests
+  and errors are counted for the same process, and the waterfall, the request time per route
+  (section 10), `traffic` and the OTLP traces show that process only. In a `node:cluster` app the
+  primary usually writes first and serves no HTTP, so no request is kept. Until the warning comes,
+  the sign is a waterfall that stays empty (`No requests yet`) while the app serves requests. Enable
+  the agent in one worker instead, by starting the app with `PHARGUS_ENABLED=false` and forking that
+  worker with `cluster.fork({ PHARGUS_ENABLED: 'true' })`. A process restarted on the
+  same stream (`node --watch`) has a new `pid` and is skipped too. Samples and spans without a `pid`
+  (an older agent) are never skipped for their process. One window series per process is not built
+  yet.
 - **Event loop lag is observed by the loop itself.** A loop blocked completely cannot report
   until it resumes, so the longest stalls are reported late, with their full length. Reading the
   histogram resets it, and the reset also clears the timestamp its 10 ms timer measures from, so
@@ -313,18 +320,20 @@ implemented. These are the design's inherent limits and the known gaps in what i
     that run counts as failed; `collector.close()` in your own code waits for it. Windows no rule has
     seen by then are counted as skipped.
 - **"New since this commit" is what one collector saw.** The alert compares the current commit's
-  error signatures with the previous commit's, as this collector saw them: one process, or the
-  processes piped into it. Whether another instance of the service raised the error on the old
-  commit only the receiver knows (pharn.dev sees every instance's per-commit counts; nothing new is
-  sent to it). Its memory holds two commits: an error seen two commits ago, not on the previous one,
-  fires again, and so does one that returns after a rollback and a redeploy. Without `persist` a
-  restart forgets both commits: the first commit after it is a baseline that raises nothing, and an
-  alert after that says `memory: "since-start"`. With `persist`, memory after a restart is only what
+  error signatures with the previous commit's, as this collector saw them: one process per stream
+  (section 2). The 100 requests it waits for are that process's own: when it serves no HTTP, as a
+  cluster primary does, the alert never fires, however many requests the workers serve. Whether
+  another instance of the service raised the error on the old commit only the receiver knows
+  (pharn.dev sees every instance's per-commit counts; nothing new is sent to it). Its memory holds
+  two commits: an error seen two commits ago, not on the previous one, fires again, and so does one
+  that returns after a rollback and a redeploy. Without `persist` a restart forgets both commits:
+  the first commit after it is a baseline that raises nothing, and an alert after that says
+  `memory: "since-start"`. With `persist`, memory after a restart is only what
   the window file still holds: the first 10 errors of each window it kept, within `maxBytes` and the
   collector's `capacity`, so an error the file lost reads as new; and an alert still waiting for its
-  100 requests when the collector stopped is not raised after the restart. Interleaved processes
-  on different commits read as commit changes. Each commit remembers at most 1000 signatures; one
-  past that is not remembered and never fires.
+  100 requests when the collector stopped is not raised after the restart. Processes on
+  different commits, each on its own stream into one collector, read as commit changes. Each commit
+  remembers at most 1000 signatures; one past that is not remembered and never fires.
 - **GC and deoptimization detail depend on Node and V8.** GC data comes from `PerformanceObserver`
   `gc` entries, whose detail varies by Node version. Deoptimization support is a parser for
   `node --trace-deopt` output: `phargus serve` (or `createNdjsonDecoder({ deopts: true })`) reads the
@@ -518,11 +527,11 @@ implemented. These are the design's inherent limits and the known gaps in what i
 
 - **One agent per process, main thread only.** `--import` and `--require` preloads run in every
   worker thread and are passed on to `child_process.fork` and `cluster` children. The agent starts
-  only in the main thread, so worker threads are not sampled: their event loops, heaps and GC do
-  not appear, and their streams and HTTP servers are not patched. Each forked or cluster child is
-  its own process and runs its own agent; every sample line carries the writer's integer `pid`, and
-  the collector follows one process per stream (see "Runtime figures are for one process per
-  stream" in section 2).
+  only in the main thread, so worker threads are not sampled: their event loops, heaps and GC do not
+  appear, and their streams and HTTP servers are not patched. Each forked or cluster child is its
+  own process and runs its own agent; every line carries the writer's integer `pid`, and the
+  collector follows one process per stream (see "Everything kept is for one process per stream" in
+  section 2).
 - **ESM and CJS can both be loaded.** The package ships both formats. If an application loads
   `@pharn-dev/phargus/agent` once through `import` and once through `require`, it gets two copies of the module
   (the "dual package hazard"). The agent itself starts only once per process, and only the copy
@@ -601,14 +610,15 @@ until a key is set, and it sends error locations only, so by design it cannot te
   so another error of the group that differs only in a line number inside the same functions is
   counted, not shown.
 - **A request count is a count of spans.** The per-commit `traffic` counts the spans `phargus serve`
-  received, one per incoming HTTP request the agent traced (section 1), so a process that serves no
-  HTTP (a worker, a queue consumer), runs with `PHARGUS_SPAN_BUFFER=0`, or received no request in
-  the interval sends no entry: no request data, not zero requests. Spans the agent dropped are sent
-  as `dropped` and mark the count as a lower bound (`lowerBound: true`). Drops are read from the
-  cumulative counter of each window, so they land in the interval of the window that reports them,
-  which can be one interval after the requests; two processes of the same commit read by one
-  collector at the same time mix their counters, and a collector attached to an agent that had
-  already dropped spans counts those drops in its first interval.
+  received from the process it follows (section 2), one per incoming HTTP request the agent traced
+  (section 1), so a process that serves no HTTP (a worker, a queue consumer), runs with
+  `PHARGUS_SPAN_BUFFER=0`, or received no request in the interval sends no entry: no request data,
+  not zero requests. Spans the agent dropped are sent as `dropped` and mark the count as a lower
+  bound (`lowerBound: true`). Drops are read from the cumulative counter of each window, so they
+  land in the interval of the window that reports them, which can be one interval after the
+  requests; two processes of the same commit read by one collector at the same time mix their
+  counters, and a collector attached to an agent that had already dropped spans counts those drops
+  in its first interval.
 - **Without `--repo-root`, no frame has a location.** A frame is sent with a path only when the
   collector marked it in-app; without a repository root every frame is sent with its function name
   alone, and the signature falls back to file basenames (section 3).
@@ -786,9 +796,8 @@ a Vercel preview deployment; the evidence is in
     (section 3), so `/:id` under two mounts is compared as one route, and so are the methods of one
     template (`GET` and `POST /orders`). A changed mix of them can look like a regression.
   - **An aborted request counts** with the time until it was closed.
-  - **Every process on the stream counts.** Spans carry no `pid`, so requests served by another
-    process are credited to the commit of the process the run follows. Two commits writing to one
-    stream at once blur the comparison.
+  - **Only the followed process counts** (section 2). Spans of an agent too old to write a `pid`
+    are all credited to the commit of the process the run follows.
 - **Only what the collector still holds.** Both commits must still be in the collector's window
   buffer (`capacity` windows, restored from `persist` after a restart). Once the running commit has
   filled the buffer, the previous commit's windows are gone and there is nothing to compare.
