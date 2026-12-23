@@ -45,7 +45,12 @@ data only when its data would be on a line of its own: {"event":"error","data":{
 timeout"}} and {"event":"header","data":{"pid":1}} are logs. A line cut mid-write is truncated
 Phargus JSON by its keys; an "event" key counts unless its value is "error" or "header".
 A capture manifest whose quality.invalidRecords or
-quality.ignoredLogs is not a non-negative integer is refused.
+quality.ignoredLogs, or events when present, is not a non-negative integer is refused.
+summarize and compare count the event envelopes they read, a window listing several errors
+once; when that differs from the manifest's events, such as after a removed line,
+quality.eventCountMismatch reports { manifest, read }, the evidence problem 'event count
+differs from capture manifest' is added and compare is inconclusive. A manifest without
+events, or a read that --max-events cut short (reported as truncated), is not checked.
 Collection fails on corrupt data in both file and --follow modes.
 Invalid records are not zeros. rules buffers its input, so replay keeps a 10,000-event
 default that rules --max-events raises. rules does not apply --allow-logs, and its refusal

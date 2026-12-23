@@ -447,25 +447,30 @@ export function classifyLine(line) {
  * the summary keeps bounded per-span state instead (numbers only, with tracked routes capped
  * in summary.mjs). Live SSE keeps its own limit.
  * An aborted options.signal ends the read quietly; the caller records why it stopped. Each wait
- * for a line is raced against the signal: a read blocked on a pipe whose writer is silent does
- * not settle when the stream is destroyed, only when the writer writes or closes.
+ * for a line also ends on the signal: a read blocked on a pipe whose writer is silent does not
+ * settle when the stream is destroyed, only when the writer writes or closes. One listener wakes
+ * the current wait, so nothing accumulates per line, and it is removed when the read ends.
  * @param {string} path @param {Quality} status @param {{maxEvents?: number, allowLogs?: boolean, signal?: AbortSignal}} [options]
  */
 export async function* fileEvents(path, status, options = {}) {
-  const stream = createReadStream(path, { highWaterMark: 64 * 1024 });
   const { signal } = options;
+  // An aborted read opens nothing: a stream nobody reads would report a missing file as an
+  // uncaught error, and opening a FIFO with no writer would keep the process alive.
+  if (signal?.aborted) return;
+  const stream = createReadStream(path, { highWaterMark: 64 * 1024 });
   const iterator = lines(stream);
-  /** @type {Promise<undefined> | undefined} */
-  const aborted = signal
-    ? new Promise((resolve) => {
-        if (signal.aborted) resolve(undefined);
-        else signal.addEventListener('abort', () => resolve(undefined), { once: true });
-      })
-    : undefined;
+  /** @type {(value: undefined) => void} */
+  let wake = () => {};
+  const onAbort = () => wake(undefined);
+  signal?.addEventListener('abort', onAbort, { once: true });
   let count = 0;
   try {
-    for (;;) {
-      const next = await (aborted ? Promise.race([iterator.next(), aborted]) : iterator.next());
+    while (!signal?.aborted) {
+      /** @type {IteratorResult<string | null> | undefined} */
+      const next = await new Promise((resolve, reject) => {
+        wake = resolve;
+        iterator.next().then(resolve, reject);
+      });
       if (!next || next.done || signal?.aborted) break;
       const line = next.value;
       const classified = classifyLine(line);
@@ -483,6 +488,7 @@ export async function* fileEvents(path, status, options = {}) {
       yield classified.record;
     }
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     stream.destroy();
   }
 }

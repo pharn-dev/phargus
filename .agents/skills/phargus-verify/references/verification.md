@@ -5,13 +5,23 @@ measurement duration, Node version, machine/resource limits, sampling and aggreg
 Record these conditions in both manifests. Keep a baseline before changing code; a
 post-change trace alone cannot establish improvement.
 
+Declare each value as JSON of this type: workload and nodeVersion are non-blank strings;
+machine is a non-blank string or a non-empty object whose values are non-blank strings
+or numbers (for example CPU and memory limits);
+concurrency, requests and warmupMs are integers of 0 or more; durationMs, intervalMs and
+windowMs are integers of 1 or more. compare reports any other value, such as null, "" or
+"100", as `before: invalid condition: <key>` or `after: invalid condition: <key>`, and
+the comparison is inconclusive even when both sides declare the same value.
+
 Use compare with both manifests. A smaller observed latency under a different request
 rate is not a controlled comparison. Missing conditions, missing metrics, dropped data
 (including dropped handled errors), counter resets, gaps, process suspensions
-(`quality.suspendedSamples`) or truncation result in an inconclusive comparison. A late
-sample explained by its own stall (`quality.stalledSamples`) is not a gap and does not
-make the comparison inconclusive, whereas a paused container or laptop sleep
-(`quality.suspendedSamples`) invalidates a controlled timing comparison. Live capture
+(`quality.suspendedSamples`), raw samples of one recording from more than one process
+(`pids`, such as a restart under a new pid appending to the file) or truncation result
+in an inconclusive comparison. Before and after from different processes, one each, are
+comparable. A late sample explained by its own stall (`quality.stalledSamples`) is not a
+gap and does not make the comparison inconclusive, whereas a paused container or laptop
+sleep (`quality.suspendedSamples`) invalidates a controlled timing comparison. Live capture
 stops at 10,000 events by default, so for a high-rate service pass a larger --max-events
 or a shorter --duration-ms. SSE also has unknown loss, so use raw capture for a definitive
 before/after verification.
