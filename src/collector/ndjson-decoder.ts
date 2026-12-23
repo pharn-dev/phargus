@@ -1,5 +1,6 @@
 import { Transform } from 'node:stream';
 import type { TransformCallback } from 'node:stream';
+import { parseDeoptLine } from './deopts.js';
 import { classifyRecord } from './record-guard.js';
 
 /** Longest accepted line, in bytes, newline excluded (1 MiB). */
@@ -28,6 +29,12 @@ export type NdjsonDecoderOptions = {
    * lines) here, in input order with the text lines, instead of emitting them for the collector.
    */
   agentOnly?: boolean;
+  /**
+   * Also emit one object per V8 `--trace-deopt` bailout line, in input order with the records, for
+   * `collector.consume()` to count into windows; nothing else understands these objects. The line is
+   * still skipped as text: it counts in `invalid` and reaches `onSkipped`.
+   */
+  deopts?: boolean;
 };
 
 /** Byte stream in, parsed objects out; counters are integers and read-only. */
@@ -58,6 +65,7 @@ export function createNdjsonDecoder(options: NdjsonDecoderOptions = {}): NdjsonD
   }
   const { onSkipped } = options;
   const agentOnly = options.agentOnly === true;
+  const deopts = options.deopts === true;
   if (onSkipped !== undefined && typeof onSkipped !== 'function') {
     throw new TypeError('onSkipped must be a function');
   }
@@ -75,7 +83,7 @@ export function createNdjsonDecoder(options: NdjsonDecoderOptions = {}): NdjsonD
   let discardedBytes = 0;
 
   // Bound to the Transform's `push` once it exists; the line handlers above are defined first.
-  let emit: (record: Record<string, unknown>) => void = () => undefined;
+  let emit: (record: object) => void = () => undefined;
 
   const skip = (entry: NdjsonSkip): void => {
     if (entry.reason === 'invalid') {
@@ -97,6 +105,10 @@ export function createNdjsonDecoder(options: NdjsonDecoderOptions = {}): NdjsonD
     try {
       parsed = JSON.parse(text);
     } catch {
+      const deopt = deopts ? parseDeoptLine(text) : undefined;
+      if (deopt !== undefined) {
+        emit(deopt);
+      }
       skip({ reason: 'invalid', line: text });
       return;
     }
@@ -108,7 +120,7 @@ export function createNdjsonDecoder(options: NdjsonDecoderOptions = {}): NdjsonD
       skip({ reason: 'foreign', line: text });
       return;
     }
-    emit(parsed as Record<string, unknown>);
+    emit(parsed);
   };
 
   const resetLine = (): void => {

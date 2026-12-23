@@ -7,6 +7,7 @@ import {
   type SpanRecord,
 } from '../agent/span-record.js';
 import { isErrorRecord } from '../agent/error-record.js';
+import { DeoptLine } from './deopts.js';
 import { parseErrorRecord } from './error-record.js';
 
 /**
@@ -219,10 +220,10 @@ function warnOtherProcesses(followed: number | undefined, others: number): void 
 
 /**
  * Object-mode Transform that forwards sample records unchanged and each well-formed error line as
- * the fresh object `parseErrorRecord` builds, hands each well-formed span to `onSpan` as the fresh
- * object `parseSpanRecord` builds and each well-formed header to `onHeader` (spans and headers are
- * not forwarded), and hands every other record to `onSkip`. A throw from any of them errors the
- * Transform, so the pipeline rejects.
+ * the fresh object `parseErrorRecord` builds, forwards each `DeoptLine` the decoder built, hands
+ * each well-formed span to `onSpan` as the fresh object `parseSpanRecord` builds and each
+ * well-formed header to `onHeader` (spans and headers are not forwarded), and hands every other
+ * record to `onSkip`. A throw from any of them errors the Transform, so the pipeline rejects.
  *
  * One guard serves one `consume()` run and follows one process: the first sample, error or header
  * `pid` it sees. A sample, error or header with another `pid` is skipped as `other-process`;
@@ -240,6 +241,10 @@ export function createRecordGuard(
   return new Transform({
     objectMode: true,
     transform(chunk: unknown, _encoding, callback): void {
+      if (chunk instanceof DeoptLine) {
+        callback(null, chunk);
+        return;
+      }
       const span = parseSpanRecord(chunk);
       const header = span === undefined ? parseHeaderRecord(chunk) : undefined;
       const error =

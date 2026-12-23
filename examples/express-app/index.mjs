@@ -121,8 +121,9 @@ async function main() {
     ],
   });
   // The app may log to its own stdout too: the decoder skips lines that are not JSON objects, the
-  // collector skips objects that are not agent records, and both count what they skip.
-  const decoder = createNdjsonDecoder({ maxLineBytes: MAX_LINE_BYTES });
+  // collector skips objects that are not agent records, and both count what they skip. `deopts`
+  // lists V8's deoptimizations when this file is run with `node --trace-deopt` (fork passes it on).
+  const decoder = createNdjsonDecoder({ maxLineBytes: MAX_LINE_BYTES, deopts: true });
   const consumed = settle(pipeline(child.stdout, decoder, (records) => collector.consume(records)));
   const stderrForwarded = settle(pipeline(child.stderr, process.stderr, { end: false }));
 

@@ -119,7 +119,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   a true percentile of the range, and its call sites are merged from each window's top 5, so a site
   that never made a window's top 5 is missing. Its GC counts by kind add up only the windows that
   carry them, so a range that reaches into windows written by 0.4.x or earlier can show fewer than
-  its collections.
+  its collections. The Errors, Alerts and Deoptimizations lists do not follow the picked range, and
+  loading older windows adds nothing to them.
 - **Persistence failures are counted and reported, not fatal.** A file that cannot be read,
   appended to or compacted (a missing grant, a full disk) costs persisted windows only: each
   failure is counted in `collector.persistence.failed`, the first of each run of consecutive
@@ -277,12 +278,38 @@ implemented. These are the design's inherent limits and the known gaps in what i
   past that is not remembered and never fires.
 - **GC and deoptimization detail depend on Node and V8.** GC data comes from `PerformanceObserver`
   `gc` entries, whose detail varies by Node version. Deoptimization support is a parser for
-  `node --trace-deopt` output: Phargus does not start or capture that output, and the text format can
+  `node --trace-deopt` output: `phargus serve` (or `createNdjsonDecoder({ deopts: true })`) reads the
+  lines when the app runs with that flag; Phargus never sets it. The text format can
   change between V8 versions. Phargus targets the Node versions in `package.json`'s `engines` field
-  and may report less on others. The parser keeps the newest `maxEvents` events, but
-  `counts()` keeps one entry per distinct function name it has seen, with no cap: its memory grows
-  with the number of different functions in the output fed to it (each name at most one line of
-  `maxLineLength`).
+  and may report less on others. If you call `createDeoptParser` yourself, it keeps the newest
+  `maxEvents` events, but `counts()` keeps one entry per distinct function name it has seen, with no
+  cap: its memory grows with the number of different functions in the output fed to it (each name at
+  most one line of `maxLineLength`).
+- **A window's `deopts` is a short list, not a profile.**
+  - Each window keeps the top 5 functions of at most 64 tracked, with names and reasons cut to 256
+    characters. Every bailout line is in `count`. `dropped` is how many were credited to no function:
+    64 names were already tracked, or the line was unreadable or over 16,384 characters. With
+    `dropped` above 0 the top 5 may miss a function.
+  - Only bailouts count: V8 leaving optimized code while it runs. When V8 discards the optimized
+    code of a function that is not running, it prints a `[marking dependent code` line and no
+    bailout. Phargus does not count that line, so such a function can be missing from the list.
+  - The lines carry no time and no pid. A deopt counts in the next window to close, and every
+    process and worker thread that writes to the stream is included. Input with no sample or error
+    line has no window, so its deopts count only in `decoder.invalid`. A line over `maxLineBytes`
+    counts only in `decoder.oversized`.
+  - Functions are grouped by name: unnamed ones share `(anonymous)`, there is no file or line, and
+    Node's own functions appear.
+  - Not every bailout is a problem. "prepare for on stack replacement (OSR)" and, on Node 24, "exit
+    from OSR'd inner loop" are normal: V8 switches code in the middle of a long loop. They can
+    repeat often enough to fill the top 5 and push other functions out of it.
+  - Use the flag to investigate, not all the time. V8 prints each line on the thread that
+    deoptimized, a cost Phargus has not measured, and those lines can destroy agent lines. V8 prints
+    one headline in several writes, so a worker thread or another process on the same stdout can
+    break a line even when the reader is fast: with two worker threads deoptimizing constantly, 18
+    to 87 of 3,000 JSON lines were lost (Node 22.18 and 24.13). With one thread it takes a reader
+    that stalls until the pipe is full (measured on macOS only): V8 then loses part of its output,
+    and a line cut this way swallows the line after it. Any agent line can be lost, `error` lines
+    included, and it then counts only in `decoder.invalid`.
 - **Heap-snapshot analysis has caps.** Files over `maxSnapshotBytes` (default 256 MiB) are refused
   before reading. The streaming parser needs the top-level keys in V8's order (`snapshot`, `nodes`,
   `strings`), keeps at most 262 144 distinct object names, and truncates names over 1 KiB.

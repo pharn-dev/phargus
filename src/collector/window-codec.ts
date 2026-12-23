@@ -1,6 +1,7 @@
 import type { AgentLossCounters, BackpressureHotspot, GcSample } from '../agent/index.js';
 import { isCommit } from '../agent/commit.js';
 import type { ErrorRecord } from '../agent/error-record.js';
+import { MAX_DEOPT_STRING_LENGTH, MAX_WINDOW_DEOPTS, type WindowDeopts } from './deopts.js';
 import { parseErrorRecord } from './error-record.js';
 import { symbolizationFieldsOf } from './error-symbolization.js';
 import {
@@ -195,11 +196,57 @@ function gcKindsOf(value: unknown): GcSample['kinds'] | 'absent' | undefined {
   return kinds;
 }
 
+/** A persisted function name or reason, or undefined when it is not one a window could hold. */
+function deoptStringOf(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length <= MAX_DEOPT_STRING_LENGTH ? value : undefined;
+}
+
+/**
+ * A persisted window's deoptimizations: 'absent' when the field is absent (a window without any, or
+ * a line written before windows kept them), undefined when it is present but not a positive count, a
+ * `dropped` from 0 to that count and at most MAX_WINDOW_DEOPTS functions, each with a positive count
+ * and a name and reason of at most MAX_DEOPT_STRING_LENGTH characters.
+ */
+function deoptsOf(value: unknown): WindowDeopts | 'absent' | undefined {
+  if (value === undefined) {
+    return 'absent';
+  }
+  if (!isRecord(value) || !Array.isArray(value.functions)) {
+    return undefined;
+  }
+  const count = int(value.count);
+  const dropped = int(value.dropped);
+  if (
+    count === undefined ||
+    count < 1 ||
+    dropped === undefined ||
+    dropped < 0 ||
+    dropped > count ||
+    value.functions.length > MAX_WINDOW_DEOPTS
+  ) {
+    return undefined;
+  }
+  const functions: WindowDeopts['functions'] = [];
+  for (const entry of value.functions as unknown[]) {
+    if (!isRecord(entry)) {
+      return undefined;
+    }
+    const name = deoptStringOf(entry.name);
+    const reason = deoptStringOf(entry.reason);
+    const times = int(entry.count);
+    if (name === undefined || reason === undefined || times === undefined || times < 1) {
+      return undefined;
+    }
+    functions.push({ name, count: times, reason });
+  }
+  return { count, dropped, functions };
+}
+
 /**
  * Parse one line back into a window. Returns undefined for anything that is not valid JSON, that
  * lacks a safe integer in any field, whose optional `commit` is not 7 to 40 hexadecimal characters,
- * or whose optional `eventLoop.min`, `eventLoop.p50`, `gc.kinds`, `errors` or `suspended` is
- * malformed; the result holds exactly the known fields.
+ * or whose optional `eventLoop.min`, `eventLoop.p50`, `gc.kinds`, `errors`, `suspended` or `deopts`
+ * is malformed; the result holds exactly the known fields.
  */
 export function parseWindowLine(line: string): AggregatedWindow | undefined {
   let raw: unknown;
@@ -240,6 +287,7 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
   const { commit } = raw;
   const errors = errorsOf(raw.errors);
   const suspended = suspendedOf(raw.suspended);
+  const deopts = deoptsOf(raw.deopts);
   if (
     (commit !== undefined && !isCommit(commit)) ||
     start === undefined ||
@@ -265,7 +313,8 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
     bpHotspots === undefined ||
     dropped === undefined ||
     errors === undefined ||
-    suspended === undefined
+    suspended === undefined ||
+    deopts === undefined
   ) {
     return undefined;
   }
@@ -298,5 +347,6 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
     ...(commit === undefined ? {} : { commit: commit.toLowerCase() }),
     ...(errors === 'absent' ? {} : { errors }),
     ...(suspended === 'absent' ? {} : { suspended }),
+    ...(deopts === 'absent' ? {} : { deopts }),
   };
 }

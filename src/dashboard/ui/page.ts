@@ -75,6 +75,11 @@ export function renderPage(olderWindows = false): string {
 <ul id="alerts"></ul>
 <p id="alerts-empty">No alerts yet</p>
 </section>
+<section>
+<h2>Deoptimizations</h2>
+<ul id="deopts" aria-label="Deoptimized functions"></ul>
+<p id="deopts-empty">None seen. Start the app with node --trace-deopt to list them.</p>
+</section>
 <section aria-labelledby="waterfall-heading">
 <h2 id="waterfall-heading">Recent requests</h2>
 <ol id="waterfall" aria-label="Trace waterfall"></ol>

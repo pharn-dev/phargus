@@ -6,6 +6,7 @@ import type {
   GcSample,
 } from '../agent/index.js';
 import { truncToNonNegativeInt } from '../agent/int.js';
+import type { WindowDeopts } from './deopts.js';
 import { errorSignature, type ErrorSignatureFlag } from './error-signature.js';
 
 /** Errors a closed window lists: the first ones it received. Every error still counts in `count`. */
@@ -80,6 +81,12 @@ export type AggregatedWindow = {
    * are left out of `eventLoop`.
    */
   suspended?: { count: number; totalMs: number };
+  /**
+   * V8 `--trace-deopt` bailout lines received since the previous window closed; absent when there
+   * were none. The lines carry no time and no pid, so every process and worker thread on the stream
+   * counts.
+   */
+  deopts?: WindowDeopts;
 };
 
 /** The open, mutable state of a window while samples are still being added. */

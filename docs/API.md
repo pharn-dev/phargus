@@ -180,7 +180,11 @@ way the framework calls it.
   `suspendedMs` has `suspended: { count, totalMs }` and leaves those samples out of `eventLoop`.
   `eventLoop.min`, `eventLoop.p50` and `gc.kinds` (`{ minor, major, incremental, weakcb }`) are
   optional: only a window restored from a file written by 0.4.x or earlier lacks them.
-  [`LIMITS.md`](./LIMITS.md) section 3 says how each figure is taken from the samples
+  [`LIMITS.md`](./LIMITS.md) section 3 says how each figure is taken from the samples.
+  `deopts` is `{ count, dropped, functions: [{ name, count, reason }] }`, absent when there were
+  none: `count` is every V8 bailout line received, `dropped` those credited to no function, and
+  `functions` the top 5 by count, each with its latest `reason`. It needs a decoder with
+  `deopts: true` and an app run with `node --trace-deopt`
 - `Alert` — an alert the collector raised: a `ThresholdAlert` (no `kind` field) or a
   `NewSinceCommitAlert` (`kind: 'new-since-commit'`); see "New since this commit" below
 - `AlertComparison` — the comparison an alert rule applies
@@ -214,7 +218,12 @@ way the framework calls it.
 - `IgnoredReason` — why the collector ignored a record
 - `IgnoredRecordHandler` — a callback for ignored records
 - `NdjsonDecoder` — the NDJSON decoder
-- `NdjsonDecoderOptions` — options for `createNdjsonDecoder`
+- `NdjsonDecoderOptions` — options for `createNdjsonDecoder`: `maxLineBytes`, `onSkipped`,
+  `agentOnly`, and `deopts` (off by default), which also emits one object per V8 `--trace-deopt`
+  bailout line. Only `collector.consume()` understands those objects; the line still counts in
+  `invalid` and still reaches `onSkipped`. Load the decoder and the collector the same way, both
+  with `import` or both with `require`: otherwise the collector does not recognise the objects and
+  counts them in `collector.ignored` as `foreign`
 - `NdjsonSkip` — a line the decoder skipped, with the reason
 - `PersistOptions` — options for disk persistence of windows
 - `RegressionMeasure` — a measure the commit comparison compares: `eventLoop.p99` or `heapAfterGc`
@@ -224,6 +233,7 @@ way the framework calls it.
 - `SpanRecord` — a trace span record, re-exported from the agent
 - `StdoutSinkOptions` — options for `createStdoutSink`
 - `WebhookSinkOptions` — options for `createWebhookSink`
+- `WindowDeopts` — a window's `deopts` field; see `AggregatedWindow` above
 - `WindowError` — an error a window lists: an `ErrorRecord` without `type` and `pid`, plus its
   `signature` and, when unstable, `signatureFlags`
 - `WindowErrors` — a window's `errors` field: how many error lines it received and the first 10

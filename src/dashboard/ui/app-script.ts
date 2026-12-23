@@ -15,6 +15,7 @@ export const APP_SCRIPT: string =
 
   var MAX_ALERTS = 20;
   var MAX_ERRORS = 20;
+  var MAX_DEOPT_WINDOWS = 20;
   var MAX_TRACES = 20;
   var MAX_SPANS = 500;
   var MAX_WINDOWS = 300;
@@ -114,6 +115,8 @@ export const APP_SCRIPT: string =
     var emptyEl = document.getElementById('alerts-empty');
     var errorsEl = document.getElementById('errors');
     var errorsEmptyEl = document.getElementById('errors-empty');
+    var deoptsEl = document.getElementById('deopts');
+    var deoptsEmptyEl = document.getElementById('deopts-empty');
     var waterfallEl = document.getElementById('waterfall');
     var waterfallEmptyEl = document.getElementById('waterfall-empty');
     var waterfallDroppedEl = document.getElementById('waterfall-dropped');
@@ -143,6 +146,8 @@ export const APP_SCRIPT: string =
       !emptyEl ||
       !errorsEl ||
       !errorsEmptyEl ||
+      !deoptsEl ||
+      !deoptsEmptyEl ||
       !waterfallEl ||
       !waterfallEmptyEl ||
       !waterfallDroppedEl ||
@@ -755,6 +760,43 @@ export const APP_SCRIPT: string =
       errorsEmptyEl.hidden = false;
     }
 
+    /** Lists a window's deoptimized functions as one item, so old windows leave the list whole. */
+    function addDeopts(w) {
+      var deopts = w.deopts;
+      if (!deopts || !deopts.functions) {
+        return;
+      }
+      var item = document.createElement('li');
+      function addLine(text) {
+        var line = document.createElement('div');
+        line.textContent = formatTime(w.end) + ' ' + text;
+        item.appendChild(line);
+      }
+      var more = deopts.count;
+      for (var i = 0; i < deopts.functions.length; i += 1) {
+        var f = deopts.functions[i];
+        more -= f.count;
+        addLine(
+          f.name + ' — ' + f.count + (f.count === 1 ? ' deopt' : ' deopts') + ' · ' + f.reason,
+        );
+      }
+      if (more > 0) {
+        addLine('+' + more + (more === 1 ? ' more deopt' : ' more deopts'));
+      }
+      deoptsEl.insertBefore(item, deoptsEl.firstChild);
+      while (deoptsEl.children.length > MAX_DEOPT_WINDOWS) {
+        deoptsEl.removeChild(deoptsEl.lastChild);
+      }
+      deoptsEmptyEl.hidden = true;
+    }
+
+    function clearDeopts() {
+      while (deoptsEl.firstChild) {
+        deoptsEl.removeChild(deoptsEl.firstChild);
+      }
+      deoptsEmptyEl.hidden = false;
+    }
+
     function clearAlerts() {
       while (alertsEl.firstChild) {
         alertsEl.removeChild(alertsEl.firstChild);
@@ -837,9 +879,10 @@ export const APP_SCRIPT: string =
       scheduleFrame();
     }
 
-    /** A window as the sparklines and the range keep it: its errors are listed elsewhere. */
+    /** A window as the trends and the range keep it: errors and deopts are listed elsewhere. */
     function trendPoint(w) {
       delete w.errors;
+      delete w.deopts;
       return {
         lag: w.eventLoop.p99,
         heap: w.memory.heapUsedLast,
@@ -887,6 +930,7 @@ export const APP_SCRIPT: string =
         var payload = JSON.parse(parsed.data);
         if (parsed.event === 'window') {
           addErrors(payload.errors);
+          addDeopts(payload);
           // A window that holds only errors has no figures to show.
           if (payload.count !== 0) {
             receiveWindow(payload);
@@ -965,6 +1009,7 @@ export const APP_SCRIPT: string =
           clearAlerts();
           clearRegression();
           clearErrors();
+          clearDeopts();
           clearTrends();
           clearWaterfall();
           connected = true;

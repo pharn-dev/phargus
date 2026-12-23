@@ -114,8 +114,13 @@ Status legend:
 - ✅ Heap-snapshot summaries and diffing in the analyzer worker pool, with an input size cap; the
   task timeout scales with the snapshot size unless the caller sets one.
 - ✅ Allocation sampling profiler capture (`sampleAllocations`, library API).
-- 🟡 Deoptimization detection: a bounded parser for `node --trace-deopt` output
-  (`createDeoptParser`). Nothing in Phargus starts or captures that output; you feed the parser lines.
+- ✅ Deoptimization detection: `phargus serve` reads the bailout lines V8 prints when the app runs with
+  `node --trace-deopt` (you add the flag; Phargus never sets it). Each window's `deopts` holds the
+  number of bailouts and the top 5 functions with a count and the latest reason, of at most 64
+  tracked; `dropped` counts the bailouts credited to no function. Library users turn it on with
+  `createNdjsonDecoder({ deopts: true })` or feed the parser (`createDeoptParser`) themselves. It is
+  not an alert metric, and code V8 discards without a bailout is not counted (`docs/LIMITS.md`
+  section 3).
 - ✅ Stack-trace symbolization in a Worker Thread, with directory confinement (`roots`; default the working directory, `roots: null` to turn it off).
 
 ## 4. Data pipeline & export
@@ -137,10 +142,11 @@ Status legend:
 - ✅ OpenTelemetry export of windows (metrics) and spans (traces) as OTLP/HTTP JSON, in
   `@pharn-dev/phargus/otel`, outside the agent core. Batched sends, a bounded drop-oldest queue with
   counted and reported loss, timeouts, no redirects, bounded `close()`.
-- ✅ Every window field but the backpressure hotspots and `dropped` exported as an OTLP metric: event loop lag and memory gauges, GC count, counts by kind and
-  pause, backpressure events and stalls, and the window's sample and late-sample counts (maxima and
-  last values as gauges, per-window totals as delta sums; the list is in the README). Metrics carry
-  the resource attributes `service.name`, `service.instance.id` (a per-process UUID, or
+- ✅ Every window field but the backpressure hotspots, `dropped`, `errors`, `suspended` and `deopts`
+  exported as an OTLP metric: event loop lag and memory gauges, GC count, counts by kind and pause,
+  backpressure events and stalls, and the window's sample and late-sample counts (maxima and last
+  values as gauges, per-window totals as delta sums; the list is in the README). Metrics carry the
+  resource attributes `service.name`, `service.instance.id` (a per-process UUID, or
   `serviceInstanceId`), `host.name` and `process.pid`, and `vcs.ref.head.revision` when every window
   of the request names the same commit (spans the same, beside `service.name`).
 - ✅ Optional link to pharn.dev, in `@pharn-dev/phargus/pharn`, outside the agent core: off until a
@@ -166,7 +172,7 @@ Status legend:
 - ✅ Lightweight UI: vanilla JS, no framework, no bundler. Started from the command line with
   `phargus serve`, or from code with `createDashboardServer`.
 - ✅ Live updates over SSE (Server-Sent Events), bounded per client.
-- ✅ Views for event loop lag, memory, GC, backpressure, uncaught errors, alerts and traces. The Backpressure view
+- ✅ Views for event loop lag, memory, GC, backpressure, uncaught errors, alerts, deoptimizations and traces. The Backpressure view
   shows the latest window's stall count, total and maximum stall, and its top 5 call sites.
 - ✅ Recent trend per card: the page keeps the last 300 windows it received and draws a sparkline
   of event loop p99, heap used and RSS, GC total pause, and backpressure total stall, labelled with
