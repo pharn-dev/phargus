@@ -24,6 +24,7 @@ import { handleSessionRequest } from './session-endpoint.js';
 import { createSseClient, type SseClient } from './sse-client.js';
 import { formatEvent } from './sse-format.js';
 import { createLoginAssets, createStaticAssets, type StaticAsset } from './static-assets.js';
+import { createWindowsEndpoint } from './windows-endpoint.js';
 
 export type DashboardServerOptions = {
   collector: Collector;
@@ -161,7 +162,10 @@ export async function createDashboardServer(
   };
   const clientErrors = createClientErrorReporter(report, CLIENT_ERROR_REPORT_INTERVAL_MS);
 
-  const assets = createStaticAssets();
+  const { persistence } = collector;
+  const assets = createStaticAssets(persistence !== undefined);
+  const olderWindows =
+    persistence === undefined ? undefined : createWindowsEndpoint(persistence, report);
   const loginAssets = createLoginAssets();
   const sessionValue = token === undefined ? undefined : sessionValueFor(token);
   // Set again from the bound port once listening (a port 0 bind picks its port then).
@@ -285,11 +289,15 @@ export async function createDashboardServer(
       plain(res, 400, 'bad request\n');
       return;
     }
-    const origin = req.headers.origin;
+    const dataRoute = url.pathname === '/events' || url.pathname === '/windows';
+    const { origin } = req.headers;
+    // Browsers send no Origin on a no-cors GET; Sec-Fetch-Site still says who started it.
+    const site = req.headers['sec-fetch-site'];
     if (
-      origin !== undefined &&
-      (url.pathname === '/events' || req.method !== 'GET') &&
-      !hostPolicy.originAllowed(origin)
+      (origin !== undefined &&
+        (dataRoute || req.method !== 'GET') &&
+        !hostPolicy.originAllowed(origin)) ||
+      (dataRoute && site !== undefined && site !== 'same-origin' && site !== 'none')
     ) {
       plain(res, 403, 'forbidden\n');
       return;
@@ -327,6 +335,14 @@ export async function createDashboardServer(
     if (url.pathname === '/events') {
       if (req.method === 'GET') {
         handleSse(req, res);
+      } else {
+        plain(res, 405, 'method not allowed\n', { allow: 'GET' });
+      }
+      return;
+    }
+    if (url.pathname === '/windows' && olderWindows !== undefined) {
+      if (req.method === 'GET') {
+        olderWindows(res, url.searchParams.get('before'));
       } else {
         plain(res, 405, 'method not allowed\n', { allow: 'GET' });
       }

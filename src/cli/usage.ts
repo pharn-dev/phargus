@@ -50,7 +50,8 @@ Options:
                          on start, so a restart (a deploy) keeps the previous commit's
                          windows: the "new since this commit" alert and the runtime
                          regression report need them. At most 16 MiB; compaction keeps the
-                         newest windows. Created with mode 0600 if missing.
+                         newest windows. Created with mode 0600 if missing. The dashboard can
+                         load windows older than the ones it shows from <file>.
   -h, --help             Print this help and exit
   -v, --version          Print the version and exit
 

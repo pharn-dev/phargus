@@ -126,6 +126,18 @@ section {
   width: 100%;
   height: 40px;
   margin-top: 8px;
+  cursor: crosshair;
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.trend-range {
+  fill: var(--muted);
+  fill-opacity: 0.25;
+  stroke: var(--muted);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
 }
 
 .trend-line {
@@ -151,6 +163,24 @@ section {
   font-size: 0.8rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+#range-text,
+#load-older-status {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+#range-from,
+#range-to {
+  display: block;
+  width: 100%;
+  margin: 0 0 8px;
+}
+
+#load-older-status {
+  margin: 8px 0 0;
 }
 
 #alerts,

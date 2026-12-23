@@ -18,8 +18,8 @@ surface is:
 
 - **The dashboard and SSE endpoint** — an HTTP server in whichever process you start it in (the
   monitored process or a separate collector process). Binding it anywhere but loopback requires a
-  token; every request's `Host` is checked against an allowlist, and a cross-origin `Origin` on
-  `/events` is refused.
+  token; every request's `Host` is checked against an allowlist, and a request to `/events` or
+  `/windows` that a browser marks as cross-origin (`Origin` or `Sec-Fetch-Site`) is refused.
 - **Data Phargus collects** — request method, path (query string removed), status and timing, runtime
   samples and, on demand, heap snapshots, which can contain secrets and personal data. What is
   captured and what leaves the process are part of the surface.

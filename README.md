@@ -216,7 +216,9 @@ phargus serve [options] [file|-]
   `PHARGUS_PERSIST`), each closed window is appended to `<file>` and the windows are restored from
   it when the input starts, so the previous commit's windows survive the restart. The file holds at
   most 16 MiB (compaction keeps the newest windows), is created with mode `0600`, and must sit in
-  an existing directory; a disk failure is counted and warned about, never fatal. For example:
+  an existing directory; a disk failure is counted and warned about, never fatal. The dashboard's
+  "Load older windows" button reads windows older than the ones on the page from the same file. For
+  example:
 
   ```bash
   node --import @pharn-dev/phargus/agent app.mjs | npx phargus serve --persist /var/lib/phargus/windows.ndjson
@@ -284,10 +286,10 @@ The recording above is that example.
 - Scripts and `curl` send `Authorization: Bearer <token>`, for example to `/events`.
 - The server answers only requests whose `Host` is the bound address on the bound port (plus
   `localhost`, `127.0.0.1` and `[::1]` for a loopback or `0.0.0.0`/`::` bind); anything else gets
-  `421`. A cross-origin `Origin` on `/events` gets `403`. Behind a reverse proxy, or when you
-  reach the dashboard by another name, list that name in `allowedHosts` (`--allowed-host` for
-  `phargus serve`). A name that is not loopback requires a `token` of at least 16 characters, even on a loopback
-  bind.
+  `421`. A request to `/events` or `/windows` that a browser marks as cross-origin (`Origin` or
+  `Sec-Fetch-Site`) gets `403`. Behind a reverse proxy, or when you reach the dashboard by another
+  name, list that name in `allowedHosts` (`--allowed-host` for `phargus serve`). A name that is not
+  loopback requires a `token` of at least 16 characters, even on a loopback bind.
 - The dashboard is plain HTTP. For remote access use an SSH tunnel or a TLS-terminating proxy.
 
 ---
@@ -428,7 +430,7 @@ under [`examples/`](./examples/) that needs no framework installed.
 | **Loss accounting** | Output queues are bounded and drop the oldest lines; every sample line carries cumulative `dropped: { samples, spans }` counters (plus `errors` once handled errors went over the cap)                                                                                                                                                                                                                                                                                                                                                           | `@pharn-dev/phargus/agent`         |
 | **V8 and memory**   | On-demand heap snapshots (`takeHeapSnapshot`), allocation sampling (`sampleAllocations`) and a `node --trace-deopt` output parser (`createDeoptParser`, you feed it the lines); snapshot summaries, diffs and stack-trace symbolization in a Worker Thread pool come from `@pharn-dev/phargus/analyzer`                                                                                                                                                                                                                                          | `@pharn-dev/phargus/agent`         |
 | **Collector**       | Fixed time windows with integer math, threshold alerts, alert sinks (stdout, file, webhook), opt-in persistence of recent windows to an append-only file                                                                                                                                                                                                                                                                                                                                                                                         | `@pharn-dev/phargus/collector`     |
-| **Dashboard**       | Vanilla JS, no framework, no bundler, live over Server-Sent Events: latest event loop, memory, GC and backpressure figures with the top stalling call sites, uncaught and handled errors, alerts, and a waterfall of recent requests                                                                                                                                                                                                                                                                                                             | `@pharn-dev/phargus/dashboard`     |
+| **Dashboard**       | Vanilla JS, no framework, no bundler, live over Server-Sent Events: latest event loop, memory, GC and backpressure figures, or those of a picked time range, with the top stalling call sites, uncaught and handled errors, alerts, and a waterfall of recent requests                                                                                                                                                                                                                                                                           | `@pharn-dev/phargus/dashboard`     |
 | **Custom rules**    | User rules run in an `isolated-vm` sandbox in a child process, with a memory limit, a timeout and capped results. `isolated-vm` is an optional peer dependency                                                                                                                                                                                                                                                                                                                                                                                   | `@pharn-dev/phargus/plugin-runner` |
 | **OpenTelemetry**   | Opt-in OTLP/HTTP JSON export of windows as metrics and spans as traces, batched into bounded requests with dropped items counted, using Node core `fetch` only                                                                                                                                                                                                                                                                                                                                                                                   | `@pharn-dev/phargus/otel`          |
 

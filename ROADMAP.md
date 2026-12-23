@@ -12,7 +12,6 @@ Calendar is yours to set; the ordering is the point.
 Where the built code differs from a step's wording below:
 
 - S1: GC events come from a `PerformanceObserver`, not a `--trace-gc` hook.
-- S3: the dashboard has no time-range scrubbing yet (see `FEATURES.md`).
 - S5: `--trace-deopt` support is a parser; nothing captures that output. Allocations: sampling
   only, no allocation timeline.
 

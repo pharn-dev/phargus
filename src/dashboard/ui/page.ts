@@ -1,8 +1,14 @@
 /**
  * The dashboard page. Its asset and SSE URLs are plain relative paths: the page carries no
- * credential, the browser's session cookie authorizes each request.
+ * credential, the browser's session cookie authorizes each request. With `olderWindows` it can ask
+ * the server for persisted windows older than the ones it holds.
  */
-export function renderPage(): string {
+export function renderPage(olderWindows = false): string {
+  const loadOlder = olderWindows
+    ? `
+<button type="button" id="load-older">Load older windows</button>
+<p id="load-older-status" role="status"></p>`
+    : '';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -43,6 +49,15 @@ export function renderPage(): string {
 <p id="backpressure" class="figure">–</p>
 <p class="window-end"></p>
 <ol id="hotspots" aria-label="Backpressure call sites"></ol>
+</section>
+<section aria-labelledby="range-heading">
+<h2 id="range-heading">Time range</h2>
+<p id="range-text"></p>
+<label for="range-from">From</label>
+<input type="range" id="range-from" min="0" max="0" step="1" value="0">
+<label for="range-to">To</label>
+<input type="range" id="range-to" min="0" max="0" step="1" value="0">
+<button type="button" id="range-reset">Back to live</button>${loadOlder}
 </section>
 <section>
 <h2>Errors</h2>

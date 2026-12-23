@@ -1,12 +1,13 @@
+import { summarizeRange } from './range-model.js';
 import { buildCommitMarks, buildSparkline } from './sparkline-model.js';
 import { buildWaterfall } from './waterfall-model.js';
 
 /**
  * The dashboard client, served verbatim as one classic script (no import/export). Vanilla JS with
  * string concatenation only: the String.raw templates must hold no backtick and no dollar-brace
- * sequence. The waterfall and sparkline layout functions are embedded as their own compiled text, so
- * the unit-tested functions are the ones the browser runs; each is assigned to a var because a
- * minifier may rename the function itself.
+ * sequence. The waterfall and sparkline layout functions and the range summary are embedded as their
+ * own compiled text, so the unit-tested functions are the ones the browser runs; each is assigned to
+ * a var because a minifier may rename the function itself.
  */
 export const APP_SCRIPT: string =
   String.raw`(function () {
@@ -22,6 +23,9 @@ export const APP_SCRIPT: string =
   var BACKOFF_START_MS = 1000;
   var BACKOFF_CAP_MS = 30000;
   var STALE_MIN_MS = 5000;
+  var DRAG_MIN_PX = 3;
+  var RANGE_HINT =
+    'Live: the cards show the latest window. Drag across a sparkline or move a handle to pick a range.';
 
   var buildWaterfall = ` +
   buildWaterfall.toString() +
@@ -33,6 +37,10 @@ export const APP_SCRIPT: string =
 
   var buildCommitMarks = ` +
   buildCommitMarks.toString() +
+  String.raw`;
+
+  var summarizeRange = ` +
+  summarizeRange.toString() +
   String.raw`;
 
   function formatMs(ns) {
@@ -112,6 +120,13 @@ export const APP_SCRIPT: string =
     var regressionEl = document.getElementById('regression');
     var regressionEmptyEl = document.getElementById('regression-empty');
     var windowEndEls = document.querySelectorAll('.window-end');
+    var rangeTextEl = document.getElementById('range-text');
+    var rangeFromEl = document.getElementById('range-from');
+    var rangeToEl = document.getElementById('range-to');
+    var rangeResetEl = document.getElementById('range-reset');
+    // Only on a page whose server persists windows.
+    var loadOlderEl = document.getElementById('load-older');
+    var loadOlderStatusEl = document.getElementById('load-older-status');
 
     if (
       !meta ||
@@ -132,7 +147,11 @@ export const APP_SCRIPT: string =
       !waterfallEmptyEl ||
       !waterfallDroppedEl ||
       !regressionEl ||
-      !regressionEmptyEl
+      !regressionEmptyEl ||
+      !rangeTextEl ||
+      !rangeFromEl ||
+      !rangeToEl ||
+      !rangeResetEl
     ) {
       console.error('phargus dashboard: the page is missing an expected element');
       if (statusEl) {
@@ -150,16 +169,26 @@ export const APP_SCRIPT: string =
     var stale = false;
     var lastWindowAt = 0;
     var windowMs = 0;
+    // The latest window received, and the picked range: inclusive indexes into shown, null when live.
+    var latest = null;
+    var range = null;
 
     function setStatus(text, kind) {
       statusEl.textContent = text;
       statusEl.className = 'status-' + kind;
     }
 
+    function countWindows(count) {
+      return count + (count === 1 ? ' window' : ' windows');
+    }
+
+    /** The cards' figures, for one window or for a summarizeRange result (which has a count). */
     function renderWindow(w) {
+      var isRange = w.windows !== undefined;
       lagEl.textContent = 'p99 ' + formatMs(w.eventLoop.p99) + ' · max ' + formatMs(w.eventLoop.max);
-      memoryEl.textContent =
-        'heap ' + formatMiB(w.memory.heapUsedLast) + ' · rss ' + formatMiB(w.memory.rssLast);
+      memoryEl.textContent = isRange
+        ? 'peak heap ' + formatMiB(w.memory.heapUsedMax) + ' · peak rss ' + formatMiB(w.memory.rssMax)
+        : 'heap ' + formatMiB(w.memory.heapUsedLast) + ' · rss ' + formatMiB(w.memory.rssLast);
       gcEl.textContent =
         w.gc.count +
         ' collections · ' +
@@ -168,21 +197,32 @@ export const APP_SCRIPT: string =
         formatMs(w.gc.maxPause) +
         ' max';
       renderGcKinds(w.gc.kinds);
+      var when = isRange
+        ? countWindows(w.windows) + ', ' + formatTime(w.start) + ' to ' + formatTime(w.end)
+        : 'window ending ' + formatTime(w.end);
       for (var i = 0; i < windowEndEls.length; i += 1) {
-        windowEndEls[i].textContent = 'window ending ' + formatTime(w.end);
+        windowEndEls[i].textContent = when;
       }
+      renderBackpressure(w.backpressure);
+    }
+
+    /** One live window: the cards show it unless a range is picked; the header always follows it. */
+    function receiveWindow(w) {
+      if (range === null) {
+        renderWindow(w);
+      }
+      latest = w;
       lastWindowAt = Date.now();
       windowMs = w.end - w.start;
       if (stale) {
         stale = false;
         setStatus('live', 'live');
       }
-      renderBackpressure(w.backpressure);
       renderDropped(w.dropped || { samples: 0, spans: 0 });
       renderCommit(w.commit);
     }
 
-    /** The latest window's collections by kind; hidden for a window that does not carry them. */
+    /** The collections by kind of the window or range on the cards; hidden when it carries none. */
     function renderGcKinds(kinds) {
       gcKindsEl.hidden = !kinds;
       gcKindsEl.textContent = kinds
@@ -240,6 +280,13 @@ export const APP_SCRIPT: string =
       svg.setAttribute('viewBox', '0 0 ' + (MAX_WINDOWS - 1) + ' ' + TREND_HEIGHT);
       svg.setAttribute('preserveAspectRatio', 'none');
       svg.setAttribute('aria-hidden', 'true');
+      // First, so the lines paint over the picked range's highlight.
+      var rangeEl = document.createElementNS(SVG_NS, 'rect');
+      rangeEl.setAttribute('class', 'trend-range');
+      rangeEl.setAttribute('y', '0');
+      rangeEl.setAttribute('height', String(TREND_HEIGHT));
+      rangeEl.setAttribute('width', '0');
+      svg.appendChild(rangeEl);
       var lines = [];
       for (var i = 0; i < lineCount; i += 1) {
         var line = document.createElementNS(SVG_NS, 'polyline');
@@ -253,7 +300,7 @@ export const APP_SCRIPT: string =
       maxEl.className = 'trend-max';
       figureEl.parentNode.insertBefore(maxEl, figureEl.nextSibling);
       figureEl.parentNode.insertBefore(svg, maxEl);
-      return { lines: lines, marks: marks, maxEl: maxEl };
+      return { svg: svg, rangeEl: rangeEl, lines: lines, marks: marks, maxEl: maxEl };
     }
 
     /** One dashed vertical line per commit change, at the window where the new commit starts. */
@@ -274,6 +321,8 @@ export const APP_SCRIPT: string =
 
     // The last MAX_WINDOWS windows' figures, oldest first; each trend draws some of their keys.
     var recent = [];
+    // The entries on screen: a copy of recent, refreshed only while live, so a picked range stays put.
+    var shown = [];
     var trends = [
       { view: createTrend(lagEl, 1), keys: ['lag'], format: formatMs },
       { view: createTrend(memoryEl, 2), keys: ['heap', 'rss'], format: formatMiB },
@@ -281,27 +330,266 @@ export const APP_SCRIPT: string =
       { view: createTrend(backpressureEl, 1), keys: ['stall'], format: formatMs },
     ];
 
+    /** X units in the sparklines: loaded older windows widen them. */
+    function slotCount() {
+      return Math.max(MAX_WINDOWS, shown.length);
+    }
+
     function drawTrends() {
+      if (range === null) {
+        shown = recent.slice();
+      }
+      var slots = slotCount();
       var commitXs = buildCommitMarks(
-        recent.map(function (figures) {
+        shown.map(function (figures) {
           return figures.commit;
         }),
-        MAX_WINDOWS,
+        slots,
       );
       for (var t = 0; t < trends.length; t += 1) {
         var trend = trends[t];
         var series = trend.keys.map(function (key) {
-          return recent.map(function (figures) {
+          return shown.map(function (figures) {
             return figures[key];
           });
         });
-        var sparkline = buildSparkline(series, MAX_WINDOWS, TREND_HEIGHT);
+        var sparkline = buildSparkline(series, slots, TREND_HEIGHT);
+        trend.view.svg.setAttribute('viewBox', '0 0 ' + (slots - 1) + ' ' + TREND_HEIGHT);
         for (var j = 0; j < sparkline.points.length; j += 1) {
           trend.view.lines[j].setAttribute('points', sparkline.points[j]);
         }
-        trend.view.maxEl.textContent = recent.length === 0 ? '' : 'max ' + trend.format(sparkline.max);
+        trend.view.maxEl.textContent = shown.length === 0 ? '' : 'max ' + trend.format(sparkline.max);
         drawCommitMarks(trend.view.marks, commitXs);
       }
+      renderRange();
+    }
+
+    /** Sets one handle. The maximum goes first: a value above the current maximum is clamped. */
+    function setHandle(handleEl, last, index, valueText) {
+      handleEl.max = String(last);
+      handleEl.value = String(index);
+      handleEl.setAttribute('aria-valuetext', valueText);
+    }
+
+    /** The handles, the highlight on every sparkline and the line that says what the cards show. */
+    function renderRange() {
+      var last = Math.max(0, shown.length - 1);
+      var from = range === null ? 0 : range.from;
+      var to = range === null ? last : range.to;
+      setHandle(
+        rangeFromEl,
+        last,
+        from,
+        range === null ? 'oldest window' : formatTime(shown[from].window.start),
+      );
+      setHandle(
+        rangeToEl,
+        last,
+        to,
+        range === null ? 'latest window' : formatTime(shown[to].window.end),
+      );
+      // Half a slot on each side, so a range of one window still has a width.
+      var x = slotCount() - shown.length + from - 0.5;
+      for (var t = 0; t < trends.length; t += 1) {
+        trends[t].view.rangeEl.setAttribute('x', String(x));
+        trends[t].view.rangeEl.setAttribute('width', range === null ? '0' : String(to - from + 1));
+      }
+      rangeTextEl.textContent =
+        range === null
+          ? RANGE_HINT
+          : to -
+            from +
+            1 +
+            ' of ' +
+            countWindows(shown.length) +
+            ' picked. Live updates continue; the latest window ended ' +
+            formatTime(latest.end) +
+            '.';
+    }
+
+    /** Shows the figures of shown[from] to shown[to], both included, until the range is reset. */
+    function pick(from, to) {
+      range = { from: from, to: to };
+      renderRange();
+      renderWindow(
+        summarizeRange(
+          shown.slice(from, to + 1).map(function (figures) {
+            return figures.window;
+          }),
+        ),
+      );
+    }
+
+    /** A handle moved, by pointer or keyboard; one that crosses the other pushes it along. */
+    function onHandleInput(event) {
+      if (shown.length === 0) {
+        return;
+      }
+      var from = Number(rangeFromEl.value);
+      var to = Number(rangeToEl.value);
+      if (from > to) {
+        if (event.target === rangeFromEl) {
+          to = from;
+        } else {
+          from = to;
+        }
+      }
+      pick(from, to);
+    }
+
+    function resetRange() {
+      if (range === null) {
+        return;
+      }
+      range = null;
+      if (olderRequest !== null) {
+        olderRequest.abort();
+        olderRequest = null;
+      }
+      if (loadOlderStatusEl) {
+        loadOlderStatusEl.textContent = '';
+      }
+      renderWindow(latest);
+      trendsDirty = true;
+      scheduleFrame();
+    }
+
+    /** The index in shown of the window drawn nearest to clientX. */
+    function indexAt(svg, clientX) {
+      var box = svg.getBoundingClientRect();
+      var slots = slotCount();
+      var slot = Math.round(((clientX - box.left) / box.width) * (slots - 1));
+      return Math.min(shown.length - 1, Math.max(0, slot - (slots - shown.length)));
+    }
+
+    /** Lets a drag across the sparkline pick a range, and a click pick one window. */
+    function addDrag(svg) {
+      var drag = null;
+
+      /** True for the pressed pointer; notes when it has moved far enough to be a drag. */
+      function follows(event) {
+        if (drag === null || event.pointerId !== drag.pointerId) {
+          return false;
+        }
+        drag.moved = drag.moved || Math.abs(event.clientX - drag.clientX) > DRAG_MIN_PX;
+        return true;
+      }
+
+      function pickTo(clientX) {
+        var pressed = shown.indexOf(drag.anchor);
+        // The pressed window can leave the page during the press: a live window pushes it out of a
+        // full page, or a reconnect clears it. A drag then starts at the oldest, a click picks nothing.
+        if (shown.length === 0 || (pressed === -1 && !drag.moved)) {
+          return;
+        }
+        var anchor = Math.max(0, pressed);
+        var index = drag.moved ? indexAt(svg, clientX) : anchor;
+        pick(Math.min(anchor, index), Math.max(anchor, index));
+      }
+
+      svg.addEventListener('pointerdown', function (event) {
+        // Ctrl+click opens the context menu on macOS, and its release may never arrive.
+        if (event.button !== 0 || event.ctrlKey || !event.isPrimary || shown.length === 0) {
+          return;
+        }
+        // Entries, not indexes: live windows shift the indexes until the first pick.
+        drag = {
+          pointerId: event.pointerId,
+          clientX: event.clientX,
+          anchor: shown[indexAt(svg, event.clientX)],
+          before: range === null ? null : { from: shown[range.from], to: shown[range.to] },
+          moved: false,
+        };
+        svg.setPointerCapture(event.pointerId);
+      });
+      svg.addEventListener('pointermove', function (event) {
+        if (!follows(event)) {
+          return;
+        }
+        if (event.buttons === 0) {
+          // The release was lost; the pointer only hovers now.
+          drag = null;
+        } else if (drag.moved) {
+          pickTo(event.clientX);
+        }
+      });
+      svg.addEventListener('pointerup', function (event) {
+        if (follows(event)) {
+          pickTo(event.clientX);
+          drag = null;
+        }
+      });
+      // The browser took the gesture over, for example to scroll: back to what was shown before.
+      svg.addEventListener('pointercancel', function (event) {
+        if (!follows(event)) {
+          return;
+        }
+        var before = drag.before;
+        drag = null;
+        var from = before === null ? -1 : shown.indexOf(before.from);
+        if (from === -1) {
+          resetRange();
+        } else {
+          pick(from, shown.indexOf(before.to));
+        }
+      });
+    }
+
+    /** The running request for older windows, or null. */
+    var olderRequest = null;
+
+    /** Asks the server for persisted windows older than the ones on screen and prepends them. */
+    function loadOlder() {
+      if (olderRequest !== null || shown.length === 0) {
+        return;
+      }
+      if (range === null) {
+        pick(0, shown.length - 1);
+      }
+      // The smallest start, not the first: starts step back when the monitored clock does.
+      var before = shown[0].window.start;
+      for (var i = 1; i < shown.length; i += 1) {
+        before = Math.min(before, shown[i].window.start);
+      }
+      // A reset aborts it: the answer no longer belongs to what is on screen.
+      var request = new AbortController();
+      olderRequest = request;
+      loadOlderStatusEl.textContent = 'Loading older windows';
+      fetch(new URL('windows?before=' + before, document.baseURI).href, {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        signal: request.signal,
+      })
+        .then(function (response) {
+          if (!response.ok) {
+            throw new Error('HTTP ' + response.status);
+          }
+          return response.json();
+        })
+        .then(function (body) {
+          var older = body.windows.map(trendPoint);
+          if (older.length === 0) {
+            loadOlderStatusEl.textContent = 'No older windows are kept';
+            return;
+          }
+          shown = older.concat(shown);
+          range = { from: range.from + older.length, to: range.to + older.length };
+          drawTrends();
+          loadOlderStatusEl.textContent =
+            'Loaded ' + older.length + ' older ' + (older.length === 1 ? 'window' : 'windows');
+        })
+        .catch(function (error) {
+          if (request.signal.aborted) {
+            return;
+          }
+          console.error('phargus dashboard: loading older windows failed', error);
+          loadOlderStatusEl.textContent = 'Could not load older windows: ' + error.message;
+        })
+        .then(function () {
+          if (olderRequest === request) {
+            olderRequest = null;
+          }
+        });
     }
 
     var REGRESSION_UNITS = { 'eventLoop.p99': formatMs, heapAfterGc: formatMiB };
@@ -549,16 +837,23 @@ export const APP_SCRIPT: string =
       scheduleFrame();
     }
 
-    /** Keeps the window's figures for the sparklines; they redraw on the next frame. */
-    function addTrendPoint(w) {
-      recent.push({
+    /** A window as the sparklines and the range keep it: its errors are listed elsewhere. */
+    function trendPoint(w) {
+      delete w.errors;
+      return {
         lag: w.eventLoop.p99,
         heap: w.memory.heapUsedLast,
         rss: w.memory.rssLast,
         gc: w.gc.totalPause,
         stall: w.backpressure.totalStall,
         commit: typeof w.commit === 'string' ? w.commit : undefined,
-      });
+        window: w,
+      };
+    }
+
+    /** Keeps the window's figures for the sparklines; they redraw on the next frame. */
+    function addTrendPoint(w) {
+      recent.push(trendPoint(w));
       if (recent.length > MAX_WINDOWS) {
         recent.shift();
       }
@@ -594,7 +889,7 @@ export const APP_SCRIPT: string =
           addErrors(payload.errors);
           // A window that holds only errors has no figures to show.
           if (payload.count !== 0) {
-            renderWindow(payload);
+            receiveWindow(payload);
             addTrendPoint(payload);
           }
         } else if (parsed.event === 'span') {
@@ -680,6 +975,17 @@ export const APP_SCRIPT: string =
         })
         .catch(onDisconnect);
     }
+
+    for (var t = 0; t < trends.length; t += 1) {
+      addDrag(trends[t].view.svg);
+    }
+    rangeFromEl.addEventListener('input', onHandleInput);
+    rangeToEl.addEventListener('input', onHandleInput);
+    rangeResetEl.addEventListener('click', resetRange);
+    if (loadOlderEl && loadOlderStatusEl) {
+      loadOlderEl.addEventListener('click', loadOlder);
+    }
+    renderRange();
 
     connect();
     setInterval(checkStale, 1000);

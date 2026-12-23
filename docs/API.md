@@ -227,7 +227,8 @@ way the framework calls it.
 - `WindowError` — an error a window lists: an `ErrorRecord` without `type` and `pid`, plus its
   `signature` and, when unstable, `signatureFlags`
 - `WindowErrors` — a window's `errors` field: how many error lines it received and the first 10
-- `WindowPersistence` — the read-only `collector.persistence` view: file path, size and counters
+- `WindowPersistence` — the read-only `collector.persistence` view: file path, size, counters and
+  `readBefore()`
 - `WindowStore` — the window store
 
 ### Options
@@ -349,7 +350,10 @@ dropped and counted in `collector.persistence.dropped`. A disk failure never sto
 it is counted in `collector.persistence.failed` and reported as a process warning.
 `phargus serve --persist <file>` (or `PHARGUS_PERSIST`) builds the same option with
 `maxBytes` 16 MiB, so a CLI collector that restarts on each deploy keeps the previous commit's
-windows.
+windows. `collector.persistence.readBefore(before, limit, signal?)` resolves to the newest `limit`
+windows in the file that hold samples (one of only errors is skipped) and whose `start` is below
+`before` (epoch ms), in file order. Each call scans the file; it resolves to `[]` when there is no
+file and rejects when the file cannot be read or `signal` aborts.
 
 **Commit comparison.** `collector.regression` compares the running commit (the newest window's)
 with the previous one (the newest earlier window that names another commit), over the windows the
@@ -593,6 +597,16 @@ The event stream (`/events`) carries `window`, `alert` and `span` events, and a 
 with each `collector.regression` report (the latest one first in a new client's replay, after the
 alerts). The page lists it under "Since the last commit change" and draws a dashed line on every
 sparkline at the window where the commit changes.
+
+`GET /windows?before=<ms>` answers `{ "windows": [...] }`: up to 300 persisted windows that hold
+samples, the newest ones whose `start` is below `before` (epoch ms, digits only), in file order and
+without their `errors`. It exists only when the collector has `persist` (otherwise `404`) and passes
+the same `Host`, cross-origin and token checks as `/events`. A bad `before` gets `400`. A request
+while another read runs, or while 4 answers are unfinished, gets `503`. A file that cannot be read
+gets `500`, and the first of a run of failures goes to `onError`. A client that leaves stops its read.
+
+A request to `/events` or `/windows` that a browser marks as cross-origin (a foreign `Origin`, or a
+`Sec-Fetch-Site` other than `same-origin` or `none`) gets `403`.
 
 ## `@pharn-dev/phargus/plugin-runner`
 

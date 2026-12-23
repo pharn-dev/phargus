@@ -13,11 +13,12 @@ function asset(contentType: string, text: string): StaticAsset {
 /**
  * The page and its two assets, keyed by pathname. None of them carries a credential: the browser
  * authenticates every request with the session cookie that `POST /session` sets. These are the
- * gated assets; see `createLoginAssets` for the others.
+ * gated assets; see `createLoginAssets` for the others. `olderWindows` says whether the server
+ * answers `/windows`.
  */
-export function createStaticAssets(): ReadonlyMap<string, StaticAsset> {
+export function createStaticAssets(olderWindows: boolean): ReadonlyMap<string, StaticAsset> {
   return new Map<string, StaticAsset>([
-    ['/', asset('text/html; charset=utf-8', renderPage())],
+    ['/', asset('text/html; charset=utf-8', renderPage(olderWindows))],
     ['/app.css', asset('text/css; charset=utf-8', APP_STYLE)],
     ['/app.js', asset('text/javascript; charset=utf-8', APP_SCRIPT)],
   ]);
