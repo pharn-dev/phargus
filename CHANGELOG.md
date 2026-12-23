@@ -7,6 +7,8 @@ All notable changes to Phargus are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
 ### Added
 
 - `phargus serve --rules <file>` runs your own rules over the closed windows and raises their
