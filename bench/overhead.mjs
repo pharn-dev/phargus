@@ -318,13 +318,13 @@ function renderBudgets(budgets) {
     if (b.status === 'skipped') return `- ${name}: skipped (cells not run)`;
     return (
       `- ${name}: ${fmtPct(b.delta)} (budget ${fmtPct(b.maxDelta)}; ` +
-      `lowest round vs highest none round ${fmtPct(b.lowestDelta)}; ` +
+      `lowest ${b.variant} round vs highest none round ${fmtPct(b.lowestDelta)}; ` +
       `CV ${fmtPct(b.cv, { signed: false })} over ${b.rounds} round(s)): **${b.status}**`
     );
   });
   return (
-    'Budgets (exceeded only when the lowest round is over the highest none round by more than ' +
-    `the budget, with 2+ rounds):\n${lines.join('\n')}`
+    "Budgets (exceeded only when the variant's lowest round is over the highest none round by " +
+    `more than the budget, with 2+ rounds):\n${lines.join('\n')}`
   );
 }
 
@@ -396,7 +396,7 @@ async function main() {
     process.stderr.write(`[bench] ${failed.length} cell(s) failed; see "error" in the JSON.\n`);
     process.exitCode = 1;
   } else if (budgets.some((b) => b.status === 'exceeded')) {
-    process.stderr.write('[bench] an overhead budget was exceeded in every round.\n');
+    process.stderr.write('[bench] an overhead budget was exceeded; see "budgets" in the JSON.\n');
     process.exitCode = 2;
   }
 }

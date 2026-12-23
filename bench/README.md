@@ -108,9 +108,9 @@ is 1–2 % for `trivial`, `promise` and `cpu`; on shared CI runners expect **CV 
 more on p99. `stream` is the noisiest workload. A loaded laptop (other builds, a browser) makes
 every number unreliable; the JSON records the load average at the start so you can tell.
 
-**Exit code.** 0 when every cell ran and no budget was exceeded; 1 when the harness broke (a
-target crashed, a request failed, the agent reported itself disabled on stderr, its output could
-not be counted); 2 when a budget was exceeded in every round (see below).
+**Exit code.** 0 when every cell ran and no budget is `exceeded` (see below); 1 when the harness
+broke (a target crashed, a request failed, the agent reported itself disabled on stderr, its output
+could not be counted); 2 when a budget is `exceeded`.
 
 ## Budget
 
@@ -121,10 +121,10 @@ The benchmark has one budget, in `bench/lib/budget.mjs`:
 | `trivial` | `full`/`none` | CPU µs/req | at most **+25%** |
 
 The delta depends on the CPU model GitHub picks for the runner. Over 40 nightly runs (Node 22.18,
-15 November to 23 December 2026) its median was about +7% on AMD EPYC 9V45, +15% on Intel Xeon
-8573C and +20% on EPYC 7763 and 9V74; two runs on Xeon 8370C read +26% and +34%, and two on Xeon
-6975P-C -5% and +2%. On some runners the usual cost is therefore close to the budget, and noise can
-push the median over it.
+15 November to 23 December 2026) its median was about +6% on AMD EPYC 9V45, +15% on Intel Xeon
+8573C, +20% on EPYC 7763 and +21% on EPYC 9V74; two runs on Xeon 8370C read +26% and +34%, and two
+on Xeon 6975P-C -5% and +2%. On some runners the usual cost is therefore close to the budget, and
+noise can push the median over it.
 
 So a run is `exceeded`, and exits 2, only when at least two rounds ran and the lowest `full` round
 is over the highest `none` round by more than the budget. A median over the budget without that is
@@ -137,11 +137,16 @@ rounds were 8.2% apart. A rerun was the alternative, but it stays on the same CP
 again, and it makes the nightly longer.
 
 What this gives up: one low `full` round or one high `none` round is enough to turn a real
-regression into `noisy`. The first cell of a run is always `trivial`/`none` and often reads high,
-which adds to it. Replayed on those 40 runs, the rule fails none as measured (the CV rule failed 3).
-With `full` raised by 50% it fails 38 (the CV rule 30), but with `full` raised by 25% only 22 (the
-CV rule 29). Look for smaller regressions in the trend of the artifacts, comparing runs on the same
-CPU model.
+regression into `noisy`. The first cell of a nightly run is always `trivial`/`none` and often reads
+high, which adds to it. Each extra round is one more chance of an outlier, so `--rounds 5` gives a
+steadier median but makes `exceeded` harder to reach.
+
+Replayed on those 40 runs, the rule fails none as measured (the CV rule 3), 38 with `full` raised by
+50% (the CV rule 30), but only 22 with `full` raised by 25% (the CV rule 29). Those runs were also
+used to choose the rule. On the 41 earlier runs (7 October to 14 November 2026), which were not, it
+fails none (the CV rule 3), 41 (32) and 26 (31). Over all 81 runs the lowest `full` round was at
+most 22.5% over the highest `none` round, so a false failure stays possible. Look for smaller
+regressions in the trend of the artifacts, comparing runs on the same CPU model.
 
 **JSON.** One file per run: run metadata (commit, Node version, platform, CPU, load average,
 settings), `summary[workload][variant][metric]` with `median`, `min`, `max`, `cv` and `n` plus
@@ -199,8 +204,8 @@ Node floor from `.nvmrc`, as two non-required jobs:
 
 - **Nightly benchmark** — a soft check. Tables in the job summary, JSON uploaded as the
   `overhead-benchmark` artifact (kept 90 days) for comparing runs over time. It fails when the
-  budget above is exceeded in every round (exit 2) or the harness broke (exit 1). The workflow is
-  not a required check, so a failure alerts without blocking a merge.
+  budget above is `exceeded` (exit 2) or the harness broke (exit 1). The workflow is not a required
+  check, so a failure alerts without blocking a merge.
 - **Nightly soak** — fails the workflow on a leak (exit 1 above).
 
 The benchmark does not run on pull requests: shared-runner noise (CV 3–8 %) is larger than most
