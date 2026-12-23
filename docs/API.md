@@ -199,7 +199,8 @@ framework's exact signature and is called the way the framework calls it.
   `deopts` is `{ count, dropped, functions: [{ name, count, reason }] }`, absent when there were
   none: `count` is every V8 bailout line received, `dropped` those credited to no function, and
   `functions` the top 5 by count, each with its latest `reason`. It needs a decoder with
-  `deopts: true` and an app run with `node --trace-deopt`
+  `deopts: true` and an app run with `node --trace-deopt`.
+  `routes` is a `WindowRoutes`, absent when no span carried a route template
 - `Alert` — an alert the collector raised: a `ThresholdAlert` (no `kind` field), a
   `NewSinceCommitAlert` (`kind: 'new-since-commit'`; see "New since this commit" below) or a
   `RuleAlert` (`kind: 'rule'`; see "Window rules" below)
@@ -219,8 +220,10 @@ framework's exact signature and is called the way the framework calls it.
 - `CommitComparison` — one measure of a `CommitRegressionReport`: `measure`, `verdict`, `previous`
   and `current`
 - `CommitMeasure` — one commit's side of a comparison: `commit`, `value` (the median) and `windows`
-- `CommitRegressionReport` — `collector.regression`: `{ advisory: true, comparisons }`; see "Commit
-  comparison" below
+- `CommitRegressionReport` — `collector.regression`: `{ advisory: true, comparisons, routes? }`; see
+  "Commit comparison" below
+- `CommitRouteReport` — the report's `routes`: `comparisons` (a `RouteComparison` each), and the
+  counts `notEnoughData` and `dropped`
 - `CollectorOptions` — options for `createCollector`
 - `ErrorFrame` — one frame of an error line, with the symbolization fields (`inApp`, `path`,
   `unmapped`) a symbolizing collector sets
@@ -245,6 +248,8 @@ framework's exact signature and is called the way the framework calls it.
 - `RegressionMeasure` — a measure the commit comparison compares: `eventLoop.p99` or `heapAfterGc`
 - `RegressionVerdict` — `regression`, `no-regression` or `not-enough-data`
 - `RingBuffer` — the ring buffer
+- `RouteComparison` — one route template of a `CommitRouteReport`: `route`, `verdict` (`regression` or
+  `no-regression`), `previous` and `current`, in nanoseconds
 - `RuleAlert` — an alert from the findings of one of the `rules`
 - `RuleRunCounters` — the read-only `collector.rules` counters: `failed` runs and `skippedWindows`
 - `SinkErrorHandler` — a callback for sink errors
@@ -257,6 +262,10 @@ framework's exact signature and is called the way the framework calls it.
 - `WindowErrors` — a window's `errors` field: how many error lines it received and the first 10
 - `WindowPersistence` — the read-only `collector.persistence` view: file path, size, counters and
   `readBefore()`
+- `WindowRoutes` — a window's `routes` field, request time by route template:
+  `{ dropped, items: [{ route, count, medianNs }] }`, in the order the templates were first seen.
+  `count` is every span of the template, `medianNs` the lower median duration of its first 256, and
+  `dropped` the spans of templates past the first 64 (or longer than 256 characters)
 - `WindowRule` — one of the collector's `rules`: `{ id, run }`
 - `WindowRuleResult` — what `run` resolves to; a plugin runner's `RuleRunResult` fits it
 - `WindowStore` — the window store
@@ -457,12 +466,21 @@ A commit's `value` is the lower median of its windows' values (an integer; `0` w
 The verdict is `not-enough-data` while either commit has fewer than 20 windows for the measure, never
 `no-regression`; with 20 or more each, it is `regression` when the running commit's median is at
 least 25 % above the previous one (`current × 100 ≥ previous × 125`, in integers) and at least the
-rise in the table above it, else `no-regression`. Request time per route is not compared: a span's `path` holds
-ids, and the comparison does not read its `route` template, which only an app with a framework
-integration records.
-`phargus serve` reads one process and keeps no window file, so it has no previous commit to
-compare with yet: the comparison needs a collector of your own with `persist`, or one that consumes
-each run. What a regression can and cannot tell you is in [`LIMITS.md`](./LIMITS.md) section 10.
+rise in the table above it, else `no-regression`.
+
+`routes` compares request time per route template by the same rule, with a rise of 25 % and 5 ms. The
+value per window is the template's `medianNs` in the window's `routes`, over the windows that list it.
+`routes.comparisons` holds each template with 20 windows or more on both commits, regressions first,
+then by route; `notEnoughData` is how many templates had fewer on either, and `dropped` how many
+requests the windows of both commits left out because they already listed 64 templates. Only a span's
+`route` is read, which an app with a framework integration records (`@pharn-dev/phargus/express`),
+never its `path`, which holds ids: requests without a template are not compared, and `routes` is
+absent when no window of either commit saw one.
+
+`phargus serve` reads one process, so it has a previous commit to compare with only with
+`--persist <file>`, which keeps the windows across a restart. A collector of your own needs `persist` too, or
+must consume each run. What a regression can and cannot tell you is in
+[`LIMITS.md`](./LIMITS.md) section 10.
 
 **Error frames.** The agent writes each frame's built position (`file`, `line`, `column`,
 `function`). Give the collector `symbolizeErrorFrames` and it maps every error's frames before the
@@ -681,8 +699,8 @@ The threshold `100` there is 100 nanoseconds, a test value. To persist windows t
 
 The event stream (`/events`) carries `window`, `alert` and `span` events, and a `regression` event
 with each `collector.regression` report (the latest one first in a new client's replay, after the
-alerts). The page lists it under "Since the last commit change" and draws a dashed line on every
-sparkline at the window where the commit changes.
+alerts). The page lists it under "Since the last commit change", routes included, and draws a dashed
+line on every sparkline at the window where the commit changes.
 
 `GET /windows?before=<ms>` answers `{ "windows": [...] }`: up to 300 persisted windows that hold
 samples, the newest ones whose `start` is below `before` (epoch ms, digits only), in file order and
@@ -1152,8 +1170,10 @@ The middlewares never read `req.baseUrl`, `req.url`, `req.originalUrl` or `req.p
 holds no value from the request, unless your code puts one there: by setting `req.route` itself, or by
 declaring a route from request text. The span still has the raw `path`.
 
-**Where it goes.** The collector keeps `route` on its spans and on the errors its windows list. The
-dashboard does not show it, and the OTLP export and the pharn.dev link do not send it.
+**Where it goes.** The collector keeps `route` on its spans and on the errors its windows list, and
+each window keeps the median request time per route (`routes`). The dashboard shows it in the commit
+comparison, under "Since the last commit change". The OTLP export and the pharn.dev link do not send
+it.
 
 CI tests Express 5; Express 4 was checked by hand. [`LIMITS.md`](./LIMITS.md) section 3 says what a
 route template cannot tell you.

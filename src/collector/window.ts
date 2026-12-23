@@ -8,6 +8,7 @@ import type {
 import { truncToNonNegativeInt } from '../agent/int.js';
 import type { WindowDeopts } from './deopts.js';
 import { errorSignature, type ErrorSignatureFlag } from './error-signature.js';
+import type { WindowRoutes } from './window-routes.js';
 
 /** Errors a closed window lists: the first ones it received. Every error still counts in `count`. */
 export const MAX_WINDOW_ERRORS = 10;
@@ -87,6 +88,11 @@ export type AggregatedWindow = {
    * counts.
    */
   deopts?: WindowDeopts;
+  /**
+   * Request time by route template, over the spans received since the previous window closed that
+   * carry one; absent when no span carried a template. Never holds a request path.
+   */
+  routes?: WindowRoutes;
 };
 
 /** The open, mutable state of a window while samples are still being added. */

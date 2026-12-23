@@ -226,12 +226,13 @@ function warnOtherProcesses(followed: number | undefined, others: number): void 
  * Object-mode Transform that forwards sample records unchanged and each well-formed error line as
  * the fresh object `parseErrorRecord` builds, forwards each `DeoptLine` the decoder built, hands
  * each well-formed span to `onSpan` as the fresh object `parseSpanRecord` builds and each
- * well-formed header to `onHeader` (spans and headers are not forwarded), and hands every other
- * record to `onSkip`. A throw from any of them errors the Transform, so the pipeline rejects.
+ * well-formed header to `onHeader`, and hands every other record to `onSkip`. A throw from any of
+ * them errors the Transform, so the pipeline rejects. A span with a route template is then forwarded
+ * too, in stream order, so that it is tallied in the right window; other spans and headers are not.
  *
  * One guard serves one `consume()` run and follows one process: the first sample, error or header
  * `pid` it sees. A sample, error or header with another `pid` is skipped as `other-process`;
- * samples without a `pid` (an older agent) and all spans are forwarded. When the guard is destroyed
+ * samples without a `pid` (an older agent) and all spans pass. When the guard is destroyed
  * (its run ended, failed or was aborted) it emits one process warning saying how many other
  * processes it skipped, if any.
  */
@@ -285,6 +286,10 @@ export function createRecordGuard(
         }
       } catch (error) {
         callback(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
+      if (span?.route !== undefined) {
+        callback(null, span);
         return;
       }
       callback();

@@ -7,7 +7,9 @@ import {
   MIN_HEAP_AFTER_GC_RISE_BYTES,
   MIN_REGRESSION_PERCENT,
   MIN_REGRESSION_WINDOWS,
+  MIN_ROUTE_DURATION_RISE_NS,
 } from './commit-regression.js';
+import { MAX_ROUTE_DURATIONS, MAX_WINDOW_ROUTES } from './window-routes.js';
 
 // CORE-529: docs/LIMITS.md states what a commit regression can and cannot tell you, and both docs
 // carry the thresholds the code uses.
@@ -47,5 +49,13 @@ describe('docs — a regression tied to a commit', () => {
       expect(doc).toContain('16 MiB');
       expect(doc).toContain('`not-enough-data`');
     }
+  });
+
+  it('LIMITS.md carries the route floor and caps the code uses', () => {
+    expect(MIN_ROUTE_DURATION_RISE_NS).toBe(5 * 1_000_000);
+    const routes = limits.slice(limits.indexOf('**Request time per route'));
+    expect(routes).toContain('at least 5 ms');
+    expect(routes).toContain(`${String(MAX_WINDOW_ROUTES)} templates`);
+    expect(routes).toContain(`${String(MAX_ROUTE_DURATIONS)} durations`);
   });
 });

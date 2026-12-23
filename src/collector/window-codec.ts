@@ -14,6 +14,7 @@ import {
   type WindowError,
   type WindowErrors,
 } from './window.js';
+import { MAX_WINDOW_ROUTE_LENGTH, MAX_WINDOW_ROUTES, type WindowRoutes } from './window-routes.js';
 
 /** One window as one NDJSON line, newline included. */
 export function serializeWindow(window: AggregatedWindow): string {
@@ -243,10 +244,50 @@ function deoptsOf(value: unknown): WindowDeopts | 'absent' | undefined {
 }
 
 /**
+ * A persisted window's request time by route: 'absent' when the field is absent (a window without a
+ * templated span, or a line written before windows kept them), undefined when it is present but not a
+ * non-negative `dropped` and at most MAX_WINDOW_ROUTES items, each with a route of at most
+ * MAX_WINDOW_ROUTE_LENGTH characters, a positive count and a non-negative median.
+ */
+function routesOf(value: unknown): WindowRoutes | 'absent' | undefined {
+  if (value === undefined) {
+    return 'absent';
+  }
+  if (!isRecord(value) || !Array.isArray(value.items) || value.items.length > MAX_WINDOW_ROUTES) {
+    return undefined;
+  }
+  const dropped = int(value.dropped);
+  if (dropped === undefined || dropped < 0) {
+    return undefined;
+  }
+  const items: WindowRoutes['items'] = [];
+  for (const entry of value.items as unknown[]) {
+    if (!isRecord(entry)) {
+      return undefined;
+    }
+    const { route } = entry;
+    const count = int(entry.count);
+    const medianNs = int(entry.medianNs);
+    if (
+      typeof route !== 'string' ||
+      route.length > MAX_WINDOW_ROUTE_LENGTH ||
+      count === undefined ||
+      count < 1 ||
+      medianNs === undefined ||
+      medianNs < 0
+    ) {
+      return undefined;
+    }
+    items.push({ route, count, medianNs });
+  }
+  return { dropped, items };
+}
+
+/**
  * Parse one line back into a window. Returns undefined for anything that is not valid JSON, that
  * lacks a safe integer in any field, whose optional `commit` is not 7 to 40 hexadecimal characters,
- * or whose optional `eventLoop.min`, `eventLoop.p50`, `gc.kinds`, `errors`, `suspended` or `deopts`
- * is malformed; the result holds exactly the known fields.
+ * or whose optional `eventLoop.min`, `eventLoop.p50`, `gc.kinds`, `errors`, `suspended`, `deopts` or
+ * `routes` is malformed; the result holds exactly the known fields.
  */
 export function parseWindowLine(line: string): AggregatedWindow | undefined {
   let raw: unknown;
@@ -288,6 +329,7 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
   const errors = errorsOf(raw.errors);
   const suspended = suspendedOf(raw.suspended);
   const deopts = deoptsOf(raw.deopts);
+  const routes = routesOf(raw.routes);
   if (
     (commit !== undefined && !isCommit(commit)) ||
     start === undefined ||
@@ -314,7 +356,8 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
     dropped === undefined ||
     errors === undefined ||
     suspended === undefined ||
-    deopts === undefined
+    deopts === undefined ||
+    routes === undefined
   ) {
     return undefined;
   }
@@ -348,5 +391,6 @@ export function parseWindowLine(line: string): AggregatedWindow | undefined {
     ...(errors === 'absent' ? {} : { errors }),
     ...(suspended === 'absent' ? {} : { suspended }),
     ...(deopts === 'absent' ? {} : { deopts }),
+    ...(routes === 'absent' ? {} : { routes }),
   };
 }

@@ -12,8 +12,10 @@ export type {
   CommitComparison,
   CommitMeasure,
   CommitRegressionReport,
+  CommitRouteReport,
   RegressionMeasure,
   RegressionVerdict,
+  RouteComparison,
 } from './commit-regression.js';
 export { createWindowStore, type PersistOptions, type WindowStore } from './window-store.js';
 export {
@@ -26,6 +28,7 @@ export {
 export type { IgnoredReason, IgnoredRecordHandler } from './record-guard.js';
 export type { AggregatedWindow, WindowError, WindowErrors } from './window.js';
 export type { WindowDeopts } from './deopts.js';
+export type { WindowRoutes } from './window-routes.js';
 export type { ErrorFrame } from '../agent/error-record.js';
 export type { ErrorSymbolization, SymbolizeErrorFrames } from './error-symbolization.js';
 export {
