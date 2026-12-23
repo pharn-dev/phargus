@@ -118,7 +118,10 @@ with an alert rule.
    naming how many other processes it skipped; samples without a `pid` and all spans pass. Windows follow sample timestamps: a
    sample up to 60 windows older than the open window is counted in its `late` and dropped, and
    one more than 60 windows older (a clock stepped back) emits the open window and restarts
-   aggregation at the sample's time, so window `start` values are then not monotonic. Then span
+   aggregation at the sample's time, so window `start` values are then not monotonic. A span with a
+   route template also passes through the guard, in stream order, to a bounded tally that the next
+   window to close takes as its `routes` (median request time per template), which the commit
+   comparison (`collector.regression`) reads. Then span
    records go to a ring buffer, samples become fixed time windows with integer math (an error
    record is counted, and listed up to 10 per window, in the window open when it arrives; with a
    `symbolizeErrorFrames` function, an error is first taken off the stream, its frames mapped to

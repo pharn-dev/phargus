@@ -176,9 +176,9 @@ implemented. These are the design's inherent limits and the known gaps in what i
   `other-process`, and passed to `onIgnored`; the run emits one process warning saying how many
   other processes it skipped. To choose the process, enable the agent only there: load it in the
   primary, or set `PHARGUS_ENABLED=false` in the environment of the processes you do not want to
-  see. Spans are not filtered: requests from every process appear in the waterfall. Samples
-  without a `pid` (an older agent) are treated as one process. One window series per process is
-  not built yet.
+  see. Spans are not filtered: requests from every process appear in the waterfall and count in the
+  request time per route (section 10). Samples without a `pid` (an older agent) are treated as one
+  process. One window series per process is not built yet.
 - **Event loop lag is observed by the loop itself.** A loop blocked completely cannot report
   until it resumes, so the longest stalls are reported late, with their full length. Reading the
   histogram resets it, and the reset also clears the timestamp its 10 ms timer measures from, so
@@ -739,13 +739,32 @@ a Vercel preview deployment; the evidence is in
 - **"Heap after GC" is approximate.** The agent does not record the heap right after a collection.
   The measure is the heap used at the last sample of each window in which a GC ran, which mixes in
   what was allocated since that GC.
-- **Process-wide only.** Request time per route is not compared: the raw request path holds ids and
-  Phargus does not guess a template from it, and the comparison does not read the `route` template that
-  a framework integration records (section 3). Two commits that serve different routes are
-  compared as one process.
+- **Request time per route, only where there is a template.** Each window keeps the median request
+  time of every `route` template its spans carry, and the report compares those medians per template
+  by the same rule: at least 20 windows with a request of that template on each commit, and a median
+  at least 25 % and at least 5 ms higher. Event-loop p99 and heap after GC stay process-wide.
+  - **Requests without a template are not compared.** The raw request path holds ids and Phargus does
+    not guess a template from it, so without a framework integration (section 3) there is no route in
+    the report.
+  - **A fast route can double unseen.** With a median of a few ms, twice as slow is still under the
+    5 ms floor, and the verdict is `no-regression`.
+  - **The value is a median of window medians**, not the median of all requests: a window with one
+    request weighs as much as one with thousands, and slow outliers (a p99) do not show.
+  - **A route needs traffic in 20 windows, not 20 requests.** The routes below that, on either commit,
+    are counted in `routes.notEnoughData` and not named. A route only one commit serves is one of
+    them.
+  - **Bounded.** A window lists the first 64 templates it sees, and takes each median over the first
+    256 durations of the template. Requests of further templates are counted in `routes.dropped`.
+  - **Different handlers can share a template.** The mount path of a mounted router is left out
+    (section 3), so `/:id` under two mounts is compared as one route, and so are the methods of one
+    template (`GET` and `POST /orders`). A changed mix of them can look like a regression.
+  - **An aborted request counts** with the time until it was closed.
+  - **Every process on the stream counts.** Spans carry no `pid`, so requests served by another
+    process are credited to the commit of the process the run follows. Two commits writing to one
+    stream at once blur the comparison.
 - **Only what the collector still holds.** Both commits must still be in the collector's window
   buffer (`capacity` windows, restored from `persist` after a restart). Once the running commit has
   filled the buffer, the previous commit's windows are gone and there is nothing to compare.
-  `phargus serve` keeps no window file and reads one process, so it compares nothing yet. A rollback
-  to an earlier commit compares it with the commit it replaced, and its windows from before include
-  its earlier run.
+  `phargus serve` reads one process, so it has a previous commit only when `--persist <file>` (or
+  `PHARGUS_PERSIST`) kept that commit's windows across the restart. A rollback to an earlier commit
+  compares it with the commit it replaced, and its windows from before include its earlier run.

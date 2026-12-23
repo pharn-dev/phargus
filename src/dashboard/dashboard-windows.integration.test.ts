@@ -351,4 +351,16 @@ describe('dashboard GET /windows', () => {
     reads.release();
     expect(JSON.parse((await result).body)).toEqual({ windows: [makeWindow(1000)] });
   });
+
+  it('leaves the routes out', async () => {
+    const { server, collector } = await start(1);
+    const reads = holdReads(collector, {
+      ...makeWindow(1000),
+      routes: { dropped: 0, items: [{ route: '/a', count: 1, medianNs: 1 }] },
+    });
+    const result = send(server.port, '/windows?before=5000');
+    await waitFor(() => reads.calls() === 1, 5_000, 'the read');
+    reads.release();
+    expect(JSON.parse((await result).body)).toEqual({ windows: [makeWindow(1000)] });
+  });
 });

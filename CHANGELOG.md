@@ -18,7 +18,13 @@ All notable changes to Phargus are recorded here. The format follows
 - Span and error lines carry an optional `route`, the matched route's pattern as the app declares it
   (`/users/:id`), not the path of the request (CORE-1135). It is present only with the Express
   middlewares, the mount path of a mounted router is left out, and the collector keeps it. It is not
-  on the dashboard, in the OTLP export or in what is sent to pharn.dev.
+  in the OTLP export or in what is sent to pharn.dev.
+- The commit regression report compares request time per route template (CORE-1325). A route is a
+  `regression` when both commits have at least 20 windows with a request of it and its median rose by
+  at least 25 % and at least 5 ms; the dashboard lists it under "Since the last commit change". Each
+  window keeps the median request time per template in the new optional `routes` field (at most 64
+  templates), which `persist` stores, older files simply lack and `GET /windows` leaves out; the
+  report has the new optional `routes` key. Requests without a template are not compared.
 
 ### Changed
 

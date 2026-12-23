@@ -77,8 +77,9 @@ Status legend:
   and other entry points get no span.
 - 🟡 Route templates: with the middlewares of `@pharn-dev/phargus/express`, a request's span and error
   lines carry `route` when a route had matched by the time the line is written: its pattern as the app
-  declares it (`/users/:id`), not the path of the request. Missing: the mount path of a mounted
-  router, other frameworks, and any use of it on the dashboard or in OTLP.
+  declares it (`/users/:id`), not the path of the request. The commit comparison (§4) and the
+  dashboard use it. Missing: the mount path of a mounted router, other frameworks, and any use of it
+  in OTLP.
 - ✅ Loss accounting: bounded output lanes with `dropped: { samples, spans }` on every sample line,
   plus `errors` (handled errors over `captureError`'s cap) once it is above 0.
 - ✅ Uncaught errors: an uncaught exception or unhandled rejection is written as one `error` line
@@ -137,20 +138,21 @@ Status legend:
 - ✅ Collector pipeline: raw samples → aggregated time windows → alerts (Transform streams via
   `stream/promises` `pipeline()`).
 - ✅ Integer-math aggregation (no float drift in counters).
-- 🟡 A runtime regression tied to the commit it started on: `collector.regression` compares the
+- ✅ A runtime regression tied to the commit it started on: `collector.regression` compares the
   running commit's median event-loop p99 and heap after GC with the previous commit's, over the
   windows the collector keeps, and says `regression`, `no-regression` or `not-enough-data` (under 20
-  windows per commit), advisory. Missing: request time per route (spans can carry a route template,
-  but the comparison does not read it), and `phargus serve` keeps no window file, so it has no
-  previous commit to compare with.
+  windows per commit), advisory. It compares request time the same way for each route template the
+  spans carry (§2), from the medians each window keeps in `routes` (at most 64 templates per window);
+  requests without a template are not compared. `phargus serve` needs `--persist` to still have the
+  previous commit's windows after a restart.
 - ✅ Shared-stdout tolerance: `createNdjsonDecoder` (bounded line memory) and the collector's record
   guard skip, and count, lines and records that are not agent data instead of failing.
 - ✅ OpenTelemetry export of windows (metrics) and spans (traces) as OTLP/HTTP JSON, in
   `@pharn-dev/phargus/otel`, outside the agent core. Batched sends, a bounded drop-oldest queue with
   counted and reported loss, timeouts, no redirects, bounded `close()`.
-- ✅ Every window field but the backpressure hotspots, `dropped`, `errors`, `suspended` and `deopts`
-  exported as an OTLP metric: event loop lag and memory gauges, GC count, counts by kind and pause,
-  backpressure events and stalls, and the window's sample and late-sample counts (maxima and last
+- ✅ Every window field but the backpressure hotspots, `dropped`, `errors`, `suspended`, `deopts` and
+  `routes` exported as an OTLP metric: event loop lag and memory gauges, GC count, counts by kind and
+  pause, backpressure events and stalls, and the window's sample and late-sample counts (maxima and last
   values as gauges, per-window totals as delta sums; the list is in the README). Metrics carry the
   resource attributes `service.name`, `service.instance.id` (a per-process UUID, or
   `serviceInstanceId`), `host.name` and `process.pid`, and `vcs.ref.head.revision` when every window
@@ -187,7 +189,8 @@ Status legend:
 - ✅ The header shows the short sha of the commit the latest window's process ran, or "commit
   unknown" when it named none.
 - ✅ A dashed line on every sparkline marks the window where the commit changes, and "Since the
-  last commit change" lists the collector's advisory commit comparison.
+  last commit change" lists the collector's advisory commit comparison, with a verdict per route
+  template.
 - ✅ Time-range scrubbing of recent windows: drag across any sparkline, or move the two handles under
   "Time range" with the pointer or the keyboard, and every card shows the figures of the picked
   windows. The p99 is the highest window p99, memory shows the peaks, GC and backpressure are summed,

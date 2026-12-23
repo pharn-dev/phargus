@@ -611,7 +611,49 @@ export const APP_SCRIPT: string =
       );
     }
 
-    /** The running commit against the previous one: one line per measure, replaced on each report. */
+    /** Request time per route template: a line per compared one, then what was left out. */
+    function renderRouteRegression(routes) {
+      function addLine(text, verdict) {
+        var item = document.createElement('li');
+        if (verdict) {
+          item.className = 'verdict-' + verdict;
+        }
+        item.textContent = 'request time' + text;
+        regressionEl.appendChild(item);
+      }
+      for (var i = 0; i < routes.comparisons.length; i += 1) {
+        var c = routes.comparisons[i];
+        addLine(
+          ' ' +
+            c.route +
+            ': ' +
+            c.verdict.replace(/-/g, ' ') +
+            ' — ' +
+            describeSide(c.previous, formatMs) +
+            ' → ' +
+            describeSide(c.current, formatMs),
+          c.verdict,
+        );
+      }
+      var few = routes.notEnoughData;
+      if (few > 0) {
+        addLine(': not enough data for ' + few + (few === 1 ? ' route' : ' routes'));
+      }
+      var dropped = routes.dropped;
+      if (dropped > 0) {
+        addLine(
+          ': ' +
+            dropped +
+            (dropped === 1 ? ' request' : ' requests') +
+            ' not counted (too many routes in one window)',
+        );
+      }
+    }
+
+    /**
+     * The running commit against the previous one: one line per measure, then the routes, replaced
+     * on each report.
+     */
     function renderRegression(report) {
       while (regressionEl.firstChild) {
         regressionEl.removeChild(regressionEl.firstChild);
@@ -631,6 +673,9 @@ export const APP_SCRIPT: string =
           ' → ' +
           describeSide(c.current, format);
         regressionEl.appendChild(item);
+      }
+      if (report.routes) {
+        renderRouteRegression(report.routes);
       }
       regressionEmptyEl.hidden = comparisons.length > 0;
     }
@@ -891,10 +936,11 @@ export const APP_SCRIPT: string =
       scheduleFrame();
     }
 
-    /** A window as the trends and the range keep it: errors and deopts are listed elsewhere. */
+    /** A window as the trends and the range keep it: errors, deopts and routes are listed elsewhere. */
     function trendPoint(w) {
       delete w.errors;
       delete w.deopts;
+      delete w.routes;
       return {
         lag: w.eventLoop.p99,
         heap: w.memory.heapUsedLast,
