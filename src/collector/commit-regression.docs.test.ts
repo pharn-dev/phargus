@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -20,6 +21,31 @@ function section(doc: string, heading: string): string {
   return start === -1 ? '' : doc.slice(start, end === -1 ? undefined : end);
 }
 
+/** Markdown on one line, so that a phrase matches wherever the text wraps. */
+function unwrapped(text: string): string {
+  return text.replace(/\s+/g, ' ');
+}
+
+/**
+ * The sentences that say `phargus serve` keeps no window file without naming the switch that keeps
+ * one. A sentence ends at a full stop and a space, an empty line, a list item or a table row.
+ */
+function deniesWindowFile(markdown: string): string[] {
+  return markdown
+    .split(/\.\s|\n\s*(?:\n|[-|] )/)
+    .map((sentence) => unwrapped(sentence))
+    .filter(
+      (sentence) =>
+        sentence.includes('phargus serve') &&
+        /(?:no|not|n't|never)\b[^,;:]{0,40}\bwindow(?:s| file)/i.test(sentence) &&
+        !/--persist|PHARGUS_PERSIST/.test(sentence),
+    );
+}
+
+const features = section(
+  readFileSync(join(repoRoot, 'FEATURES.md'), 'utf8'),
+  '## 4. Data pipeline & export',
+);
 const limits = section(
   readFileSync(join(repoRoot, 'docs', 'LIMITS.md'), 'utf8'),
   '## 10. A regression tied to a commit',
@@ -57,5 +83,66 @@ describe('docs — a regression tied to a commit', () => {
     expect(routes).toContain('at least 5 ms');
     expect(routes).toContain(`${String(MAX_WINDOW_ROUTES)} templates`);
     expect(routes).toContain(`${String(MAX_ROUTE_DURATIONS)} durations`);
+  });
+
+  it('CORE-1308: each doc says `phargus serve` keeps the previous commit only with --persist', () => {
+    // Whole sentences: a word added inside one ("no longer needs") fails.
+    expect(unwrapped(features)).toContain(
+      "`phargus serve` needs `--persist` (or `PHARGUS_PERSIST`) to still have the previous commit's windows after a restart.",
+    );
+    expect(unwrapped(limits)).toContain(
+      "`phargus serve` reads one process, so it has a previous commit only when `--persist <file>` (or `PHARGUS_PERSIST`) kept that commit's windows across the restart.",
+    );
+    expect(unwrapped(api)).toContain(
+      '`phargus serve` reads one process, so it has a previous commit to compare with only with `--persist <file>` (or `PHARGUS_PERSIST`), which keeps the windows across a restart.',
+    );
+  });
+
+  it('CORE-1308: the check below finds the false claim in other words, and passes a true one', () => {
+    const wrong = [
+      '`phargus serve` reads one process and keeps no window\n  file, so it compares nothing yet.',
+      '`phargus serve` does not keep a window file.',
+      "`phargus serve` doesn't keep the previous commit's windows.",
+      'No window file is kept by `phargus serve`.',
+      '`phargus serve app.ndjson` never keeps the windows.',
+      '- `phargus serve` has no window file\n- `--persist` is an option of your own collector',
+      '| `phargus serve` | Never keeps the windows |',
+      '| `phargus serve` | Keeps no window file |\n| `--persist` | An option of your own collector |',
+    ];
+    const right = [
+      '`phargus serve` keeps no window file without `--persist`.',
+      'Unless `PHARGUS_PERSIST` is set, `phargus serve` does not keep\n  the windows across a restart.',
+      '`phargus serve` reads one process. The agent writes no window file.',
+      '## `phargus serve`\n\nThe agent writes no window file.',
+      '`phargus serve` does not open its port before the collector has restored the windows.',
+    ];
+    expect(wrong.filter((text) => deniesWindowFile(text).length === 0)).toEqual([]);
+    expect(right.flatMap((text) => deniesWindowFile(text))).toEqual([]);
+  });
+
+  it('CORE-1308: no current doc says `phargus serve` keeps no window file', () => {
+    // Tracked files only, so a local draft is not read. Left out: records, which may quote an old
+    // claim, and the installed skills, which skills-lock.json pins and only their own repository
+    // can correct.
+    const docs = execFileSync(
+      'git',
+      ['ls-files', '*.md', ':!CHANGELOG.md', ':!docs/reviews', ':!docs/decisions', ':!.agents'],
+      { cwd: repoRoot, encoding: 'utf8' },
+    )
+      .trim()
+      .split('\n');
+    expect(docs).toEqual(
+      expect.arrayContaining([
+        'docs/LIMITS.md',
+        'bench/README.md',
+        'examples/express-app/README.md',
+      ]),
+    );
+    const wrong = docs.flatMap((path) =>
+      deniesWindowFile(readFileSync(join(repoRoot, path), 'utf8')).map(
+        (text) => `${path}: ${text}`,
+      ),
+    );
+    expect(wrong).toEqual([]);
   });
 });
