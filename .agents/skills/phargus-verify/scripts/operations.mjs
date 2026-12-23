@@ -293,6 +293,7 @@ export async function collect(options) {
       : fileEvents(options.file, status, {
           maxEvents: Number.MAX_SAFE_INTEGER,
           allowLogs: options.allowLogs,
+          signal: controller.signal,
         });
     /** @returns {AsyncGenerator<HeaderRecord | Sample | Span | ErrorRecord>} */
     async function* records() {

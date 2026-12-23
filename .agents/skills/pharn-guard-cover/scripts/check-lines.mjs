@@ -1223,7 +1223,10 @@ export function run(argv, { cwd = process.cwd(), git = realGit } = {}) {
     if (format === "unknown") {
       throw new UsageError(`${p} is neither lcov nor Cobertura XML as pharn-guard detects them (COVERAGE_FORMAT_UNSUPPORTED); pass --format if it is`);
     }
-    return { file: p, format, parsed: parseCoverage(text, format, { repoRoot, coverageRoot: opts.coverageRoot }) };
+    const parsed = parseCoverage(text, format, { repoRoot, coverageRoot: opts.coverageRoot });
+    // As pharn-guard and check-coverage.mjs: a file with no usable line record measures nothing.
+    if (parsed.map.size === 0) throw new UsageError(`${p} has no usable coverage records (pharn-guard reports COVERAGE_FILE_EMPTY)`);
+    return { file: p, format, parsed };
   });
 
   const notes = [];
@@ -1255,6 +1258,12 @@ export function run(argv, { cwd = process.cwd(), git = realGit } = {}) {
   }
 
   const result = compare(report, coverageFiles, { tracked, diff });
+  // Every coverage file has records (checked above), so no matched path means none matched: pharn-guard measures nothing.
+  if (result.coverage.paths === 0) {
+    throw new UsageError(
+      "no path in the coverage files is a file in this repository (pharn-guard reports COVERAGE_PATHS_UNMATCHED); pass --coverage-root if they are relative to a package directory",
+    );
+  }
   const listed = report.files.map((f) => f.path);
   const sourcesChanged = !repo.git
     ? null

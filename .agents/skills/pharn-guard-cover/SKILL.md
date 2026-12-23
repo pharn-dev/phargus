@@ -178,6 +178,12 @@ Follow [references/tests.md](references/tests.md):
     When git cannot run in your environment the helper still works, prints
     `"git": false` with a note, and leaves the checks that need git `null`;
     say so in your answer.
+    It exits 2 with the reason on stderr instead of printing an estimate
+    when a coverage file has no usable records (`COVERAGE_FILE_EMPTY`) or
+    no coverage path is a file in this repository
+    (`COVERAGE_PATHS_UNMATCHED`; pass `--coverage-root` when the paths are
+    relative to a package): nothing was measured, so it is not a pass. Fix
+    the coverage run or the root and run it again.
   - `notInCoverage` means the new report has no record for that line: the
     file is not loaded by the tests, the paths need a coverage root, or the
     line numbers moved.

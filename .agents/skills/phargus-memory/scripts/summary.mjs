@@ -6,6 +6,7 @@ import {
   qualityTracker,
   object,
   integer,
+  positiveInteger,
   samplingInterval,
   sampleInterval,
   shorten,
@@ -37,6 +38,7 @@ const ERROR_CLASS_LIMIT = 20;
 const NEW_SINCE_COMMIT_LIMIT = 10;
 const TRACKED_ERROR_CLASSES = 1000;
 const TRACKED_COMMITS = 100;
+const TRACKED_PIDS = 100;
 
 // A recording can hold millions of distinct paths. Track the first TRACKED_ROUTE_LIMIT
 // method and path pairs in recording order; later pairs share the reserved (other) id.
@@ -143,6 +145,7 @@ export async function summarizeEvents(events, source, status, intervalMs, interv
   /** @type {number | undefined} */ let previousTimestamp;
   /** @type {Map<string, Hotspot>} */ const sites = new Map();
   /** @type {Set<string>} */ const commitSet = new Set();
+  /** @type {Set<number>} */ const pidSet = new Set();
   /** @type {Record<ErrorOrigin, number>} */ const errorsByOrigin = {
     uncaught: 0,
     rejection: 0,
@@ -235,6 +238,8 @@ export async function summarizeEvents(events, source, status, intervalMs, interv
         );
         firstRaw ??= lastRaw;
         addHotspots(record.data.backpressure.hotspots);
+        if (record.data.pid !== undefined && pidSet.size < TRACKED_PIDS)
+          pidSet.add(record.data.pid);
         fold(metrics, 'heapUsedMaxBytes', record.data.memory.heapUsed);
         fold(metrics, 'rssMaxBytes', record.data.memory.rss);
         fold(metrics, 'externalMaxBytes', record.data.memory.external);
@@ -410,6 +415,7 @@ export async function summarizeEvents(events, source, status, intervalMs, interv
     },
     hotspots: [...sites.values()].sort((a, b) => b.totalStall - a.totalStall).slice(0, 20),
     commits: [...commitSet],
+    pids: [...pidSet],
     newSinceCommit,
     regression,
     errors: {
@@ -432,15 +438,24 @@ export async function summarizeFile(file, options = {}) {
       input.schemaVersion !== 1 ||
       !object(input.quality) ||
       !integer(input.quality.invalidRecords) ||
-      !integer(input.quality.ignoredLogs)
+      !integer(input.quality.ignoredLogs) ||
+      (input.events !== undefined && !integer(input.events))
     )
       throw new Error('unsupported capture manifest');
     manifest = input;
   }
   const interval = samplingInterval(options.intervalMs, manifest?.conditions, manifest?.intervalMs);
   const status = quality();
+  // Event envelopes read, once each: a window listing several errors is one (counts.errors is not).
+  let read = 0;
+  async function* counted() {
+    for await (const record of fileEvents(file, status, options)) {
+      read += 1;
+      yield record;
+    }
+  }
   const result = await summarizeEvents(
-    fileEvents(file, status, options),
+    counted(),
     resolve(file),
     status,
     interval.intervalMs,
@@ -455,6 +470,9 @@ export async function summarizeFile(file, options = {}) {
       result.quality.loss.known = false;
     if (manifest.termination !== 'duration' && manifest.termination !== 'eof')
       result.quality.truncated = true;
+    // Only a whole read is counted: status.truncated means --max-events stopped it early.
+    if (!status.truncated && manifest.events !== undefined && manifest.events !== read)
+      result.quality.eventCountMismatch = { manifest: Number(manifest.events), read };
     result.conditions = object(manifest.conditions) ? manifest.conditions : null;
   }
   return result;
@@ -468,8 +486,10 @@ export function evidenceProblems(summary) {
   if (summary.period.durationMs <= 0) reasons.push('no measurement interval');
   if (q.invalidRecords) reasons.push('invalid records');
   if (q.truncated) reasons.push('capture was truncated');
+  if (q.eventCountMismatch) reasons.push('event count differs from capture manifest');
   if (q.gaps) reasons.push('measurement gaps');
   if (q.suspendedSamples) reasons.push('process was suspended during measurement');
+  if (summary.pids.length > 1) reasons.push('samples from more than one process');
   if (!q.loss.known) reasons.push('record loss is unknown');
   if (q.loss.resets) reasons.push('loss counters reset');
   if (q.loss.delta.samples || q.loss.delta.spans || q.loss.delta.errors)
@@ -542,6 +562,36 @@ function coverageProblems(summary) {
   return reasons;
 }
 
+/** @param {unknown} value */
+function text(value) {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+// Declared values compare accepts; coverageProblems checks durationMs and intervalMs.
+/** @type {Record<string, (value: unknown) => boolean>} */
+const CONDITION_RULES = {
+  workload: text,
+  concurrency: integer,
+  requests: integer,
+  warmupMs: integer,
+  nodeVersion: text,
+  machine: (value) =>
+    text(value) ||
+    (object(value) &&
+      Object.keys(value).length > 0 &&
+      Object.values(value).every((member) => text(member) || typeof member === 'number')),
+  windowMs: positiveInteger,
+};
+
+/** Declared conditions with an unusable value; an absent key is a missing condition. @param {Summary} summary */
+function conditionProblems(summary) {
+  const conditions = summary.conditions;
+  if (!conditions) return [];
+  return Object.entries(CONDITION_RULES)
+    .filter(([key, valid]) => conditions[key] !== undefined && !valid(conditions[key]))
+    .map(([key]) => 'invalid condition: ' + key);
+}
+
 /** @param {Summary} before @param {Summary} after */
 export function compareSummaries(before, after) {
   const reasons = [
@@ -549,6 +599,8 @@ export function compareSummaries(before, after) {
     ...evidenceProblems(after).map((r) => 'after: ' + r),
     ...coverageProblems(before).map((r) => 'before: ' + r),
     ...coverageProblems(after).map((r) => 'after: ' + r),
+    ...conditionProblems(before).map((r) => 'before: ' + r),
+    ...conditionProblems(after).map((r) => 'after: ' + r),
   ];
   if (!matchesCoverage(before.period.durationMs, after.period.durationMs))
     reasons.push('different recorded measurement durations');
