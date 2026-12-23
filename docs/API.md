@@ -1038,6 +1038,13 @@ object:
   that line against the source). Every other frame (a dependency, Node's own code, a frame that was
   not symbolized because `phargus serve` ran without `--repo-root`) sends `inApp: false` and its
   function name only. `file`, which is absolute, is never sent.
+- `path` is relative to the repository only when the root is the repository. For an app in a folder
+  of it, `PHARGUS_REPO_SUBDIR` (`apps/web`) puts that folder before every in-app path in
+  `phargus serve` (also `--repo-subdir`) and `reportNextError`, before the signature is computed.
+  `createErrorFrameSymbolizer` and `mapErrorFramesInProcess` do not read it: with a collector of
+  your own, add the folder to each frame's `path` in the `symbolizeErrorFrames` function you pass.
+  Give a frame whose `path` would be over 512 characters `inApp: false` and no `path`: one longer
+  path makes the collector refuse all the frames of that error.
 - Every string is checked against the schema's grammar first. A `code` or `commit` outside it is
   left out, a function name outside it is left out of its frame, and an in-app frame whose path is
   outside it (a `..` segment, a leading `/`, a `\`, a `:`) is sent as `inApp: false`. A group whose
@@ -1104,8 +1111,12 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
   rules: `https:`, or `http:` to a loopback host.
 - `timeoutMs` — per-request timeout (default 5000).
 - `root` — the app's root (default `process.cwd()`): a frame whose file lies inside it and outside
-  `node_modules` is in-app, sent with its path relative to it.
-- `env` — where the keys, the URL, the commit and `VERCEL_ENV` are read (default `process.env`).
+  `node_modules` is in-app, sent with its path relative to it, after the folder in
+  `PHARGUS_REPO_SUBDIR` when that is set. Leave the variable unset when `root` is the repository.
+- `env` — where the keys, the URL, the commit, `VERCEL_ENV` and `PHARGUS_REPO_SUBDIR` are read
+  (default `process.env`). A `PHARGUS_REPO_SUBDIR` that cannot be used (a leading `/`, a `..`, over
+  200 characters, a character outside the path grammar) gives one process warning per process, not a
+  call to `onError`, and the paths are sent without the folder.
 - `onError(error)` — called with the first failure after a success, and not again until a send
   succeeds; the message names the intake's origin, never the key. Default: a process warning.
 

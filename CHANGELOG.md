@@ -45,6 +45,12 @@ All notable changes to Phargus are recorded here. The format follows
   `serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8 goes as a UUID made from its SHA-256
   (versions 1 and 6 can hold the machine's MAC address). The default profile is unchanged. The README
   lists what each profile sends.
+- `PHARGUS_REPO_SUBDIR`, and `phargus serve --repo-subdir <dir>`, for an app in a folder of a
+  monorepo (CORE-1148): with `apps/web`, every in-app frame `path` starts with `apps/web/`, so it
+  names the file from the root of the repository. `phargus serve` and `reportNextError` both apply
+  it. A bad value (a leading `/`, a `..`, over 200 characters, a character pharn.dev does not accept
+  in a path) gives one warning, and the paths stay as they were. Turning it on changes the signature
+  of every error with an in-app frame, so those errors are regrouped once.
 
 ### Changed
 

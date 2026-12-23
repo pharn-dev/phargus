@@ -3,17 +3,24 @@ import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { request, type ClientRequest } from 'node:http';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, tempDir } from '../../test/support.js';
 import { encodeNdjsonLine } from '../agent/ndjson-exporter.js';
+import { errorSignature } from '../collector/index.js';
+import { schemaErrors, startIntake, type Intake } from '../pharn/fixtures/intake.js';
+import { makeMonorepo, type Monorepo } from '../pharn/fixtures/monorepo.js';
+import type { PharnPayload } from '../pharn/index.js';
 import { main, type MainIo } from './main.js';
 
 // CORE-523: `phargus serve --repo-root <dir>` maps every error frame through the source maps
-// under <dir> and names the source file relative to it.
+// under <dir> and names the source file relative to it. CORE-1148: `--repo-subdir` puts the app's
+// folder in the repository before that path.
 
 const URL_LINE = /^dashboard at http:\/\/127\.0\.0\.1:(\d+)$/;
 const INPUT_ENDED = 'input ended; still serving the collected data (Ctrl-C to stop)';
 const TIMEOUT_MS = 20_000;
+/** A test value, not a credential: built so no secret scanner reads it as one. */
+const KEY = ['test', 'key', 'subdir'].join('-');
 
 afterAll(cleanup, 60_000);
 
@@ -175,5 +182,139 @@ describe('phargus serve --repo-root', () => {
     ]);
     expect(await served.exited).toBe(1);
     expect(served.lines.join('\n')).toMatch(/--repo-root/);
+  }, 30_000);
+});
+
+describe('phargus serve --repo-subdir', () => {
+  let intake: Intake;
+  let repo: Monorepo;
+
+  beforeEach(async () => {
+    intake = await startIntake();
+    repo = makeMonorepo(tempDir('phargus-serve-repo-subdir-'));
+  });
+  afterEach(() => intake.close());
+
+  /** Serves one error of the app in `apps/web` until it is sent, and what was listed and sent. */
+  async function run(argv: readonly string[], env: NodeJS.ProcessEnv = {}) {
+    const capture = join(repo.root, 'capture.ndjson');
+    writeFileSync(
+      capture,
+      encodeNdjsonLine({
+        type: 'error',
+        pid: 7,
+        timestamp: Date.now(),
+        origin: 'uncaught',
+        class: 'Error',
+        frames: [
+          { file: repo.mappedChunk, line: 1, column: 52, function: 'd' },
+          { file: repo.unmappedChunk, line: 1, column: 52, function: 'd' },
+          { file: repo.dependency, line: 1, column: 1, function: 'dep' },
+          { file: 'node:internal/timers', line: 1, column: 1, function: 'tick' },
+        ],
+      }),
+    );
+    const served = await serve(
+      ['serve', '--port', '0', '--repo-root', repo.app, ...argv, capture],
+      { PHARGUS_PHARN_KEY: KEY, PHARGUS_PHARN_URL: intake.url, ...env },
+    );
+    let exitCode: number;
+    let listed: { signature: string; frames: { file: string; path?: string }[] } | undefined;
+    try {
+      await waitForLine(served.lines, INPUT_ENDED);
+      const errors = (await errorWindow(served.port))['errors'] as {
+        items: { signature: string; frames: { file: string; path?: string }[] }[];
+      };
+      listed = errors.items[0];
+    } finally {
+      exitCode = await served.stop();
+    }
+    expect(intake.requests).toHaveLength(1);
+    const body = JSON.parse(intake.requests[0]?.body ?? '{}') as PharnPayload;
+    expect(schemaErrors(body)).toEqual([]);
+    return { lines: served.lines, exitCode, listed, sent: body.groups[0] };
+  }
+
+  const UNMAPPED = '.next/server/chunks/ssr/[root-of-the-server]__nomap._.js';
+
+  it('puts the folder before every in-app path, in the window and in what is sent, under one signature', async () => {
+    const { lines, exitCode, listed, sent } = await run([], { PHARGUS_REPO_SUBDIR: 'apps/web' });
+    expect(exitCode).toBe(0);
+    expect(listed?.frames).toEqual([
+      {
+        file: join(repo.app, 'lib', 'thrower.ts'),
+        line: 10,
+        column: 21,
+        function: 'd',
+        inApp: true,
+        path: 'apps/web/lib/thrower.ts',
+      },
+      {
+        file: repo.unmappedChunk,
+        line: 1,
+        column: 52,
+        function: 'd',
+        inApp: true,
+        path: `apps/web/${UNMAPPED}`,
+        unmapped: true,
+      },
+      expect.objectContaining({ file: repo.dependency, inApp: false }),
+      expect.objectContaining({ file: 'node:internal/timers', inApp: false }),
+    ]);
+    expect(sent?.frames).toEqual([
+      { inApp: true, path: 'apps/web/lib/thrower.ts', line: 10, column: 21, function: 'd' },
+      {
+        inApp: true,
+        path: `apps/web/${UNMAPPED}`,
+        line: 1,
+        column: 52,
+        function: 'd',
+        unmapped: true,
+      },
+      { inApp: false, function: 'dep' },
+      { inApp: false, function: 'tick' },
+    ]);
+    expect(sent?.signature).toBe(listed?.signature);
+    expect(sent?.signature).toBe(
+      errorSignature({ class: 'Error', frames: listed?.frames as never }).signature,
+    );
+    expect(lines.join('\n')).not.toMatch(/warning:/);
+  }, 30_000);
+
+  it('leaves the paths as they are without the setting', async () => {
+    const { lines, exitCode, listed, sent } = await run([]);
+    expect(exitCode).toBe(0);
+    expect(listed?.frames.map((frame) => frame.path)).toEqual([
+      'lib/thrower.ts',
+      UNMAPPED,
+      undefined,
+      undefined,
+    ]);
+    expect(sent?.frames[0]).toMatchObject({ path: 'lib/thrower.ts' });
+    expect(lines.join('\n')).not.toMatch(/warning:/);
+  }, 30_000);
+
+  it.each(['../x', '/abs'])(
+    'warns once about %s at start, keeps the paths and exits 0',
+    async (value) => {
+      const { lines, exitCode, sent } = await run(['--repo-subdir', value]);
+      expect(exitCode).toBe(0);
+      const warnings = lines.filter((line) => /^warning: PHARGUS_REPO_SUBDIR/.test(line));
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain(JSON.stringify(value));
+      expect(lines.indexOf(warnings[0] ?? '')).toBeLessThan(lines.indexOf(INPUT_ENDED));
+      expect(sent?.frames[0]).toMatchObject({ path: 'lib/thrower.ts' });
+      expect(sent?.frames[1]).toMatchObject({ path: UNMAPPED });
+    },
+    30_000,
+  );
+
+  it('warns about a bad value without a pharn.dev key and without --repo-root too', async () => {
+    const served = await serve(['serve', '--port', '0', writeCapture(writeRepo())], {
+      PHARGUS_REPO_SUBDIR: '../x',
+    });
+    await waitForLine(served.lines, INPUT_ENDED);
+    expect(await served.stop()).toBe(0);
+    expect(served.lines.filter((line) => line.startsWith('warning: '))).toHaveLength(1);
   }, 30_000);
 });

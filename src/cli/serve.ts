@@ -3,9 +3,14 @@ import { dirname } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { Readable, Writable } from 'node:stream';
 import { createErrorFrameSymbolizer, type ErrorFrameSymbolizer } from '../analyzer/index.js';
-import { createCollector, createNdjsonDecoder } from '../collector/index.js';
+import {
+  createCollector,
+  createNdjsonDecoder,
+  type SymbolizeErrorFrames,
+} from '../collector/index.js';
 import { createDashboardServer, type DashboardServer } from '../dashboard/index.js';
 import { createPharnExporter, type PharnExporter } from '../pharn/index.js';
+import { repoSubdirPrefixer } from '../shared/repo-subdir.js';
 import type { ServeOptions } from './args.js';
 import { openInput, type OpenedInput } from './input.js';
 import { createPassthrough } from './passthrough.js';
@@ -140,11 +145,17 @@ export async function runServe(
     }
   }
 
+  const inRepo = repoSubdirPrefixer(options.repoSubdir, (message) => write(`warning: ${message}`));
   // Error frames are mapped on a Worker Thread, off the collector's pipeline (CORE-523).
   const symbolizer: ErrorFrameSymbolizer | undefined =
     options.repoRoot === undefined
       ? undefined
       : createErrorFrameSymbolizer({ repoRoot: options.repoRoot });
+  // The folder is added here, before the collector computes any signature (CORE-1148).
+  const symbolizeErrorFrames: SymbolizeErrorFrames | undefined =
+    symbolizer === undefined
+      ? undefined
+      : async (frames) => inRepo(await symbolizer.symbolize(frames));
   const collector = createCollector({
     windowMs: options.windowMs,
     capacity: RING_CAPACITY,
@@ -153,7 +164,7 @@ export async function runServe(
     ...(options.persist === undefined
       ? {}
       : { persist: { path: options.persist, maxBytes: PERSIST_MAX_BYTES } }),
-    ...(symbolizer === undefined ? {} : { symbolizeErrorFrames: symbolizer.symbolize }),
+    ...(symbolizeErrorFrames === undefined ? {} : { symbolizeErrorFrames }),
     ...(rules === undefined
       ? {}
       : { rules: rules.rules, onRuleError: (error) => write(oneLine(error.message)) }),

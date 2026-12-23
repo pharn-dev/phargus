@@ -486,6 +486,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
     caller of a shared helper), when the class name changes, or when the same error is seen once
     with and once without in-app frames: a collector with a repository root and one without, or an
     error whose symbolization failed or was skipped (it keeps the agent's frames, without `inApp`).
+    It also splits once when `PHARGUS_REPO_SUBDIR` (or `--repo-subdir`) is set, changed or removed:
+    the paths the signature is built from change.
     A frame left `unmapped` names the built file and its function as built, so a minifier's names
     change with every build (flag `unmapped`); a plain JavaScript app with no source maps gets the
     flag too, although its names are stable.
@@ -728,8 +730,20 @@ a Vercel preview deployment; the evidence is in
   `process.cwd()`: `/var/task` on a Vercel function, the standalone folder under its `server.js`
   (which changes into its own directory). The map's `sources` (`../../../lib/thrower.ts`, relative
   to the chunk) resolve inside it to the repository path. A server started from another directory
-  needs `repoRoot` set. A monorepo, where the app is not at the repository root, was not checked:
-  paths are relative to `repoRoot`, and a source outside it is refused (unmapped).
+  needs `repoRoot` set.
+- **In a monorepo, name the app's folder.** Paths are relative to the root, so for an app in
+  `apps/web` they lack that folder. `PHARGUS_REPO_SUBDIR=apps/web` puts it before every in-app path
+  that `reportNextError` sends, and that `phargus serve` keeps and sends (there also
+  `--repo-subdir`). Phargus does not check that the folder exists or that it is the right one.
+  - The folder is always added, also when a path already starts with it. When the root is already
+    the root of the repository, leave the setting unset, or the folder appears twice.
+  - A path that is over 512 characters with the folder is left out: its frame is kept and sent as
+    not in-app (`inApp: false`). The other frames keep their paths.
+  - A source outside the root, such as a shared package in `../../packages/x`, is still refused
+    (unmapped). To map such code, use the repository as the root and leave the setting unset.
+  - Checked by tests on a fixture: a built Next.js chunk with its map, in `apps/web` of a temporary
+    repository. It was not checked on a real Vercel deployment with a Root Directory, where the
+    working directory decides what the paths start with. Look at the paths of the first error there.
 - **The cost is on the function's event loop, once per chunk per instance.** The first error that
   needs a chunk reads and parses its map on the calling thread: 12 to 22 ms under the standalone
   server on a laptop, about 55 ms on a cold Vercel instance (the dynamic import included). The

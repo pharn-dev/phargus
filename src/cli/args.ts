@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_MAX_LINE_BYTES, type AlertMetric, type AlertRule } from '../collector/index.js';
 import { isLoopbackHost } from '../dashboard/index.js';
+import { REPO_SUBDIR_VARIABLE } from '../shared/repo-subdir.js';
 
 /** A bad command line: reported as `phargus: <message>` and exit code 2, never with a stack. */
 export class UsageError extends Error {
@@ -35,6 +36,12 @@ export type ServeOptions = {
    * are symbolized relative to it. Undefined (symbolization off) without either.
    */
   repoRoot: string | undefined;
+  /**
+   * The app's folder in the repository from `--repo-subdir`, else `PHARGUS_REPO_SUBDIR`, as given:
+   * put before every in-app frame path. An empty flag names no folder and overrides the variable.
+   * Checked in `runServe`, where a bad value is a warning, never a usage error.
+   */
+  repoSubdir: string | undefined;
   /**
    * Absolute path of the window file from `--persist`, else a non-empty `PHARGUS_PERSIST`: closed
    * windows are appended to it and restored on start. Undefined (in memory only) without either.
@@ -220,6 +227,7 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
         alert: { type: 'string', multiple: true },
         rules: { type: 'string', multiple: true },
         'repo-root': { type: 'string' },
+        'repo-subdir': { type: 'string' },
         persist: { type: 'string' },
       },
     });
@@ -350,6 +358,7 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
       alerts,
       rules: rules.map((path) => resolve(path)),
       repoRoot: repoRootValue === undefined ? undefined : resolve(repoRootValue),
+      repoSubdir: values['repo-subdir'] ?? env[REPO_SUBDIR_VARIABLE],
       persist: persistValue === undefined ? undefined : resolve(persistValue),
       pharnKey: nonEmpty('PHARGUS_PHARN_KEY'),
       pharnUrl: nonEmpty('PHARGUS_PHARN_URL'),

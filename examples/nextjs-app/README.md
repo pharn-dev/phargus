@@ -74,6 +74,9 @@ export async function GET(): Promise<Response> {
 - On Vercel, a deployment whose `VERCEL_ENV` is not `production` (a preview) sends nothing unless
   `PHARGUS_PHARN_PREVIEW_KEY` is set, a separate key for the preview environment on pharn.dev.
 - The commit is `VERCEL_GIT_COMMIT_SHA` ("Automatically expose System Environment Variables" on).
+- In a monorepo, set `PHARGUS_REPO_SUBDIR` to the app's folder in the repository, the project's Root
+  Directory on Vercel (`apps/web`), so frame paths start at the root of the repository. Leave it unset
+  when the app is at that root.
 - `reportNextError` returns at once and is never awaited: its one request goes to the platform's
   `waitUntil`, so a route handler's 500 is not held back by the send, and a Server Component
   error's send is not frozen half-way after the response.

@@ -138,11 +138,11 @@ phargus/
   (`src/pharn`). The built agent holds no code that opens a connection (a test reads it).
 - `src/express` imports agent files only, never Express or its types (an ESLint rule enforces this).
   Express is a dev dependency, for its tests.
-- `src/cli` imports Node core plus the collector, dashboard, analyzer, pharn and plugin-runner
-  entrypoints only (the analyzer for error frame symbolization, which the collector takes as a
-  function; pharn for the opt-in link, created only when `PHARGUS_PHARN_KEY` is set; the plugin
-  runner for `--rules`, which the collector takes as rule runs and never imports itself); nothing
-  imports it.
+- `src/cli` imports Node core, the collector, dashboard, analyzer, pharn and plugin-runner
+  entrypoints, and `src/shared` only (the analyzer for error frame symbolization, which the
+  collector takes as a function; pharn for the opt-in link, created only when `PHARGUS_PHARN_KEY` is
+  set; the plugin runner for `--rules`, which the collector takes as rule runs and never imports
+  itself); nothing imports it.
 
 ---
 
