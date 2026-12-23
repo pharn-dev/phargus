@@ -515,7 +515,7 @@ describe('reportNextError', () => {
 });
 
 describe('@pharn-dev/phargus/pharn without the agent', () => {
-  it('importing the built entry and reporting an error starts neither the sampler nor request tracing', () => {
+  it('importing the built entry, reporting an error and counting a request starts no sampler, request tracing or timer', () => {
     for (const format of ['esm', 'cjs'] as const) {
       const entry = join(repoRoot, 'dist', format, 'pharn', 'index.js');
       // PROBE_ENTRY is the built entry. The script is fixed text, so a character in the path
@@ -530,6 +530,7 @@ const http = await import('node:http');
 const events = await import('node:events');
 const emit = http.Server.prototype.emit;
 m.reportNextError(new Error('x'), {}, {}, { env: {} });
+m.countRequest();
 process.stdout.write(JSON.stringify({
   agent: globalThis[Symbol.for('phargus.agent')] !== undefined,
   patched: http.Server.prototype.emit !== emit || emit !== events.EventEmitter.prototype.emit,
@@ -542,6 +543,7 @@ const http = require('node:http');
 const events = require('node:events');
 const emit = http.Server.prototype.emit;
 m.reportNextError(new Error('x'), {}, {}, { env: {} });
+m.countRequest();
 process.stdout.write(JSON.stringify({
   agent: globalThis[Symbol.for('phargus.agent')] !== undefined,
   patched: http.Server.prototype.emit !== emit || emit !== events.EventEmitter.prototype.emit,
@@ -550,7 +552,11 @@ process.stdout.write(JSON.stringify({
       const run = spawnSync(
         process.execPath,
         format === 'esm' ? ['--input-type=module', '-e', body] : ['-e', body],
-        { env: cliEnv({ PROBE_ENTRY: entry }), encoding: 'utf8', timeout: 30_000 },
+        {
+          env: cliEnv({ PROBE_ENTRY: entry, PHARGUS_PHARN_KEY: KEY }),
+          encoding: 'utf8',
+          timeout: 30_000,
+        },
       );
       expect(run.stderr).toBe('');
       expect(JSON.parse(run.stdout)).toEqual({ agent: false, patched: false, timers: [] });

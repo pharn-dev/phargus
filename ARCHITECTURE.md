@@ -150,7 +150,9 @@ with an alert rule.
    builder and one-request sender are exported for an in-process reporter where there is no pipe
    (a serverless function), and `reportNextError` is that reporter for Next.js `onRequestError`:
    in the app's process, one request per error, handed to the platform's `waitUntil` and never
-   awaited by the hook. It imports agent files (the error record and commit readers) but not the
+   awaited by the hook. `countRequest` counts the instance's requests, which go with the next error
+   or on their own at most once a minute; both use the one send in `src/pharn/in-process.ts`. It
+   imports agent files (the error record and commit readers) but not the
    agent entry, so it starts no sampler and no request tracing. `@pharn-dev/phargus/plugin-runner` runs
    rules in a sandboxed child process. The collector schedules them when it is given `rules`, each an
    id and a `run` function (`phargus serve --rules` builds them from a plugin runner): when a window

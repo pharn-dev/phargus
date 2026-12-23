@@ -182,6 +182,8 @@ Status legend:
   maps were shipped (`addNextServerSourceMapsToTraces`), else at their built position flagged
   `unmapped`, nothing sent from a
   non-production `VERCEL_ENV` without its own preview key; it starts neither sampler nor tracing.
+  `countRequest()`, called once per request, gives such a deploy an error rate: the instance's
+  request count goes with the next error, or on its own at most once a minute (CORE-1140).
 
 ## 5. Dashboard
 

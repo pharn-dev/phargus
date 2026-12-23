@@ -16,4 +16,5 @@ export {
   type PharnPayloadTraffic,
   type PharnTrafficInput,
 } from './payload.js';
+export { countRequest } from './in-process.js';
 export { reportNextError, type NextErrorReporterOptions } from './next.js';

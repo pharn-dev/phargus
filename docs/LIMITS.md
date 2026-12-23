@@ -618,7 +618,8 @@ until a key is set, and it sends error locations only, so by design it cannot te
   land in the interval of the window that reports them, which can be one interval after the
   requests; two processes of the same commit read by one collector at the same time mix their
   counters, and a collector attached to an agent that had already dropped spans counts those drops
-  in its first interval.
+  in its first interval. On a serverless function the count is one of `countRequest` calls instead
+  (section 7).
 - **Without `--repo-root`, no frame has a location.** A frame is sent with a path only when the
   collector marked it in-app; without a repository root every frame is sent with its function name
   alone, and the signature falls back to file basenames (section 3). `phargus serve` warns about it
@@ -644,7 +645,8 @@ Only the frame mapping in section 8 was checked on Vercel itself.
 - **A Next.js app run as a server is supported.** Under `next start` or the `output: 'standalone'`
   `server.js`, the agent loads from `instrumentation.ts` `register()` (dynamic import, guarded by
   `NEXT_RUNTIME === 'nodejs'`), samples, and traces requests like any `node:http` server.
-- **On a serverless function (Vercel, AWS Lambda and the like) only errors are supported.** There is
+- **On a serverless function (Vercel, AWS Lambda and the like) only errors, and request counts where
+  the code calls `countRequest`, are supported.** There is
   no pipe into `phargus serve`: sample and span lines go to the function's log. A suspended instance
   runs no timer; the first sample after it resumes reports the suspension as `suspendedMs`, not as
   event-loop delay, when it lasted longer than the bound in section 9 (5 s at the default
@@ -656,13 +658,33 @@ Only the frame mapping in section 8 was checked on Vercel itself.
   (`@pharn-dev/phargus/pharn`, CORE-548) therefore never makes the hook wait: it hands its one
   request to the platform's `waitUntil` (`@vercel/request-context`). Where a platform offers no
   `waitUntil`, the request runs on its own for at most 5 s and an instance frozen first loses it.
-  It sends at most 10 requests at once per instance; an error past that is not sent. It maps its
+  It sends at most 10 errors at once per instance; an error past that is not sent. It maps its
   frames in-process through the `.map` next to each chunk, which the function has only when
   `addNextServerSourceMapsToTraces` ran at build time; without it every chunk frame is sent at its
   built position, flagged `unmapped` (section 8). From a Vercel
   deployment whose `VERCEL_ENV` is not `production` it sends nothing without a separate preview key.
   Checked locally under `next start` (examples/nextjs-app); the send and the mapping were also run
   on a Vercel preview (section 8).
+- **Which deploys have an error rate.** One whose request counts are sent: a server piped into
+  `phargus serve` with a key (section 6), and a Next.js app on a function whose code calls
+  `countRequest` (`@pharn-dev/phargus/pharn`, CORE-1140). With `reportNextError` alone, in the Edge
+  runtime, or on a function without Next.js, no count is sent and there is no error rate. On a
+  function the rate is approximate:
+  - **The last counts of an instance are lost.** There is no timer to rely on, so counts wait for the
+    next error, or for a request counted a minute or more after the first unsent one. An instance
+    that is reclaimed first loses them; one that served a single healthy request reports nothing.
+    Errors are sent at once, so the rate reads high, most of all with many short-lived instances.
+    The loss is not known to the instance, so it is not marked as a lower bound.
+  - **Only code that calls it is counted.** Static and cached responses, a CDN's, and the Edge
+    runtime's are not. An error from code that does not call it is still sent, so the rate can
+    pass 100 %.
+  - **It counts calls, not requests.** Call it once per request, in code that runs per request: a
+    route handler, a Server Action, a page with `dynamic = 'force-dynamic'` or after
+    `await connection()`. Elsewhere it counts renders. During `next build` it counts nothing.
+  - **Delivery is one attempt.** Counts of a send that failed with a network error, a timeout, a
+    5xx, a 408 or a 429 go with a later one, and are counted twice when the intake had stored them
+    before the timeout. Counts of a refused send (a 401, another 4xx) are lost with it.
+  - The counts are tested against a local intake and were checked under `next start`, not on Vercel.
 - **Frames point into bundled chunks.** They map back to the source file and line only through the
   chunk's `.map` file. Next.js writes server maps by default, but the standalone output and a Vercel
   function leave the chunk maps out unless a build step adds them (section 8).

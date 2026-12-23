@@ -32,6 +32,12 @@ All notable changes to Phargus are recorded here. The format follows
   the commit or pull request that caused it (CORE-1141). The pharn.dev exporter counts the accepted
   requests whose errors had no in-app frame in the new `noInAppFrames`, and the dashboard's header
   shows the count, through the new `pharn` option of `createDashboardServer`.
+- `countRequest()` in `@pharn-dev/phargus/pharn`: call it once per request in a Next.js app on a
+  serverless function, and pharn.dev gets the commit's request count beside its errors, so the deploy
+  has an error rate (CORE-1140). The count goes with the next `reportNextError`, or on its own at most
+  once a minute, never one network request per request. The payload schema is unchanged. The count is
+  approximate: an instance reclaimed before its next send loses its last counts (`docs/LIMITS.md`
+  section 7).
 - `profile: 'metadata'` on both OTLP exporters, `toOtlpMetrics` and `toOtlpTraces` (CORE-1130): no
   `url.path`, `host.name` or `process.pid`, and a span named by its method, plus its route template
   (also `http.route`) when it has one that does not look private (an email address, a query, a UUID, a

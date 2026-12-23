@@ -47,6 +47,8 @@ sends **error locations only**.
 From phase 3 also, per commit: the number of requests served and the number the agent could not
 count, both as counts. Built (CORE-527) as the payload's optional `traffic` list: per commit,
 `requests`, `dropped` and `lowerBound: true` when `dropped` is above 0; no path, method or status.
+Built for the in-process reporter too (CORE-1140): `countRequest` counts the requests of a
+serverless instance, sent in the same field.
 
 ## Never sent
 
@@ -87,6 +89,7 @@ without changing the payload.
 - The guarantees above are enforced by tests:
   - no key, no connection: `src/pharn/pharn-exporter.integration.test.ts` ("without a key"),
     `src/pharn/next-reporter.integration.test.ts` ("with no key configured"),
+    `src/pharn/count-request.integration.test.ts` ("counts nothing and never calls fetch"),
     `src/cli/serve-pharn.integration.test.ts` and `src/cli/serve-pharn-e2e.integration.test.ts`;
   - the agent entry holds no connection code: `src/release/agent-no-connection.integration.test.ts`;
   - the allow-list, and a message, request path and local variable never sent:
