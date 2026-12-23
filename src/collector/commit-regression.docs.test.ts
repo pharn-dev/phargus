@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { repoRoot } from '../../test/support.js';
@@ -20,6 +20,15 @@ function section(doc: string, heading: string): string {
   return start === -1 ? '' : doc.slice(start, end === -1 ? undefined : end);
 }
 
+/** Markdown on one line, so that a phrase matches wherever the text wraps. */
+function unwrapped(text: string): string {
+  return text.replace(/\s+/g, ' ');
+}
+
+const features = section(
+  readFileSync(join(repoRoot, 'FEATURES.md'), 'utf8'),
+  '## 4. Data pipeline & export',
+);
 const limits = section(
   readFileSync(join(repoRoot, 'docs', 'LIMITS.md'), 'utf8'),
   '## 10. A regression tied to a commit',
@@ -57,5 +66,26 @@ describe('docs — a regression tied to a commit', () => {
     expect(routes).toContain('at least 5 ms');
     expect(routes).toContain(`${String(MAX_WINDOW_ROUTES)} templates`);
     expect(routes).toContain(`${String(MAX_ROUTE_DURATIONS)} durations`);
+  });
+
+  it('CORE-1308: each doc says `phargus serve` keeps the previous commit only with --persist', () => {
+    for (const doc of [features, limits, api]) {
+      expect(unwrapped(doc)).toMatch(
+        /`phargus serve` [^.]*(needs|only when|only with) `--persist( <file>)?` \(or `PHARGUS_PERSIST`\)[^.]* restart/,
+      );
+    }
+  });
+
+  it('CORE-1308: no current doc says `phargus serve` keeps no window file', () => {
+    // CHANGELOG.md, docs/reviews and docs/decisions are records: they may quote an old claim.
+    const wrong = ['.', 'docs'].flatMap((dir) =>
+      readdirSync(join(repoRoot, dir))
+        .filter((name) => name.endsWith('.md') && name !== 'CHANGELOG.md')
+        .map((name) => join(dir, name))
+        .filter((path) =>
+          unwrapped(readFileSync(join(repoRoot, path), 'utf8')).includes('keeps no window file'),
+        ),
+    );
+    expect(wrong).toEqual([]);
   });
 });

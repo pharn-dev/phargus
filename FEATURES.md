@@ -145,8 +145,8 @@ Status legend:
   windows the collector keeps, and says `regression`, `no-regression` or `not-enough-data` (under 20
   windows per commit), advisory. It compares request time the same way for each route template the
   spans carry (§2), from the medians each window keeps in `routes` (at most 64 templates per window);
-  requests without a template are not compared. `phargus serve` needs `--persist` to still have the
-  previous commit's windows after a restart.
+  requests without a template are not compared. `phargus serve` needs `--persist` (or
+  `PHARGUS_PERSIST`) to still have the previous commit's windows after a restart.
 - ✅ Shared-stdout tolerance: `createNdjsonDecoder` (bounded line memory) and the collector's record
   guard skip, and count, lines and records that are not agent data instead of failing.
 - ✅ OpenTelemetry export of windows (metrics) and spans (traces) as OTLP/HTTP JSON, in

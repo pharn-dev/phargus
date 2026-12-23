@@ -481,8 +481,8 @@ never its `path`, which holds ids: requests without a template are not compared,
 absent when no window of either commit saw one.
 
 `phargus serve` reads one process, so it has a previous commit to compare with only with
-`--persist <file>`, which keeps the windows across a restart. A collector of your own needs `persist` too, or
-must consume each run. What a regression can and cannot tell you is in
+`--persist <file>` (or `PHARGUS_PERSIST`), which keeps the windows across a restart. A collector of
+your own needs `persist` too, or must consume each run. What a regression can and cannot tell you is in
 [`LIMITS.md`](./LIMITS.md) section 10.
 
 **Error frames.** The agent writes each frame's built position (`file`, `line`, `column`,
