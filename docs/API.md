@@ -1121,7 +1121,7 @@ leave them out, register this instead:
 
 ```js
 app.use((err, req, res, next) =>
-  err.status < 500 ? next(err) : errorMiddleware(err, req, res, next),
+  err.status >= 400 && err.status < 500 ? next(err) : errorMiddleware(err, req, res, next),
 );
 ```
 

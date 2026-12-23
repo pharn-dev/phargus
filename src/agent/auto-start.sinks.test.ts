@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, get } from 'node:http';
 import type { IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -82,7 +82,7 @@ describe('startAgentOnce: captureError and recordRoute sinks (CORE-1135)', () =>
     await new Promise<void>((resolve) => server.close(() => resolve()));
 
     const lines = (): string[] =>
-      readFileSync(output, 'utf8')
+      (existsSync(output) ? readFileSync(output, 'utf8') : '')
         .split('\n')
         .filter((line) => line.includes('"type":"error"'));
     await until(() => lines().length > 0, 'the agent wrote the error');

@@ -76,9 +76,9 @@ Status legend:
   span marked `aborted: true`, shown as an error in the waterfall and in OTLP. Outgoing requests
   and other entry points get no span.
 - 🟡 Route templates: with the middlewares of `@pharn-dev/phargus/express`, a request's span and error
-  lines carry `route` when a route matched: its pattern as the app declares it (`/users/:id`), not the
-  path of the request. Missing: the mount path of a mounted router, other frameworks, and any use of it
-  on the dashboard or in OTLP.
+  lines carry `route` when a route had matched by the time the line is written: its pattern as the app
+  declares it (`/users/:id`), not the path of the request. Missing: the mount path of a mounted
+  router, other frameworks, and any use of it on the dashboard or in OTLP.
 - ✅ Loss accounting: bounded output lanes with `dropped: { samples, spans }` on every sample line,
   plus `errors` (handled errors over `captureError`'s cap) once it is above 0.
 - ✅ Uncaught errors: an uncaught exception or unhandled rejection is written as one `error` line
