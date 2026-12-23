@@ -16,7 +16,7 @@ npm run build
 node examples/express-app/index.mjs
 ```
 
-The example has no `package.json` of its own: `@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector` and `@pharn-dev/phargus/dashboard`
+The example has no `package.json` of its own: `@pharn-dev/phargus/agent`, `@pharn-dev/phargus/express`, `@pharn-dev/phargus/collector` and `@pharn-dev/phargus/dashboard`
 resolve through the root package's `exports`, so they need the build above.
 
 It starts two processes. `app.mjs` is the monitored app: it loads the agent, which writes NDJSON to
@@ -58,19 +58,24 @@ mode; `index.mjs` is the version that configures one.
 - `GET /fast` answers 200 at once.
 - `GET /slow` blocks the event loop for about 200 ms, then answers 200. This shows up as event loop
   lag in the dashboard and trips the alert.
-- `GET /error` throws. An error middleware shaped like Express's hands the error to `captureError`
-  and passes it on, and the app answers 500. The dashboard lists it under errors with origin
-  `handled` and the trace id of the request's span. In an Express app the middleware is these
-  lines, registered after your routes:
+- `GET /error` throws. The app calls `errorMiddleware` from `@pharn-dev/phargus/express` the way
+  Express does: it records the error as `captureError` does and passes it on, and the app
+  answers 500. The dashboard lists it under errors with origin `handled` and the trace id of the
+  request's span. In an Express app you register it after your routes, and `requestMiddleware` before
+  them:
 
   ```js
-  import { captureError } from '@pharn-dev/phargus/agent';
+  import '@pharn-dev/phargus/agent'; // first, so the agent is running
+  import { errorMiddleware, requestMiddleware } from '@pharn-dev/phargus/express';
 
-  app.use((err, req, res, next) => {
-    captureError(err);
-    next(err);
-  });
+  app.use(requestMiddleware);
+  // ... your routes
+  app.use(errorMiddleware);
   ```
+
+  `requestMiddleware` adds the matched route's pattern to spans and errors. This app has no Express
+  router, so its lines carry no `route`. See
+  [`docs/API.md`](../../docs/API.md#pharn-devphargusexpress).
 
 - Anything else answers 404.
 

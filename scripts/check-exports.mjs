@@ -95,6 +95,7 @@ const EXPECTED_EXPORTS = {
     'createPharnSender',
     'reportNextError',
   ],
+  './express': ['errorMiddleware', 'requestMiddleware'],
 };
 
 const exportedSubpaths = Object.keys(pkg.exports).filter((subpath) => subpath !== './package.json');

@@ -32,6 +32,8 @@ with an alert rule.
 │  │  written synchronously before the process exits         │
 │  ├─ captureError(): a handled error line (rate-capped),    │
 │  │  queued in the sample lane                              │
+│  ├─ route template per request, from @pharn-dev/phargus/   │
+│  │  express (opt-in middlewares), on spans and errors      │
 │  └─ NDJSON exporter: sample lane + span lane, each bounded │
 │     drop-oldest, one pipeline() to stdout or a file        │
 └─────────────────────────────┬──────────────────────────────┘
@@ -89,7 +91,9 @@ with an alert rule.
    `captureError` (from a framework's error handler): the same line with origin `handled`, queued
    in the sample lane (the process is not exiting), at most 10 a second, the rest counted in the
    sample line's `dropped.errors`. It is found through a `globalThis` symbol, so a copy loaded
-   through the other module format reaches the agent the first copy started.
+   through the other module format reaches the agent the first copy started. A framework integration
+   (`src/express`) can also name the route that serves a request; the agent writes it as `route` on
+   the request's span and errors (see "Framework integrations" below).
 2. **Transport out of the agent.** Each tick drains the span buffer (`spanBuffer`, default 1024 spans) into the span
    lane, then queues one sample line in the sample lane. Both lanes are bounded by `queueBound`
    and drop their oldest line when full; sample lines are always written before span lines, so
@@ -184,6 +188,8 @@ with an alert rule.
   builder, sender and collector listener. Node core and this package's own files only (it reuses
   the collector's error signature and request helpers); an ESLint rule enforces this. The agent never
   imports it, and a test reads the built agent to prove it holds no code that opens a connection.
+- `src/express` (`@pharn-dev/phargus/express`) — the opt-in Express middlewares. Imports agent files
+  only, never Express or its types; an ESLint rule enforces this. The agent never imports it.
 - `src/cli` — the `phargus` executable (`phargus serve`). Node core plus the collector, dashboard,
   analyzer, pharn and plugin-runner entrypoints (`../collector/index.js`, `../dashboard/index.js`,
   `../analyzer/index.js`, `../pharn/index.js`, `../plugin-runner/index.js`) only; an ESLint rule enforces this. The
@@ -200,6 +206,41 @@ an `exports` subpath, and the agent never imports it.
 
 Other modules may import agent files directly (the collector, dashboard and otel share
 `src/agent/bounded-queue.ts`); the agent never imports theirs.
+
+---
+
+## Framework integrations
+
+The agent knows no framework. An integration is a module of its own that runs in the monitored
+process and hands the agent two things: the error a framework caught, and the route template of the
+request. `src/express` is the first one. Any integration follows this contract:
+
+- **Import only `captureRequestError` (`src/agent/capture-error.ts`) and `recordRoute`
+  (`src/agent/record-route.ts`)**, never the agent entry (which starts the agent), the framework or
+  its types. The framework's objects are described by the few fields that are read.
+  Both functions are internal: neither is an export of `@pharn-dev/phargus/agent`.
+- **Call `recordRoute(request, source)` early, with the request object the `node:http` server
+  emitted**, not a wrapper (`request.raw` in Fastify). The agent finds the request's trace from it, so
+  the async context does not matter. `source` is a function that returns the template or `undefined`.
+  The agent calls it when it writes the request's span or one of its errors, so it may be registered
+  before the framework has matched a route, and drops it when the span is written. After that, or for
+  an object the agent did not see, the call does nothing. No `finish` or `close` listener is needed.
+- **Return only the pattern the developer declared, never text from the request.** When the framework
+  offers part of the route only as request text, leave that part out and document it. Return
+  `undefined` when no route matched. The agent ignores a value that is not a string, an empty one and
+  a source that throws, and cuts the rest to 256 characters.
+- **Then call `captureRequestError(error, request)`** and pass the error on: the framework's own
+  handling must not change. The line gets the request's trace id and route in any async context; once
+  the request's span is written it uses the current trace.
+- **A framework that does not hand over that request** (Next.js `onRequestError`, a Lambda handler)
+  calls `captureError(error)`, from the same file: its line uses the current trace and names no route
+  of its own.
+- **Do nothing while the agent is off.** `captureRequestError` and `recordRoute` are no-ops then, so an
+  integration needs no check. Both find the running agent through a `globalThis` symbol, so either
+  module format works.
+
+What `@pharn-dev/phargus/express` records for each kind of route is in
+[`docs/API.md`](./docs/API.md#pharn-devphargusexpress).
 
 ---
 
@@ -225,9 +266,9 @@ Other modules may import agent files directly (the collector, dashboard and otel
 
 ## Build & module setup
 
-- One npm package (`@pharn-dev/phargus`); the seven modules live under `src/` and are exposed as subpath
+- One npm package (`@pharn-dev/phargus`); the eight modules live under `src/` and are exposed as subpath
   exports (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`, `@pharn-dev/phargus/analyzer`, `@pharn-dev/phargus/dashboard`,
-  `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`, `@pharn-dev/phargus/pharn`).
+  `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`, `@pharn-dev/phargus/pharn`, `@pharn-dev/phargus/express`).
 - `tsconfig.base.json` (strict) shared by two builds: `tsconfig.esm.json` →
   `dist/esm`, `tsconfig.cjs.json` → `dist/cjs` (`npm run build`).
 - Every subpath ships dual ESM + CJS with a correct `exports` entry (separate types per format).

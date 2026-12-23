@@ -42,7 +42,7 @@ describe('error monitor', () => {
     });
     try {
       monitor.setTarget({ output: file, stdout: new PassThrough(), includeMessage: false });
-      runInTrace('b'.repeat(32), () => {
+      runInTrace({ traceId: 'b'.repeat(32), route: () => '/users/:id' }, () => {
         emitMonitor(new RangeError('bad'), 'uncaughtException');
       });
       emitMonitor(new Error('later'), 'unhandledRejection');
@@ -56,11 +56,13 @@ describe('error monitor', () => {
       origin: 'uncaught',
       class: 'RangeError',
       traceId: 'b'.repeat(32),
+      route: '/users/:id',
     });
     expect(first?.frames.length).toBeGreaterThan(0);
     expect(first).not.toHaveProperty('message');
     expect(second).toMatchObject({ origin: 'rejection', class: 'Error' });
     expect(second).not.toHaveProperty('traceId');
+    expect(second).not.toHaveProperty('route');
     if (process.platform !== 'win32') {
       expect(statSync(file).mode & 0o777).toBe(0o600);
     }

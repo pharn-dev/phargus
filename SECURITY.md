@@ -12,8 +12,9 @@ repository.
 
 ## What Phargus is, and its security surface
 
-Phargus is a single npm package with six subpath exports (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`,
-`@pharn-dev/phargus/analyzer`, `@pharn-dev/phargus/dashboard`, `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`). Its security-relevant
+Phargus is a single npm package with eight subpath exports (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`,
+`@pharn-dev/phargus/analyzer`, `@pharn-dev/phargus/dashboard`, `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`,
+`@pharn-dev/phargus/pharn`, `@pharn-dev/phargus/express`). Its security-relevant
 surface is:
 
 - **The dashboard and SSE endpoint** — an HTTP server in whichever process you start it in (the

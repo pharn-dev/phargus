@@ -17,7 +17,7 @@ import {
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
 
 /** Error-record fields the decision lists as never sent. */
-const NEVER_SENT_ERROR_FIELDS = ['type', 'pid', 'timestamp', 'message', 'traceId'];
+const NEVER_SENT_ERROR_FIELDS = ['type', 'pid', 'timestamp', 'message', 'traceId', 'route'];
 /** Frame fields never sent: `file` is absolute. */
 const NEVER_SENT_FRAME_FIELDS = ['file'];
 /** The fields a group adds to the allow-listed error fields. */
@@ -43,6 +43,7 @@ const EVERY_FIELD = {
   code: 'ERR_USER',
   message: 'user alice@example.com not found',
   traceId: '0123456789abcdef0123456789abcdef',
+  route: '/users/:id',
   frames: [{ ...IN_APP_FRAME, extra: 'not on the type' } as ErrorFrame],
   commit: COMMIT,
   extra: 'not on the type',

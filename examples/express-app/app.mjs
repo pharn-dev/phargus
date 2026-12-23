@@ -1,4 +1,5 @@
-import { captureError } from '@pharn-dev/phargus/agent';
+import '@pharn-dev/phargus/agent';
+import { errorMiddleware } from '@pharn-dev/phargus/express';
 import { createServer } from 'node:http';
 import { performance } from 'node:perf_hooks';
 
@@ -52,13 +53,6 @@ function handle(req, res) {
   }
 }
 
-// The captureError recipe for Express, verbatim: an error middleware (four arguments, registered
-// last with `app.use(reportErrors)`) that hands the error to the agent and passes it on.
-function reportErrors(err, req, res, next) {
-  captureError(err);
-  next(err);
-}
-
 // What Express does after the last error middleware calls next(err): answer 500, or end a response
 // that has already started. `err` is the value `next(err)` passes on; the response does not
 // include it.
@@ -85,11 +79,12 @@ if (port === undefined) {
   process.exitCode = 1;
 } else {
   const server = createServer((req, res) => {
-    // Express runs the error middleware when a route handler throws; this app does the same.
+    // In an Express app: `app.use(errorMiddleware)` after the routes. Express runs it when a route
+    // handler throws; this node:http app calls it the same way.
     try {
       handle(req, res);
     } catch (err) {
-      reportErrors(err, req, res, finalHandler(res));
+      errorMiddleware(err, req, res, finalHandler(res));
     }
   });
 

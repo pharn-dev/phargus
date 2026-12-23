@@ -51,6 +51,11 @@ export type ErrorRecord = {
   message?: string;
   /** The trace id of the request in progress when the error was recorded. */
   traceId?: string;
+  /**
+   * The template of the route that request matched (`/users/:id`), at most 256 characters. Set only
+   * when a framework integration recorded one.
+   */
+  route?: string;
   /** At most MAX_ERROR_FRAMES frames, innermost first. */
   frames: ErrorFrame[];
   /**
@@ -197,6 +202,8 @@ export type BuildErrorRecordOptions = {
   timestamp: number;
   /** The trace in progress, if any. */
   traceId?: string | undefined;
+  /** The route template recorded for the request in progress, if any. */
+  route?: string | undefined;
   /** Whether the record carries the message. Off by default: a message can hold user data. */
   includeMessage?: boolean;
 };
@@ -221,6 +228,7 @@ export function buildErrorRecord(value: unknown, options: BuildErrorRecordOption
     ...(typeof code === 'string' && ERROR_CODE_PATTERN.test(code) ? { code } : {}),
     ...(typeof message === 'string' ? { message: cut(message, MAX_ERROR_MESSAGE_LENGTH) } : {}),
     ...(options.traceId === undefined ? {} : { traceId: options.traceId }),
+    ...(options.route === undefined ? {} : { route: options.route }),
     frames: typeof stack === 'string' ? parseStackFrames(stack) : [],
   };
 }

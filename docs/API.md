@@ -53,7 +53,9 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `ErrorFrame` — one stack frame of an error line: `file`, `line`, `column` and, when named,
   `function`
 - `ErrorOrigin` — how an error reached the agent: `uncaught`, `rejection` or `handled`
-- `ErrorRecord` — an error as it appears in the NDJSON stream (`type: "error"`)
+- `ErrorRecord` — an error as it appears in the NDJSON stream (`type: "error"`). `route` is the
+  request's route template, present only when an integration recorded one (see
+  [`@pharn-dev/phargus/express`](#pharn-devphargusexpress))
 - `EventLoopSample` — one event loop delay reading
 - `GcSample` — one garbage collection reading
 - `HeaderRecord` — the NDJSON header line (`type: "header"`): the commit the process runs, written
@@ -63,8 +65,10 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `HeapSpaceEntry` — one V8 heap space reading
 - `HeapSpaceSample` — all heap spaces at one moment
 - `MemorySample` — one memory reading
-- `SpanRecord` — a trace span as it appears in the NDJSON stream
-- `TraceSpan` — a finished HTTP request span
+- `SpanRecord` — a trace span as it appears in the NDJSON stream, with the optional `route` of
+  `TraceSpan`
+- `TraceSpan` — a finished HTTP request span. `route` is the request's route template, optional as on
+  `ErrorRecord`; `path` is still the path as requested
 
 ### Reporting handled errors: `captureError`
 
@@ -96,20 +100,32 @@ that request's span. It:
   are counted, cumulatively, in `dropped.errors` on every later sample line (the field appears once
   it is above 0), and the dashboard shows the count next to the agent's other drops. A hot loop
   that calls it costs one counter increment per call past the cap.
+- writes the same error object once per request, or once per `runWithTrace` call: a repeat there
+  writes nothing and is not counted as dropped, so an error your code reports and then passes to an
+  error middleware appears once. [`LIMITS.md`](./LIMITS.md) section 3 lists the repeats it cannot
+  see.
 - costs nothing until it is called: no request path is patched for it.
 - works from either format: a `require()`d copy reaches the agent an `import` started.
 
 The message is left out unless `errorMessages` is on, as for uncaught errors.
 
-**Express** — an error middleware, registered after your routes. Covered by
-[`examples/express-app`](../examples/express-app/), whose `GET /error` throws:
+**Express** — two middlewares from `@pharn-dev/phargus/express`, which also record the route
+template:
 
 ```js
-app.use((err, req, res, next) => {
-  captureError(err);
-  next(err); // Express's default handler still answers 500
-});
+import '@pharn-dev/phargus/agent'; // first, so the agent is running
+import { errorMiddleware, requestMiddleware } from '@pharn-dev/phargus/express';
+
+app.use(requestMiddleware); // before your routes
+// ... your routes
+app.use(errorMiddleware); // after your routes
 ```
+
+`errorMiddleware` is an error middleware, `(err, req, res, next)`, that reports the error as
+`captureError` does and then calls `next(err)`, so Express's default handler still answers 500. See
+[`@pharn-dev/phargus/express`](#pharn-devphargusexpress).
+[`examples/express-app`](../examples/express-app/) calls it from a `node:http` app, whose
+`GET /error` throws.
 
 **Fastify** — an `onError` hook. It runs before Fastify's error handler sends the 500. Covered by
 [`examples/fastify-app`](../examples/fastify-app/):
@@ -151,9 +167,8 @@ function the agent's output is not read by anything, so this recipe is for a Nex
 as a long-lived server (`next start`, or `output: 'standalone'`). On a serverless function, report
 errors with `reportNextError` from `@pharn-dev/phargus/pharn` instead (see that section).
 
-The examples run without Express, Fastify or Next installed: the repository adds no dependency for
-them. Each one is a `node:http` app whose hook has the framework's exact signature and is called the
-way the framework calls it.
+The examples do not import Express, Fastify or Next. Each one is a `node:http` app whose hook has the
+framework's exact signature and is called the way the framework calls it.
 
 ## `@pharn-dev/phargus/collector`
 
@@ -442,8 +457,9 @@ A commit's `value` is the lower median of its windows' values (an integer; `0` w
 The verdict is `not-enough-data` while either commit has fewer than 20 windows for the measure, never
 `no-regression`; with 20 or more each, it is `regression` when the running commit's median is at
 least 25 % above the previous one (`current × 100 ≥ previous × 125`, in integers) and at least the
-rise in the table above it, else `no-regression`. Request time per route is not compared: spans carry the raw
-path, which holds ids, and no route template; that waits for the application to name its routes.
+rise in the table above it, else `no-regression`. Request time per route is not compared: a span's `path` holds
+ids, and the comparison does not read its `route` template, which only an app with a framework
+integration records.
 `phargus serve` reads one process and keeps no window file, so it has no previous commit to
 compare with yet: the comparison needs a collector of your own with `persist`, or one that consumes
 each run. What a regression can and cannot tell you is in [`LIMITS.md`](./LIMITS.md) section 10.
@@ -970,8 +986,8 @@ object:
   left out, a function name outside it is left out of its frame, and an in-app frame whose path is
   outside it (a `..` segment, a leading `/`, a `\`, a `:`) is sent as `inApp: false`. A group whose
   class is outside the class grammar is not sent (and counted in `dropped`).
-- The message, the stack text, `traceId`, `pid`, request paths, variable values and an environment
-  name are never sent: they are not on the allow-list, whatever `PHARGUS_ERROR_MESSAGES` says.
+- The message, the stack text, `traceId`, `pid`, `route`, request paths, variable values and an
+  environment name are never sent: they are not on the allow-list, whatever `PHARGUS_ERROR_MESSAGES` says.
   The signature's `flags` are not sent either; a receiver can tell an `unmapped` frame from the
   frame itself.
 - `traffic` (optional) holds, per commit, counts only: `requests`, the spans the collector received,
@@ -1051,3 +1067,93 @@ patterns equal the builder's (`src/pharn/pharn-payload.test.ts`). To change it, 
 and the builder together, then copy the file to pharn-app; a breaking change is a new file,
 `production-errors.v2.json`. The `traffic` list (CORE-527) was added to version 1 as an optional
 field, with `groups` allowed to be empty, so every earlier body still validates.
+
+## `@pharn-dev/phargus/express`
+
+Two Express middlewares: one records which route served a request, the other reports the errors your
+routes throw. Express is not a dependency: this module never imports it. Importing it does not start
+the agent, so load `@pharn-dev/phargus/agent` too; while the agent is not running, both middlewares
+only call `next`.
+
+**Runtime exports**
+
+- `requestMiddleware` — `(req, res, next)`: puts the matched route's pattern on the request's span
+  and on its errors, as `route`
+- `errorMiddleware` — `(err, req, res, next)`: records the route, reports the error as `captureError`
+  does, for the request it was given, then calls `next(err)`
+
+It exports no types. Both functions fit `app.use` in `@types/express`.
+
+```js
+import '@pharn-dev/phargus/agent';
+import express from 'express';
+import { errorMiddleware, requestMiddleware } from '@pharn-dev/phargus/express';
+
+const app = express();
+app.use(requestMiddleware);
+
+app.get('/users/:id', async (req, res) => {
+  res.json(await loadUser(req.params.id));
+});
+
+app.use(errorMiddleware);
+```
+
+**Placement.** Register `requestMiddleware` before your routes, and `errorMiddleware` after them but
+before any error handler of your own that answers the request, since Express stops there. Pass the
+functions themselves; they take no options. `errorMiddleware` also works alone: it records the route
+of each request that fails, and the other requests' spans have no `route`. Alone, it has no route for
+an error your code already passed to `captureError`, or for one raised after the response finished.
+Register both.
+
+**Errors.** A handler that throws, one whose promise rejects (Express 5) and `next(err)` each give one
+`error` line with origin `handled`, the request's `traceId` and its `route`. This holds wherever
+`next(err)` is called from, a `data` or `end` listener on `req` included, until the response has
+finished. Express 4 does not forward a rejected promise: there, an async handler must catch its error
+and pass it to `next`. The response does not change: the error goes on to your next error handler, or
+to Express's default one. The rules of [`captureError`](#reporting-handled-errors-captureerror) apply:
+at most 10 handled error lines per second, and the same error object once per request or
+`runWithTrace` call.
+
+Every error that reaches the middleware is reported, those that end as a 4xx included. They share the
+10 lines a second, so a burst of bad requests can push out a 500 (counted in `dropped.errors`). To
+leave them out, register this instead:
+
+```js
+app.use((err, req, res, next) =>
+  err.status >= 400 && err.status < 500 ? next(err) : errorMiddleware(err, req, res, next),
+);
+```
+
+It goes by `err.status`, so it also leaves out an error that carries a 4xx status from an upstream
+call, even if your app answers 500.
+
+**The route template.** `route` is the path of the matched route as your code declares it
+(`req.route.path`), cut to 256 characters. It is absent when no route matched, or when the path is not
+a string, a regular expression or an array of them:
+
+| Case                                                                                                                                         | `route`                                                 |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `app.get('/users/:id')`                                                                                                                      | `/users/:id`                                            |
+| `app.use('/users', router)` with `router.get('/:id')`                                                                                        | `/:id`                                                  |
+| `app.use('/users/:userId', router)` with `router.get('/orders/:orderId')`                                                                    | `/orders/:orderId`                                      |
+| Nested routers and mounted apps                                                                                                              | the innermost route's own pattern                       |
+| `router.get('/')` or `router.get('')`                                                                                                        | `/`                                                     |
+| `app.get(['/a', '/b/:id'])`                                                                                                                  | `/a,/b/:id`: `req.route` does not say which one matched |
+| `app.get(/^\/fly$/)`                                                                                                                         | the regular expression's source, `/^\/fly$/`            |
+| A 404 where no route matched, `express.static`, an `app.use` handler, an automatic `OPTIONS` answer, an error before a match                 | absent                                                  |
+| A route matched, then something else answered: it called `next()`, or a `HEAD` request met a path that has only, say, a `POST` route (a 404) | the last matched route                                  |
+
+The mount path is left out because `req.route` does not have it and `req.baseUrl` has it only as the
+text of the request (`/users/42`), so `router.get('/:id')` mounted at `/users` and at
+`/orders` reads `/:id` in both.
+
+The middlewares never read `req.baseUrl`, `req.url`, `req.originalUrl` or `req.params`, so `route`
+holds no value from the request, unless your code puts one there: by setting `req.route` itself, or by
+declaring a route from request text. The span still has the raw `path`.
+
+**Where it goes.** The collector keeps `route` on its spans and on the errors its windows list. The
+dashboard does not show it, and the OTLP export and the pharn.dev link do not send it.
+
+CI tests Express 5; Express 4 was checked by hand. [`LIMITS.md`](./LIMITS.md) section 3 says what a
+route template cannot tell you.

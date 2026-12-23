@@ -64,6 +64,8 @@ describe('record guard: only a well-formed span is stored (CORE-242)', () => {
     ['parentSpanId', 'short'],
     ['parentSpanId', 7],
     ['aborted', 'yes'],
+    ['route', 7],
+    ['route', null],
   ])('rejects %s = %j', (key, value) => {
     expect(classifyRecord({ ...SPAN, [key]: value })).toBe('malformed');
   });
@@ -92,7 +94,7 @@ describe('record guard: only a well-formed span is stored (CORE-242)', () => {
   it('never stores a string longer than 1,024 characters', async () => {
     const long = 'p'.repeat(200_000);
     const collector = await consume([
-      { ...SPAN, name: `GET ${long}`, method: long, path: `/${long}` },
+      { ...SPAN, name: `GET ${long}`, method: long, path: `/${long}`, route: `/${long}` },
     ]);
     const [stored] = collector.spans.snapshot();
     expect(stored).toBeDefined();
@@ -129,6 +131,11 @@ describe('record guard: only a well-formed span is stored (CORE-242)', () => {
     const collector = await consume(lines);
     expect(collector.spans.snapshot()).toEqual(lines);
     expect(collector.ignored).toBe(0);
+  });
+
+  it('keeps the route template of a span, and adds no route key to one without', async () => {
+    const collector = await consume([{ ...SPAN, route: '/users/:id' }, SPAN]);
+    expect(collector.spans.snapshot()).toEqual([{ ...SPAN, route: '/users/:id' }, SPAN]);
   });
 
   it('treats aborted: false as not aborted', () => {

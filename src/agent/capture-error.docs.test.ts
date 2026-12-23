@@ -23,6 +23,7 @@ describe('docs/API.md — captureError', () => {
     expect(section).toContain('dropped.errors');
     // Express error middleware, Fastify onError hook, Next.js instrumentation onRequestError.
     expect(section).toMatch(/\(err, req, res, next\)/);
+    expect(section).toContain('@pharn-dev/phargus/express');
     expect(section).toMatch(/addHook\('onError', async \(request, reply, error\)/);
     expect(section).toContain('instrumentation.ts');
     expect(section).toContain('onRequestError');

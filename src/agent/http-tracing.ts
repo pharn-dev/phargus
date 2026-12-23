@@ -2,7 +2,8 @@ import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { EventEmitter } from 'node:events';
 import { Server as HttpServer } from 'node:http';
 import { Server as HttpsServer } from 'node:https';
-import { disableTraceContext, runInTrace } from './context.js';
+import { disableTraceContext, runInTrace, settleRoute } from './context.js';
+import type { RouteSource, TraceStore } from './context.js';
 import { createSpanBuffer } from './span-buffer.js';
 import type { SpanBuffer, SpanDrain } from './span-buffer.js';
 import { newTraceId, parseTraceparent } from './trace-id.js';
@@ -12,7 +13,11 @@ export const DEFAULT_SPAN_BUFFER_SIZE = 1024;
 export type HttpTracingOptions = { spanBufferSize?: number };
 
 type Inflight = {
-  traceId: string;
+  /**
+   * The store the request's handlers run in. The span reads its route from here, because a
+   * response can finish or close outside the request's async context.
+   */
+  trace: TraceStore;
   startTimeMs: number;
   startNs: bigint;
   method: string;
@@ -68,7 +73,7 @@ function onStart(message: unknown): void {
     const queryAt = url.indexOf('?');
     const pathEnd = Math.min(queryAt === -1 ? url.length : queryAt, MAX_PATH_CHARS);
     inflight.set(request, {
-      traceId: parent?.traceId ?? newTraceId(),
+      trace: { traceId: parent?.traceId ?? newTraceId(), route: undefined },
       startTimeMs: Date.now(),
       startNs: process.hrtime.bigint(),
       method: typeof request.method === 'string' ? request.method : '',
@@ -93,11 +98,18 @@ function onClose(this: unknown): void {
 
 function onResponseClose(response: unknown): void {
   try {
-    if (!enabled || !isObject(response) || !isObject(response.req)) {
+    if (!isObject(response) || !isObject(response.req)) {
       return;
     }
     const entry = inflight.get(response.req);
     if (entry === undefined) {
+      return;
+    }
+    if (!enabled) {
+      // Tracing was switched off while the request ran, so it gets no span. Its trace can outlive it
+      // (a pooled connection it opened), so the source, which holds the request, goes now.
+      inflight.delete(response.req);
+      entry.trace.route = undefined;
       return;
     }
     const statusCode =
@@ -136,7 +148,7 @@ function recordSpan(request: object, entry: Inflight, statusCode: number, aborte
   const elapsed = Number(process.hrtime.bigint() - entry.startNs);
   // The span id is made here, as bytes in the buffer: nothing reads it while the request runs.
   buffer.record(
-    entry.traceId,
+    entry.trace.traceId,
     entry.method,
     entry.path,
     statusCode,
@@ -144,7 +156,24 @@ function recordSpan(request: object, entry: Inflight, statusCode: number, aborte
     Math.min(Math.max(elapsed, 0), Number.MAX_SAFE_INTEGER),
     aborted,
     entry.parentSpanId,
+    settleRoute(entry.trace),
   );
+}
+
+/**
+ * The trace of a request in flight. Undefined once its span is written, while tracing is off, and
+ * for an object the tracer did not see (a wrapper around the request).
+ */
+export function requestTrace(request: object): TraceStore | undefined {
+  return enabled ? inflight.get(request)?.trace : undefined;
+}
+
+/** Set where a request in flight reads its route from; a late call keeps nothing. */
+export function setRequestRoute(request: object, source: RouteSource): void {
+  const trace = requestTrace(request);
+  if (trace !== undefined) {
+    trace.route = source;
+  }
 }
 
 // ---- `emit` wrap -----------------------------------------------------------------------------
@@ -183,7 +212,7 @@ function patchEmit(proto: object): void {
       if (entry === undefined) {
         return Reflect.apply(next, this, args) as boolean;
       }
-      return runInTrace(entry.traceId, () => Reflect.apply(next, this, args) as boolean);
+      return runInTrace(entry.trace, () => Reflect.apply(next, this, args) as boolean);
     };
     Object.defineProperty(wrapper, 'length', { value: length, configurable: true });
     Object.defineProperty(proto, 'emit', {
@@ -254,6 +283,7 @@ export function setSpanBufferSize(size: number): void {
       span.durationNs,
       span.aborted,
       span.parentSpanId,
+      span.route,
     );
   }
   carriedDrops += previous.dropped;

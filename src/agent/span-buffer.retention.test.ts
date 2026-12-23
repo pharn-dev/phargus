@@ -1,3 +1,6 @@
+import { setImmediate as nextTask } from 'node:timers/promises';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { createSpanBuffer, type SpanBuffer, type TraceSpan } from './span-buffer.js';
 
@@ -28,6 +31,7 @@ function record(buffer: SpanBuffer, span: TraceSpan): void {
     span.durationNs,
     span.aborted,
     span.parentSpanId,
+    span.route,
   );
 }
 
@@ -102,6 +106,43 @@ describe('span buffer — keeps span fields, not span objects', () => {
     buffer.record(TRACE_ID, 'GET', '/root', 200, 1, 2, false, undefined);
     ({ spans } = buffer.drain());
     expect(spans.map((span) => Object.hasOwn(span, 'parentSpanId'))).toEqual([false, false]);
+  });
+
+  it('keeps route through record(), non-Latin-1 text included, and writes no route key otherwise', () => {
+    const buffer = createSpanBuffer(2);
+    record(buffer, makeSpan(1, { route: '/users/:id' }));
+    record(buffer, makeSpan(2, { route: '/zam\u00f3wienia/\u{1f4e6}/:id' }));
+    expect(buffer.drain().spans.map((span) => span.route)).toEqual([
+      '/users/:id',
+      '/zam\u00f3wienia/\u{1f4e6}/:id',
+    ]);
+
+    // The same slots, reused for spans without a route, carry no route key; an overwritten one too.
+    record(buffer, makeSpan(3, { route: '/dropped' }));
+    record(buffer, makeSpan(4));
+    record(buffer, makeSpan(5));
+    const { spans, dropped } = buffer.drain();
+    expect(dropped).toBe(1);
+    expect(spans.map((span) => Object.hasOwn(span, 'route'))).toEqual([false, false]);
+  });
+
+  it('drain() lets go of the route it handed out', async () => {
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    const buffer = createSpanBuffer(2);
+    // An object in place of the text, because only an object can be watched with a WeakRef.
+    const ref = ((): WeakRef<object> => {
+      const route = { text: '/users/:id' };
+      buffer.record(TRACE_ID, 'GET', '/', 200, 1, 2, false, undefined, route as unknown as string);
+      buffer.drain();
+      return new WeakRef(route);
+    })();
+    // A WeakRef keeps its target until the current task ends.
+    await nextTask();
+    gc();
+    expect(ref.deref()).toBeUndefined();
+    // Used after the collection, so the buffer itself was still held during it.
+    expect(buffer.drain()).toEqual({ spans: [], dropped: 0 });
   });
 
   it('round-trips paths of every shape the tracer produces: empty, Latin-1, and a path cut at the 256-character limit', () => {

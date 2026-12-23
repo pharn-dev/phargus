@@ -4,9 +4,9 @@ Thanks for your interest in Phargus — _all-seeing runtime diagnostics for Node
 
 ## Project shape
 
-Phargus is a single npm package. Its six modules live under `src/` (`agent`, `collector`,
-`analyzer`, `dashboard`, `plugin-runner`, `otel`) and are exposed as subpath exports such as
-`@pharn-dev/phargus/agent`. See `ARCHITECTURE.md` for how they fit together and `CLAUDE.md` for the hard rules.
+Phargus is a single npm package. Its eight modules live under `src/` (`agent`, `collector`,
+`analyzer`, `dashboard`, `plugin-runner`, `otel`, `pharn`, `express`) and are exposed as
+subpath exports such as `@pharn-dev/phargus/agent`. See `ARCHITECTURE.md` for how they fit together and `CLAUDE.md` for the hard rules.
 
 ## Getting set up
 

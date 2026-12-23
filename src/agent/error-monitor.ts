@@ -1,6 +1,6 @@
 import { appendFileSync, writeSync } from 'node:fs';
 import type { Writable } from 'node:stream';
-import { currentTraceId } from './context.js';
+import { currentRoute, currentTraceId } from './context.js';
 import { buildErrorRecord, type ErrorOrigin } from './error-record.js';
 import { encodeNdjsonLine } from './ndjson-exporter.js';
 
@@ -103,6 +103,7 @@ export function createErrorMonitor(onFailure: (err: unknown) => void): ErrorMoni
         pid: process.pid,
         timestamp: Date.now(),
         traceId: currentTraceId(),
+        route: currentRoute(),
         includeMessage: current.includeMessage,
       });
       writeLineSync(current, encodeNdjsonLine(record));

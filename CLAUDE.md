@@ -62,7 +62,7 @@ the agent" constraint is the killer adoption feature — never compromise it.**
 
 ## Architecture
 
-One npm package (`@pharn-dev/phargus`) with seven modules under `src/`, each exposed as a subpath
+One npm package (`@pharn-dev/phargus`) with eight modules under `src/`, each exposed as a subpath
 export (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`, …), plus the CLI (`src/cli`, the
 `phargus` executable via `package.json` `bin`, ESM-only and not an `exports` subpath):
 
@@ -76,6 +76,7 @@ phargus/
 │   ├── plugin-runner/  # @pharn-dev/phargus/plugin-runner — isolated-vm sandbox for user rules
 │   ├── otel/           # @pharn-dev/phargus/otel — opt-in OTLP/HTTP JSON export (Node core only)
 │   ├── pharn/          # @pharn-dev/phargus/pharn — opt-in link sending error groups to pharn.dev
+│   ├── express/        # @pharn-dev/phargus/express — opt-in Express middlewares: route template, handled errors
 │   ├── cli/            # `phargus serve`: collector + dashboard (+ rules, pharn link) on the agent's stdout
 │   ├── shared/         # Node-core helpers for more than one module (not an exports subpath)
 │   └── release/        # release-pipeline tests (public API surface, publish workflow)
@@ -116,6 +117,10 @@ phargus/
   and `reportNextError`, the in-process reporter for Next.js `onRequestError` on a serverless function
   (one request per error, handed to `waitUntil`; importing it starts no sampler or tracing).
   Node core only, outside the agent.
+- **express** — optional. Two Express middlewares that run in the monitored process: `requestMiddleware`
+  records the matched route's pattern on the request's span and errors (`route`), `errorMiddleware`
+  passes errors to `captureError`. The contract for further framework integrations is in
+  `ARCHITECTURE.md` ("Framework integrations").
 
 ### Dependency boundaries
 
@@ -131,6 +136,8 @@ phargus/
   function's own process, as `ARCHITECTURE.md` says.
 - OTel export lives in an opt-in adapter outside the agent core; so does the pharn.dev link
   (`src/pharn`). The built agent holds no code that opens a connection (a test reads it).
+- `src/express` imports agent files only, never Express or its types (an ESLint rule enforces this).
+  Express is a dev dependency, for its tests.
 - `src/cli` imports Node core plus the collector, dashboard, analyzer, pharn and plugin-runner
   entrypoints only (the analyzer for error frame symbolization, which the collector takes as a
   function; pharn for the opt-in link, created only when `PHARGUS_PHARN_KEY` is set; the plugin

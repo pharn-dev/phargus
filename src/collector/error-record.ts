@@ -67,8 +67,8 @@ export function parseFrame(value: unknown): ErrorFrame | undefined {
  * MAX_ERROR_STRING_LENGTH and the first MAX_COLLECTED_ERROR_FRAMES frames (the rest are not read).
  * Returns undefined when a field is missing or has the wrong type: a `pid` or `timestamp` that is not
  * a safe integer (or a timestamp more than 24 hours ahead of `now`), an unknown `origin`, an empty
- * `class`, a `code` the agent would not write, a trace id that is not 32 lowercase hex digits, or a
- * kept frame without a file, a positive line and column.
+ * `class`, a `code` the agent would not write, a trace id that is not 32 lowercase hex digits, a
+ * `route` that is not a string, or a kept frame without a file, a positive line and column.
  */
 export function parseErrorRecord(
   value: unknown,
@@ -77,7 +77,7 @@ export function parseErrorRecord(
   if (!isPlainObject(value) || value.type !== ERROR_RECORD_TYPE) {
     return undefined;
   }
-  const { pid, timestamp, origin, class: className, code, message, traceId, frames } = value;
+  const { pid, timestamp, origin, class: className, code, message, traceId, route, frames } = value;
   if (
     !Number.isSafeInteger(pid) ||
     !Number.isSafeInteger(timestamp) ||
@@ -89,6 +89,7 @@ export function parseErrorRecord(
     (code !== undefined && (typeof code !== 'string' || !ERROR_CODE_PATTERN.test(code))) ||
     (message !== undefined && typeof message !== 'string') ||
     (traceId !== undefined && (typeof traceId !== 'string' || !TRACE_ID_PATTERN.test(traceId))) ||
+    (route !== undefined && typeof route !== 'string') ||
     !Array.isArray(frames)
   ) {
     return undefined;
@@ -110,6 +111,7 @@ export function parseErrorRecord(
     ...(code === undefined ? {} : { code }),
     ...(message === undefined ? {} : { message: cut(message) }),
     ...(traceId === undefined ? {} : { traceId }),
+    ...(route === undefined ? {} : { route: cut(route) }),
     frames: kept,
   };
 }
