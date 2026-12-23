@@ -1,14 +1,15 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, cpSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { repoRoot } from '../../test/support.js';
+import { afterAll, describe, expect, it } from 'vitest';
+import { cleanup, repoRoot, tempDir } from '../../test/support.js';
 
 // CORE-524 / decision 0001 point 4: the built agent entry holds no code that opens a connection.
 // Every built agent file (dist/esm/agent/** and dist/cjs/agent/**) is read: no `fetch(`, no
-// `undici`, no `WebSocket`, no `node:net`, `node:tls`, `node:dgram` or `node:http2`. The agent
-// imports `node:http` and `node:https` only for the `Server` class (request tracing patches its
-// `emit`) and `OutgoingMessage` (backpressure probes patch its `write`): any other name taken from
-// them — `request`, `get`, `Agent` — fails.
+// `undici`, no `WebSocket`, no `node:net`, `node:tls`, `node:dgram`, `node:http2` or
+// `node:child_process` (a spawned process could open a connection). The agent imports `node:http` and
+// `node:https` only for the `Server` class (request tracing patches its `emit`) and `OutgoingMessage`
+// (backpressure probes patch its `write`): any other name taken from them — `request`, `get`,
+// `Agent` — fails. It is a regression guard, not a proof: indirect access can pass it (decision 0003).
 
 /** Words that only connection code uses. */
 const FORBIDDEN_TEXT: readonly RegExp[] = [
@@ -18,7 +19,10 @@ const FORBIDDEN_TEXT: readonly RegExp[] = [
   /\bXMLHttpRequest\b/,
   /\bEventSource\b/,
 ];
-/** Modules that open sockets; `http`/`https` without `node:` are listed so a bare import fails too. */
+/**
+ * Modules that open sockets, or processes that could, with or without `node:`. `http` and `https`
+ * are listed for their bare form; `node:http` and `node:https` have the allow-list below.
+ */
 const FORBIDDEN_MODULES: ReadonlySet<string> = new Set([
   'net',
   'tls',
@@ -27,6 +31,7 @@ const FORBIDDEN_MODULES: ReadonlySet<string> = new Set([
   'http',
   'https',
   'undici',
+  'child_process',
 ]);
 const HTTP_MODULES: ReadonlySet<string> = new Set(['node:http', 'node:https']);
 const ALLOWED_HTTP_NAMES: ReadonlySet<string> = new Set(['Server', 'OutgoingMessage']);
@@ -89,18 +94,43 @@ function builtFiles(dir: string): string[] {
   return files;
 }
 
+/** Every connection-opening use in one built file, as `<file>: <what>`. */
+function connectionCodeIn(file: string): string[] {
+  return connectionCode(readFileSync(file, 'utf8')).map((what) => `${file}: ${what}`);
+}
+
+afterAll(cleanup, 60_000);
+
 describe('the built agent holds no code that opens a connection', () => {
   for (const format of ['esm', 'cjs']) {
     it(`dist/${format}/agent/**`, () => {
       const files = builtFiles(join(repoRoot, 'dist', format, 'agent'));
       expect(files.length).toBeGreaterThan(20);
-      const found = files.flatMap((file) =>
-        connectionCode(readFileSync(file, 'utf8')).map((what) => `${file}: ${what}`),
-      );
+      const found = files.flatMap(connectionCodeIn);
       expect(found).toEqual([]);
       // The agent's two node:http users are read, so the allow-list above is exercised.
       const http = files.filter((file) => /node:http/.test(readFileSync(file, 'utf8')));
       expect(http.length).toBe(2);
+    });
+  }
+
+  // A test of the two tests above: the same scan, over a copy of the built agent with one import added.
+  for (const [format, specifier, planted] of [
+    ['esm', 'node:child_process', "import { spawn } from 'node:child_process';"],
+    ['esm', 'child_process', "import { spawn } from 'child_process';"],
+    ['cjs', 'node:child_process', 'const cp = require("node:child_process");'],
+    ['cjs', 'child_process', 'const cp = require("child_process");'],
+  ] as const) {
+    it(`fails on ${specifier} planted in dist/${format}/agent`, () => {
+      const dir = tempDir('phargus-planted-agent-');
+      cpSync(join(repoRoot, 'dist', format, 'agent'), dir, { recursive: true });
+      const files = builtFiles(dir);
+      const file = join(dir, 'context.js');
+      // appendFileSync creates a missing file, so the target must be one of the copied built files.
+      expect(files).toContain(file);
+      expect(files.flatMap(connectionCodeIn)).toEqual([]);
+      appendFileSync(file, `\n${planted}\n`);
+      expect(files.flatMap(connectionCodeIn)).toEqual([`${file}: module ${specifier}`]);
     });
   }
 

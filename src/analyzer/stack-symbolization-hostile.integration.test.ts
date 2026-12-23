@@ -16,6 +16,11 @@ import {
 
 const srcDir = fileURLToPath(new URL('.', import.meta.url));
 const MIB = 1024 * 1024;
+/**
+ * Vitest's limit on `beforeAll` and the two large-file tests. `boundMs` stays at least a minute
+ * under it, which leaves room for a test's own writes, so a hung call ends in the pool's timeout.
+ */
+const LARGE_FILE_TEST_TIMEOUT_MS = 180_000;
 
 // The 70-byte map from the report: Node's SourceMap loops to `sources.length` and pushes each item.
 const FORGED_MAP = '{"version":3,"sources":{"length":4294967295},"names":[],"mappings":""}';
@@ -49,16 +54,33 @@ function frame(path: string): { url: string; line: number; column: number } {
 
 let dir: string;
 let pool: WorkerPool;
+/**
+ * The pool's timeout for the two large files: 100 times what building and writing the 30 MiB map
+ * took here, kept between one minute and a minute short of `LARGE_FILE_TEST_TIMEOUT_MS`.
+ */
+let boundMs: number;
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'phargus-hostile-map-'));
   pool = createSymbolizationPool();
-});
+  const start = performance.now();
+  const dense = {
+    version: 3,
+    sources: ['src/dense.ts'],
+    names: [],
+    mappings: 'AAAA,'.repeat((30 * MIB) / 5),
+  };
+  await writeFile(join(dir, 'dense.js.map'), JSON.stringify(dense));
+  boundMs = Math.min(
+    LARGE_FILE_TEST_TIMEOUT_MS - 60_000,
+    Math.max(60_000, Math.ceil(100 * (performance.now() - start))),
+  );
+}, LARGE_FILE_TEST_TIMEOUT_MS);
 
 afterAll(async () => {
   await pool.close();
   await rm(dir, { recursive: true, force: true });
-});
+}, 60_000);
 
 describe('hostile source maps (CORE-253)', () => {
   it('reports a forged sources length as malformed and the host stays alive', async () => {
@@ -114,42 +136,43 @@ console.log(JSON.stringify(result.map((item, index) => ({
     ]);
   }, 70_000);
 
-  it('reports a mapping-dense 30 MiB map as malformed and still maps the other frames', async () => {
-    const dense = JSON.stringify({
-      version: 3,
-      sources: ['src/dense.ts'],
-      names: [],
-      mappings: 'AAAA,'.repeat((30 * MIB) / 5),
-    });
-    await writeFile(join(dir, 'dense.js.map'), dense);
-    await writeFile(join(dir, 'dense.js'), builtFile('dense.js.map'));
-    await writeFile(join(dir, 'ok.js.map'), JSON.stringify(GOOD_MAP));
-    await writeFile(join(dir, 'ok.js'), builtFile('ok.js.map'));
+  it(
+    'reports a mapping-dense 30 MiB map as malformed and still maps the other frames',
+    async () => {
+      await writeFile(join(dir, 'dense.js'), builtFile('dense.js.map'));
+      await writeFile(join(dir, 'ok.js.map'), JSON.stringify(GOOD_MAP));
+      await writeFile(join(dir, 'ok.js'), builtFile('ok.js.map'));
 
-    const [denseFrame, okFrame] = await symbolizeStackFrames(
-      [frame(join(dir, 'dense.js')), frame(join(dir, 'ok.js'))],
-      { pool, roots: [dir], timeoutMs: 60_000 },
-    );
-    expect(denseFrame?.error).toBeInstanceOf(MalformedSourceMapError);
-    expect(denseFrame?.original).toBeUndefined();
-    expect(okFrame?.error).toBeUndefined();
-    expect(okFrame?.original?.url).toBe(pathToFileURL(join(dir, 'src', 'app.ts')).href);
-  }, 70_000);
+      const [denseFrame, okFrame] = await symbolizeStackFrames(
+        [frame(join(dir, 'dense.js')), frame(join(dir, 'ok.js'))],
+        { pool, roots: [dir], timeoutMs: boundMs },
+      );
+      expect(denseFrame?.error).toBeInstanceOf(MalformedSourceMapError);
+      expect(denseFrame?.original).toBeUndefined();
+      expect(okFrame?.error).toBeUndefined();
+      expect(okFrame?.original?.url).toBe(pathToFileURL(join(dir, 'src', 'app.ts')).href);
+    },
+    LARGE_FILE_TEST_TIMEOUT_MS,
+  );
 
-  it('leaves a 64 MiB newline-only file unsymbolized without crashing the worker', async () => {
-    const path = join(dir, 'newlines.js');
-    const handle = await open(path, 'w');
-    try {
-      const chunk = Buffer.alloc(MIB, 0x0a);
-      for (let index = 0; index < 64; index += 1) await handle.write(chunk);
-    } finally {
-      await handle.close();
-    }
-    const [result] = await symbolizeStackFrames([frame(path)], {
-      pool,
-      roots: [dir],
-      timeoutMs: 60_000,
-    });
-    expect(result).toEqual(frame(path));
-  }, 70_000);
+  it(
+    'leaves a 64 MiB newline-only file unsymbolized without crashing the worker',
+    async () => {
+      const path = join(dir, 'newlines.js');
+      const handle = await open(path, 'w');
+      try {
+        const chunk = Buffer.alloc(MIB, 0x0a);
+        for (let index = 0; index < 64; index += 1) await handle.write(chunk);
+      } finally {
+        await handle.close();
+      }
+      const [result] = await symbolizeStackFrames([frame(path)], {
+        pool,
+        roots: [dir],
+        timeoutMs: boundMs,
+      });
+      expect(result).toEqual(frame(path));
+    },
+    LARGE_FILE_TEST_TIMEOUT_MS,
+  );
 });
