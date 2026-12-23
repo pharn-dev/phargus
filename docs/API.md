@@ -58,8 +58,10 @@ import: then nothing is patched and no config file is read. A worker thread neve
   [`@pharn-dev/phargus/express`](#pharn-devphargusexpress))
 - `EventLoopSample` — one event loop delay reading
 - `GcSample` — one garbage collection reading
-- `HeaderRecord` — the NDJSON header line (`type: "header"`): the commit the process runs, written
-  once before any other line, only when a commit variable is set
+- `HeaderRecord` — the NDJSON header line (`type: "header"`): the process's `pid`, its Node.js
+  version (`nodeVersion`; absent from older agents) and, when a commit variable is set, `commit`, or
+  `commitIgnored` for a value that is not one. Written once, before any other line except an error
+  thrown while the agent starts
 - `HeapSnapshotOptions` — options for `takeHeapSnapshot`
 - `HeapSnapshotResult` — the result of `takeHeapSnapshot`
 - `HeapSpaceEntry` — one V8 heap space reading
@@ -216,7 +218,9 @@ framework's exact signature and is called the way the framework calls it.
   `window`, `alert`, `span`, and `error`, called once for every error line the collector keeps (with
   the run's commit and, with `symbolizeErrorFrames`, its symbolized frames), before it goes into a
   window. A window lists only its first 10 errors; `error` sees all of them. `regression` is called
-  after each window for which `collector.regression` holds a report, with that report
+  after each window for which `collector.regression` holds a report, with that report. `header` is
+  called with the followed process's header line, before its other records (an error written while the
+  agent was starting can come first)
 - `CommitComparison` — one measure of a `CommitRegressionReport`: `measure`, `verdict`, `previous`
   and `current`
 - `CommitMeasure` — one commit's side of a comparison: `commit`, `value` (the median) and `windows`
@@ -901,7 +905,8 @@ endpoint rejected in them.
 The optional link to pharn.dev: it sends error groups to your pharn.dev workspace, and nothing is
 sent unless you create it with a key. The rules (off by default, what may and may not be sent) are
 [`decisions/0001-PHARN-DEV-LINK.md`](./decisions/0001-PHARN-DEV-LINK.md); the body is
-[`schema/production-errors.v1.json`](./schema/production-errors.v1.json). This entry point is
+[`schema/production-errors.v1.json`](./schema/production-errors.v1.json) or, with schema version 2,
+[`schema/production-errors.v2.json`](./schema/production-errors.v2.json). This entry point is
 separate from the agent's: `@pharn-dev/phargus/agent` holds no code that opens a connection (a test
 reads the built agent files to prove it). A key passed to `createPharnExporter`, `createPharnSender`
 or `reportNextError` also makes every OTLP exporter in the process use its
@@ -910,7 +915,7 @@ or `reportNextError` also makes every OTLP exporter in the process use its
 **Runtime exports**
 
 - `DEFAULT_PHARN_URL` — `https://pharn.dev/api/v1/errors`, the intake used when no `url` is given
-- `buildPharnPayload` — builds the request body for error groups, from an allow-list of fields
+- `buildPharnPayload` — builds the version 1 request body for error groups, from an allow-list of fields
 - `countRequest` — counts one request a serverless function instance serves, so its commit has an
   error rate; sent with the next error, or on its own at most once a minute
 - `createPharnExporter` — creates the collector listener that sends each interval's error groups
@@ -926,7 +931,8 @@ or `reportNextError` also makes every OTLP exporter in the process use its
 - `PharnExporterOptions` — options for `createPharnExporter`
 - `NextErrorReporterOptions` — options for `reportNextError`
 - `PharnGroupInput` — one group for `buildPharnPayload`: `{ error, count, firstSeen, lastSeen }`
-- `PharnPayload` — the request body: `{ schemaVersion: 1, runtime, groups, traffic? }`
+- `PharnPayload` — the version 1 body: `{ schemaVersion: 1, runtime, groups, traffic? }`
+- `PharnPayloadV2` — the version 2 body: `{ schemaVersion: 2, batchId, sdk, runtime, groups, traffic? }`
 - `PharnPayloadFrame` — one frame as sent
 - `PharnPayloadGroup` — one group as sent
 - `PharnPayloadTraffic` — one commit's requests as sent: `{ commit?, requests, dropped, lowerBound? }`
@@ -936,12 +942,12 @@ or `reportNextError` also makes every OTLP exporter in the process use its
 - `PharnSenderOptions` — options for `createPharnSender`
 
 **With `phargus serve`.** Set `PHARGUS_PHARN_KEY` (a non-empty key turns the link on) and, for a
-test intake, `PHARGUS_PHARN_URL`. Both are read from the environment only, never a flag, so the key
-does not show in the process list; the agent ignores both, so an environment shared with the app is
-fine, though only `phargus serve` needs the key. With a key, `phargus serve` prints the intake's
+test intake, `PHARGUS_PHARN_URL`. `PHARGUS_PHARN_SCHEMA_VERSION` picks the version of the body: `1`,
+the default, or `2`. All three are read from the environment only, never a flag, so the key does not
+show in the process list; the agent ignores them, so an environment shared with the app is fine, though only `phargus serve` needs the key. With a key, `phargus serve` prints the intake's
 origin once, adds `pharn.dropped` to its `counts:` line, reports the first failure of a streak on
 stderr, and sends what is left when it shuts down. Without `--repo-root` (or `PHARGUS_REPO_ROOT`) it
-prints one warning at start, because no frame can then be sent with a file or line. A bad key or address exits 2 before any input is
+prints one warning at start, because no frame can then be sent with a file or line. A bad key, address or schema version exits 2 before any input is
 read; the message names the variable, never its value.
 
 **`createPharnExporter(options)`** returns a `PharnExporter`; subscribe its `listener` to a
@@ -960,7 +966,9 @@ collector (`collector.subscribe(exporter.listener)`) and `close()` it after the 
 - `timeoutMs` — per-request timeout (default 10000).
 - `closeTimeoutMs` — how long `close()` waits for the last requests before it aborts them
   (default 2000).
-- `runtime` — the runtime sent (default this process's: `{ name: 'node', version }`).
+- `schemaVersion` — the version of the body, 1 (default) or 2 (see "Version 2" below).
+- `runtime` — the runtime sent, `{ name: 'node', version }`. Default: with version 1 this process's;
+  with version 2 the app's, from the agent's header line, without a `version` until one named it.
 - `onError(error)` — called with the first failure after a success, and not again until a request
   succeeds; the message names the intake's origin, never the key or the path. Default: a process
   warning.
@@ -987,7 +995,7 @@ reported nothing; an interval with neither sends nothing. At most 100 commits ar
 interval. `sent` and `dropped` count errors only: a request that carries only counts adds nothing
 to either.
 
-**The payload.** `buildPharnPayload(groups, runtime?, traffic?)` returns the body, or `undefined`
+**The payload.** `buildPharnPayload(groups, runtime?, traffic?)` returns the version 1 body, or `undefined`
 when no group and no commit's requests can be sent. Each field is copied by name; nothing is built by removing fields from a larger
 object:
 
@@ -1066,6 +1074,20 @@ object:
   is 0. An entry whose commit is outside the commit grammar, or whose counts are not safe
   integers, is not sent; `commit` is absent for a process that named none.
 
+**Version 2.** The body `createPharnExporter`, `reportNextError` and `countRequest` send with schema
+version 2. `groups` and `traffic` are those of version 1; three things differ:
+
+- `batchId` — 32 random hex characters, made with the body and derived from nothing. Every attempt to
+  send that body carries the same one, so a receiver drops a second body with a `batchId` it already
+  has. Counts put back after a failed `countRequest` send leave later in a new body, with a new
+  `batchId`.
+- `sdk` — what built the body: `{ "name": "phargus", "version": "…" }`, this package's version.
+- `runtime.version` — the app's Node.js version: from the agent's header line in a collector, the
+  process's own in `reportNextError` and `countRequest`. It is absent when the sender does not know it
+  (an older agent, an error written before the header line) or when it is not three numbers (a nightly
+  build), never replaced by the sender's. An exporter that reads a header line with another version
+  sends what it holds first, so no body mixes two.
+
 **`createPharnSender({ key, url?, timeoutMs? })`** sends one body with `send(payload, signal?)`:
 one POST, no retry, no redirect followed, and a promise that never rejects and resolves with
 `{ ok: true, status }` or `{ ok: false, status?, retry, unauthorized, reason }`. It is the piece an
@@ -1109,11 +1131,12 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
   name is sent, so its errors need a key of their own.
 - `url` — the intake (default `PHARGUS_PHARN_URL`, else `DEFAULT_PHARN_URL`), with the sender's
   rules: `https:`, or `http:` to a loopback host.
+- `schemaVersion` — the version of the body, 1 or 2 (default `PHARGUS_PHARN_SCHEMA_VERSION`, else 1).
 - `timeoutMs` — per-request timeout (default 5000).
 - `root` — the app's root (default `process.cwd()`): a frame whose file lies inside it and outside
   `node_modules` is in-app, sent with its path relative to it, after the folder in
   `PHARGUS_REPO_SUBDIR` when that is set. Leave the variable unset when `root` is the repository.
-- `env` — where the keys, the URL, the commit, `VERCEL_ENV` and `PHARGUS_REPO_SUBDIR` are read
+- `env` — where the keys, the URL, the schema version, the commit, `VERCEL_ENV` and `PHARGUS_REPO_SUBDIR` are read
   (default `process.env`). A `PHARGUS_REPO_SUBDIR` that cannot be used (a leading `/`, a `..`, over
   200 characters, a character outside the path grammar) gives one process warning per process, not a
   call to `onError`, and the paths are sent without the folder.
@@ -1153,10 +1176,10 @@ export async function GET(): Promise<Response> {
 - Two calls in one request count it twice, and the error rate reads low. A Server Action that calls
   `revalidatePath` or sets a cookie renders its page again in the same request, so leave the call
   out of that action when the page has it.
-- It takes no options: the key, the preview key, the URL and the commit come from the environment
-  variables `reportNextError` reads. An error's send takes the unsent counts to its own key, URL and
-  commit, so if you pass `key`, `previewKey`, `url` or `env` to `reportNextError`, set the same
-  values in the process environment too. Without a key nothing is counted and `fetch` is never
+- It takes no options: the key, the preview key, the URL, the schema version and the commit come from
+  the environment variables `reportNextError` reads. An error's send takes the unsent counts to its
+  own key, URL and commit, in its schema version, so if you pass `key`, `previewKey`, `url`,
+  `schemaVersion` or `env` to `reportNextError`, set the same values in the process environment too. Without a key nothing is counted and `fetch` is never
   called; nothing is counted during `next build` either.
 - The count belongs to the instance, whichever copy of the module a bundler gave each route.
 - After a network error, a timeout, a 5xx, a 408 or a 429 the counts go with a later send. Any
@@ -1167,14 +1190,17 @@ export async function GET(): Promise<Response> {
 
 What the count misses or counts twice is in [`LIMITS.md`](./LIMITS.md) section 7.
 
-**The schema.** [`schema/production-errors.v1.json`](./schema/production-errors.v1.json) is the
-first copy of the schema pharn-app validates against (pharn-app CORE-501 copies it to
-`docs/product/schema/production-errors.v1.json`). It is closed at every level, and every string is
-capped and pattern-checked. Phargus's tests validate payloads against it with ajv and check that its
-patterns equal the builder's (`src/pharn/pharn-payload.test.ts`). To change it, change this file
-and the builder together, then copy the file to pharn-app; a breaking change is a new file,
-`production-errors.v2.json`. The `traffic` list (CORE-527) was added to version 1 as an optional
-field, with `groups` allowed to be empty, so every earlier body still validates.
+**The schemas.** [`schema/production-errors.v1.json`](./schema/production-errors.v1.json) and
+[`schema/production-errors.v2.json`](./schema/production-errors.v2.json) are the first copies of the
+schemas a receiver validates against (pharn-app CORE-501 copies version 1 to
+`docs/product/schema/production-errors.v1.json`); both ship in the npm package, under `docs/schema/`.
+They are closed at every level, and every string is capped and pattern-checked. Phargus's tests
+validate payloads against them with ajv and check that their patterns equal the builder's
+(`src/pharn/pharn-payload.test.ts`). A closed schema changes only by a new version, never by an added
+field, and the receiver accepts the previous version for at least one minor release: add a new file
+and its builder, then copy each file to pharn-app. The `traffic` list (CORE-527) was added to
+version 1 as an optional field before this rule, with `groups` allowed to be empty, so every earlier
+body still validates.
 
 ## `@pharn-dev/phargus/express`
 

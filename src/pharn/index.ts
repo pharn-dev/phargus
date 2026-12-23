@@ -14,6 +14,7 @@ export {
   type PharnPayloadFrame,
   type PharnPayloadGroup,
   type PharnPayloadTraffic,
+  type PharnPayloadV2,
   type PharnTrafficInput,
 } from './payload.js';
 export { countRequest } from './in-process.js';

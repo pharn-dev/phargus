@@ -2,8 +2,9 @@
 //
 // It asks npm what the published tarball would contain (`npm pack --dry-run --json`, without the
 // prepack rebuild, so it inspects the dist/ that is already built) and fails when:
-//   - a file outside dist/ ships, other than package.json, README.md and LICENSE (repo tooling such
-//     as pharn/ or .claude/, or src/, would land in every user's node_modules);
+//   - a file outside dist/ ships, other than package.json, README.md, LICENSE and the payload schemas
+//     (repo tooling such as pharn/ or .claude/, or src/, would land in every user's node_modules);
+//   - a payload schema does not ship: they are the contract a receiver validates against;
 //   - a test file or test fixture ships (*.test.*, *.spec.*, fixtures/);
 //   - a TypeScript source ships (.ts/.mts/.cts that is not a .d.ts declaration);
 //   - a source map ships without the sources it points at (every map needs sourcesContent: the
@@ -26,7 +27,8 @@ interface PackageJson {
 const root = fileURLToPath(new URL('..', import.meta.url));
 const problems: string[] = [];
 
-const ALLOWED_OUTSIDE_DIST = new Set(['package.json', 'README.md', 'LICENSE']);
+const SCHEMAS = ['docs/schema/production-errors.v1.json', 'docs/schema/production-errors.v2.json'];
+const ALLOWED_OUTSIDE_DIST = new Set(['package.json', 'README.md', 'LICENSE', ...SCHEMAS]);
 const TEST_DIR = /(?:^|\/)(?:__tests__|fixtures?)\//;
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]s(?:\.map)?$/;
 const TS_SOURCE = /\.[cm]?ts$/;
@@ -123,6 +125,9 @@ function checkTarball(pkg: PackageJson): number {
       problems.push(`${path}: TypeScript source ships`);
     }
     if (path.endsWith('.map')) checkSourceMap(path);
+  }
+  for (const schema of SCHEMAS) {
+    if (!shipped.has(schema)) problems.push(`${schema}: missing from the tarball`);
   }
   for (const target of new Set(exportTargets(pkg.exports))) {
     if (!shipped.has(target)) problems.push(`${target}: named in "exports" but not in the tarball`);

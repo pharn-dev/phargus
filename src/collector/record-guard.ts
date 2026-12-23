@@ -145,17 +145,21 @@ export function parseSpanRecord(value: unknown): SpanRecord | undefined {
   return span;
 }
 
+/** A `nodeVersion` the collector keeps: major.minor.patch, without a leading `v`. */
+const NODE_VERSION_PATTERN = /^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$/;
+
 /**
  * Rebuild a header line as a fresh object holding only the agent's header fields, the commit in
- * lowercase. Returns undefined unless `type` is `"header"`, `pid` is a safe integer, and the
- * optional `commit` (7 to 40 hexadecimal characters) and `commitIgnored` (a non-negative safe
- * integer) are well-formed.
+ * lowercase. A `nodeVersion` that is not major.minor.patch (a nightly build's) is left out, so it
+ * never costs the commit beside it. Returns undefined unless `type` is `"header"`, `pid` is a safe
+ * integer, and the optional `commit` (7 to 40 hexadecimal characters) and `commitIgnored` (a
+ * non-negative safe integer) are well-formed.
  */
 export function parseHeaderRecord(value: unknown): HeaderRecord | undefined {
   if (!isPlainObject(value) || value['type'] !== HEADER_RECORD_TYPE) {
     return undefined;
   }
-  const { pid, commit } = value;
+  const { pid, commit, nodeVersion } = value;
   const commitIgnored = nonNegativeInt(value['commitIgnored']);
   if (
     !Number.isSafeInteger(pid) ||
@@ -165,6 +169,9 @@ export function parseHeaderRecord(value: unknown): HeaderRecord | undefined {
     return undefined;
   }
   const header: HeaderRecord = { type: HEADER_RECORD_TYPE, pid: pid as number };
+  if (typeof nodeVersion === 'string' && NODE_VERSION_PATTERN.test(nodeVersion)) {
+    header.nodeVersion = nodeVersion;
+  }
   if (commit !== undefined) {
     header.commit = commit.toLowerCase();
   }

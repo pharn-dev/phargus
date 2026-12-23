@@ -272,7 +272,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   commit is ignored and counted (`commitIgnored` in the header line) and no platform variable is
   used in its place. The commit travels in the one header line a process writes first: a collector
   that starts reading partway through the output (a rotated `<file>.1`, a `tail` of a running
-  app's log) never sees it, and its windows and spans carry no commit. An OTLP request carries
+  app's log) never sees it: its windows and spans carry no commit, and a version 2 pharn.dev body names no Node.js
+  version. An OTLP request carries
   `vcs.ref.head.revision` only when all of its windows (or spans) name the same commit.
 - **Windows are aggregates.** Percentiles over a time window hide what happened inside it, and
   counters use integer math, so very small or very large values are bounded by the unit chosen.
@@ -402,7 +403,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   512 characters. An error goes to the window that is open when it arrives, so a crash lands in the
   window of the last samples, not the window its timestamp falls in. The error line is written at once and the header line
   is queued, so an error that comes before the header reaches the output (one thrown before the
-  agent has read its config, or a crash before the first queued line is written) carries no commit.
+  agent has read its config, or a crash before the first queued line is written) carries no commit, and
+  a version 2 pharn.dev body with only such errors names no Node.js version.
 - **A frame names its source file and line only when the maps and the layout match.** The agent
   writes built positions; a collector given a repository root (`phargus serve --repo-root`, or
   `symbolizeErrorFrames` with `createErrorFrameSymbolizer`) maps each frame on a Worker Thread. For
@@ -604,9 +606,13 @@ until a key is set, and it sends error locations only, so by design it cannot te
   sent at all, and counts in `pharn.dropped`. The signature is still a hash over those names.
 - **The environment comes from the key.** No environment name is sent; one key used in two
   environments merges their errors.
-- **The runtime version is the sender's.** Under `phargus serve` the Node.js version sent is the
-  one running `phargus serve`, which is usually, but not necessarily, the app's; the agent's output
-  does not carry the app's version.
+- **In version 1 the runtime version is the sender's.** Under `phargus serve` that is the Node.js
+  running `phargus serve`, not necessarily the app's. Version 2 sends the version in the app's header
+  line and none when it has not seen one. An exporter knows only the last header line: a collector of
+  your own that reads several processes into one exporter at the same time, or an older agent without
+  a header line after a newer one, can give an error the wrong version. So can a process restarted
+  into the same stream with the same pid on another Node.js version, for an error whose frames were
+  still being symbolized.
 - **Frames come from a group's first error.** Errors are grouped by signature, origin, code and
   commit within one interval (10 s under `phargus serve`); the frames sent are the first error's,
   so another error of the group that differs only in a line number inside the same functions is

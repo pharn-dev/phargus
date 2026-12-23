@@ -116,11 +116,17 @@ export async function runServe(
       pharn = createPharnExporter({
         key: options.pharnKey,
         ...(options.pharnUrl === undefined ? {} : { url: options.pharnUrl }),
+        // Any other number is refused by createPharnExporter.
+        ...(options.pharnSchemaVersion === undefined
+          ? {}
+          : { schemaVersion: Number(options.pharnSchemaVersion) as 1 | 2 }),
         onError: (error) => write(error.message),
       });
     } catch (error) {
       // The message names the option, never the key or the address.
-      write(`cannot use PHARGUS_PHARN_KEY or PHARGUS_PHARN_URL: ${describeError(error, false)}`);
+      write(
+        `cannot use PHARGUS_PHARN_KEY, PHARGUS_PHARN_URL or PHARGUS_PHARN_SCHEMA_VERSION: ${describeError(error, false)}`,
+      );
       return 2;
     }
   }

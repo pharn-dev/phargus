@@ -243,6 +243,8 @@ describe('agent span export over NDJSON — AC-1', () => {
         expect(sample[part], `sample ${part} part is present`).not.toBeUndefined();
       }
     }
-    expect(records.length).toBe(spans.length + samples.length);
+    // Everything else is the one header line.
+    expect(records.length).toBe(1 + spans.length + samples.length);
+    expect(records[0]).toMatchObject({ type: 'header', pid: child.pid });
   }, 300_000);
 });

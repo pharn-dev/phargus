@@ -19,14 +19,16 @@ export type SpanRecord = {
 export const HEADER_RECORD_TYPE = 'header';
 
 /**
- * The header line: at most one per process, written before any other line, and only when there is
- * something to say. `commit` is the commit the process runs (7 to 40 lowercase hexadecimal
- * characters, from `PHARGUS_COMMIT` or a platform variable); `commitIgnored` counts a variable that
- * was set to something else, which was ignored. Without either, no header line is written.
+ * The header line: one per process, written before any other line except an error thrown while the
+ * agent starts. `nodeVersion` is the process's
+ * `process.versions.node`; headers from older agents carry none. `commit` is the commit the process
+ * runs (7 to 40 lowercase hexadecimal characters, from `PHARGUS_COMMIT` or a platform variable);
+ * `commitIgnored` counts a variable that was set to something else, which was ignored.
  */
 export type HeaderRecord = {
   type: typeof HEADER_RECORD_TYPE;
   pid: number;
+  nodeVersion?: string;
   commit?: string;
   commitIgnored?: number;
 };

@@ -9,9 +9,9 @@ import { cleanup, repoRoot, tempDir } from '../../test/support.js';
 import { createCollector, createNdjsonDecoder } from '../collector/index.js';
 import { COMMIT_VARIABLES } from './commit.js';
 
-// The built agent in a real process: the commit it reads at start reaches the collector's windows
-// and spans through the header line, and a value that is not a commit is ignored without stopping
-// anything.
+// The built agent in a real process: its first line, the header, names its Node.js version. The commit
+// it reads at start reaches the collector's windows and spans through that line, and a value that is
+// not a commit is ignored without stopping anything.
 
 const AGENT_ENTRY = pathToFileURL(join(repoRoot, 'dist', 'esm', 'agent', 'auto.js')).href;
 const INTERVAL_MS = 25;
@@ -52,6 +52,13 @@ function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   return { ...env, PHARGUS_INTERVAL_MS: String(INTERVAL_MS), ...extra };
 }
 
+/** What every header line of a child says: the child runs this process's Node.js. */
+const WRITER = {
+  type: 'header',
+  pid: expect.any(Number) as number,
+  nodeVersion: process.versions.node,
+};
+
 type Run = { stdout: string; stderr: string; lines: Array<Record<string, unknown>> };
 
 /** Runs the app under the built agent; it must exit 0 on its own. */
@@ -88,7 +95,7 @@ describe('the commit the process runs', () => {
   it('with PHARGUS_COMMIT set to a valid sha, the header line names it and every window and span in the collector carries it', async () => {
     const run = runApp({ PHARGUS_COMMIT: SHA });
     expect(run.stderr).toBe('');
-    expect(run.lines[0]).toEqual({ type: 'header', pid: expect.any(Number), commit: SHA });
+    expect(run.lines[0]).toEqual({ ...WRITER, commit: SHA });
     expect(run.lines.filter((line) => line['type'] === 'header')).toHaveLength(1);
 
     const collector = await collect(run.stdout);
@@ -109,7 +116,7 @@ describe('the commit the process runs', () => {
     'with PHARGUS_COMMIT set to %s, no commit is recorded, the value is counted, and the process runs normally',
     async (_label, value) => {
       const run = runApp({ PHARGUS_COMMIT: value, VERCEL_GIT_COMMIT_SHA: SHA });
-      expect(run.lines[0]).toEqual({ type: 'header', pid: expect.any(Number), commitIgnored: 1 });
+      expect(run.lines[0]).toEqual({ ...WRITER, commitIgnored: 1 });
       expect(run.stderr).toContain('[phargus] warning: ignoring PHARGUS_COMMIT');
       expect(run.stderr).not.toContain(value);
       expect(run.stdout).not.toContain(SHA);
@@ -124,12 +131,13 @@ describe('the commit the process runs', () => {
     120_000,
   );
 
-  it('with no variable set, no header line is written: every line is a sample or a span, as before', () => {
+  it('with no variable set, the header line names the Node.js version alone, and every other line is a sample or a span', () => {
     const run = runApp({});
     expect(run.stderr).toBe('');
-    expect(run.lines.length).toBeGreaterThan(0);
-    expect(run.lines[0]).not.toHaveProperty('type');
-    for (const line of run.lines) {
+    const [header, ...records] = run.lines;
+    expect(header).toEqual(WRITER);
+    expect(records.length).toBeGreaterThan(0);
+    for (const line of records) {
       expect([undefined, 'span']).toContain(line['type']);
       expect(line).not.toHaveProperty('commit');
     }

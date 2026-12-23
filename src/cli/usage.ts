@@ -82,6 +82,10 @@ Environment:
                          and serve warns at start.
   PHARGUS_PHARN_URL      Intake address for the link (default https://pharn.dev/api/v1/errors);
                          https:, or http: to a loopback host.
+  PHARGUS_PHARN_SCHEMA_VERSION
+                         Version of the body the link sends: 1 (default) or 2, which adds a
+                         batch id and the Phargus version and names the app's Node.js version
+                         instead of this process's.
   PHARGUS_DEBUG          Any non-empty value prints stack traces with errors.
                          The agent ignores these variables, so an environment shared with
                          the monitored app is fine.
@@ -91,8 +95,8 @@ Exit codes:
   1  runtime error (unreadable input file, port in use, --repo-root not a directory,
      --persist not a file in an existing directory, failed shutdown)
   2  usage error (unknown flag, bad value or --alert rule, non-loopback host without a token,
-     bad PHARGUS_PHARN_KEY or PHARGUS_PHARN_URL, a --rules file that cannot be used or
-     isolated-vm not installed for it)
+     bad PHARGUS_PHARN_KEY, PHARGUS_PHARN_URL or PHARGUS_PHARN_SCHEMA_VERSION, a --rules file
+     that cannot be used or isolated-vm not installed for it)
 
 Diagnostics go to stderr. The counts: line names decoder.invalid (text lines),
 decoder.oversized, decoder.foreign (JSON objects that are not agent records),

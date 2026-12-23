@@ -28,7 +28,7 @@ afterEach(async () => {
   await Promise.all(intakes.splice(0).map((intake) => intake.close()));
 });
 
-function writeCapture(): string {
+function writeCapture(first: readonly object[] = []): string {
   const path = join(tempDir('phargus-serve-pharn-'), 'capture.ndjson');
   const now = Date.now();
   const lines = [0, 1, 2].map((n) =>
@@ -42,7 +42,7 @@ function writeCapture(): string {
       frames: [{ file: '/srv/app/dist/app.js', line: 2, column: 1, function: 'boot' }],
     }),
   );
-  writeFileSync(path, lines.join(''));
+  writeFileSync(path, [...first.map(encodeNdjsonLine), ...lines].join(''));
   return path;
 }
 
@@ -73,8 +73,12 @@ function serve(argv: readonly string[], env: NodeJS.ProcessEnv): Served {
   };
 }
 
-async function served(env: NodeJS.ProcessEnv, flags: readonly string[] = []): Promise<string[]> {
-  const run = serve(['serve', '--port', '0', ...flags, writeCapture()], env);
+async function served(
+  env: NodeJS.ProcessEnv,
+  flags: readonly string[] = [],
+  first: readonly object[] = [],
+): Promise<string[]> {
+  const run = serve(['serve', '--port', '0', ...flags, writeCapture(first)], env);
   await waitFor(
     () => run.lines.includes(INPUT_ENDED),
     TIMEOUT_MS,
@@ -110,6 +114,36 @@ describe('phargus serve and the pharn.dev link', () => {
     expect(intake.requests[0]?.headers['authorization']).toBe(`Bearer ${KEY}`);
     expect(lines.at(-1)).toMatch(/ pharn\.dropped=0$/);
     expect(lines.join('\n')).not.toContain(KEY);
+  }, 30_000);
+
+  it("with schema version 2, sends the app's Node.js version from its header line, not its own (CORE-1129)", async () => {
+    const intake = await startIntake();
+    intakes.push(intake);
+    await served(
+      {
+        PHARGUS_PHARN_KEY: KEY,
+        PHARGUS_PHARN_URL: intake.url,
+        PHARGUS_PHARN_SCHEMA_VERSION: '2',
+      },
+      [],
+      [{ type: 'header', pid: 7, nodeVersion: '18.19.1' }],
+    );
+    expect(intake.requests).toHaveLength(1);
+    const body = JSON.parse(intake.requests[0]?.body ?? '') as unknown;
+    expect(schemaErrors(body, 2)).toEqual([]);
+    expect(body).toMatchObject({ runtime: { name: 'node', version: '18.19.1' } });
+    expect(process.versions.node).not.toBe('18.19.1');
+  }, 30_000);
+
+  it('refuses another schema version with exit 2, naming the variable', async () => {
+    const run = serve(['serve', '--port', '0', writeCapture()], {
+      PHARGUS_PHARN_KEY: KEY,
+      PHARGUS_PHARN_SCHEMA_VERSION: '3',
+    });
+    expect(await run.exited).toBe(2);
+    expect(run.lines.join('\n')).toMatch(
+      /PHARGUS_PHARN_SCHEMA_VERSION: pharn: schemaVersion must be 1 or 2/,
+    );
   }, 30_000);
 
   it('with a key and no repository root, warns exactly once', async () => {

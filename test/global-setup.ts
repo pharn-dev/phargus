@@ -1,6 +1,7 @@
 // Vitest globalSetup: builds dist/ once, before any test file runs, when it is missing or older than
-// a non-test source under src/. Integration tests spawn the built CLI, the examples and the package
-// entry points, and none of them builds on its own, so no build lock is needed.
+// a non-test source under src/, package.json (the build writes its version into dist/) or the build
+// script. Integration tests spawn the built CLI, the examples and the package entry points, and none
+// of them builds on its own, so no build lock is needed.
 import { spawnSync } from 'node:child_process';
 import { readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -37,7 +38,10 @@ function distIsFresh(): boolean {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
     throw err;
   }
-  return newestSourceMtimeMs(join(repoRoot, 'src')) <= built;
+  const inputs = [join(repoRoot, 'package.json'), join(repoRoot, 'scripts', 'build.mjs')].map(
+    (file) => statSync(file).mtimeMs,
+  );
+  return Math.max(newestSourceMtimeMs(join(repoRoot, 'src')), ...inputs) <= built;
 }
 
 export default function setup(): void {

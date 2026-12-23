@@ -13,8 +13,11 @@ sends **error locations only**.
    key alone turns the link on. The address defaults to pharn.dev and can be overridden, for tests.
    With no key, no code path opens a connection; a test that comes with the exporter (CORE-524)
    proves it.
-2. **No telemetry of any kind.** Phargus never reports its own usage, version or installs to anyone.
-   The link carries the user's errors to the user's own workspace, and nothing else.
+2. **No telemetry of any kind.** Phargus never reports its own usage or installs to anyone.
+   The link carries the user's errors and counts to the user's own workspace, and nothing else.
+   Amended (CORE-1129): a version 2 body names the client and version that built it (`sdk`), so the
+   receiver can tell which client sent it. It goes only with those errors and counts, and only once a
+   key is set.
 3. **What may be sent** is the allow-list below; everything else is never sent.
 4. **One package, a separate entry point.** The link ships in this package as an entry point that is
    loaded only when it is imported or configured, not as a second package. The agent entry
@@ -42,7 +45,12 @@ sends **error locations only**.
 - The signature the errors are grouped by (`docs/API.md`, "Error signature"), which is computed
   from the class and frames above and carries nothing else.
 - A count, first seen, last seen.
-- The runtime's name and version.
+- The runtime's name and version. Version 1 sends the sender's own version. Version 2 sends the
+  app's, from the agent's header line under `phargus serve`, and leaves it out when no header line
+  named one.
+
+Per request, in version 2 only: `sdk` (`phargus` and its version) and `batchId`, 32 random hex
+characters made for that body and derived from nothing, the same on every attempt to send it.
 
 From phase 3 also, per commit: the number of requests served and the number the agent could not
 count, both as counts. Built (CORE-527) as the payload's optional `traffic` list: per commit,
@@ -80,12 +88,22 @@ guarantee that a test on the built agent entry can give instead:
 test allows exactly those two names from them, so a `request`, `get` or `Agent` fails it. The link can
 move to its own package later without changing the payload.
 
+## Versions of the payload
+
+A closed schema changes only by a new version, never by an added field, and the receiver accepts the
+previous version for at least one minor release. `schemaVersion` in the body names the version; the
+address does not change. `PHARGUS_PHARN_SCHEMA_VERSION` (or the `schemaVersion` option) picks 1 or 2.
+Version 1 stays the default until an end-to-end check against the receiver. `traffic` (CORE-527) was
+added to version 1 before this rule.
+
 ## Consequences
 
 - [`THREAT-MODEL.md`](../THREAT-MODEL.md) row F3 covers the outbound path and its key.
 - [`LIMITS.md`](../LIMITS.md) section 6 says what the link cannot tell.
-- The body is [`schema/production-errors.v1.json`](../schema/production-errors.v1.json), closed at
-  every level; pharn-app (CORE-501) validates against a copy of it.
+- The body is [`schema/production-errors.v1.json`](../schema/production-errors.v1.json) or
+  [`schema/production-errors.v2.json`](../schema/production-errors.v2.json), closed at every level.
+  Both ship in the npm package. pharn-app (CORE-501) validates against a copy of version 1, and needs
+  a copy of version 2 before it can accept one.
 - The guarantees above are enforced by tests:
   - no key, no connection: `src/pharn/pharn-exporter.integration.test.ts` ("without a key"),
     `src/pharn/next-reporter.integration.test.ts` ("with no key configured"),
@@ -94,6 +112,8 @@ move to its own package later without changing the payload.
   - the agent entry holds no connection code: `src/release/agent-no-connection.integration.test.ts`;
   - the allow-list, and a message, request path and local variable never sent:
     `src/pharn/pharn-payload.test.ts` and `src/cli/serve-pharn-e2e.integration.test.ts`;
+  - version 2 beside an unchanged version 1, the `batchId` of a retry and the app's Node.js version:
+    `src/pharn/pharn-payload-v2.integration.test.ts`;
   - secrets, emails, tokens and paths planted in requests and errors, class, code and function name
     included, never sent: `src/release/privacy-markers.integration.test.ts`;
   - HTTPS only, no redirect, the key in a header only: `src/pharn/pharn-sender.test.ts`.

@@ -90,20 +90,23 @@ async function linesFor(
 }
 
 describe('the header line', () => {
-  it('is the first line and names the commit and the writer pid', async () => {
+  /** What every header line says: who writes, and on which Node.js. */
+  const writer = { type: 'header', pid: process.pid, nodeVersion: process.versions.node };
+
+  it('is the first line and names the commit, the Node.js version and the writer pid', async () => {
     const [first, second] = (await linesFor({ commit: SHA, ignored: 0 })).trimEnd().split('\n');
-    expect(JSON.parse(first ?? '')).toEqual({ type: 'header', pid: process.pid, commit: SHA });
+    expect(JSON.parse(first ?? '')).toEqual({ ...writer, commit: SHA });
     expect(JSON.parse(second ?? '')).toMatchObject({ timestamp: SAMPLE.timestamp });
   });
 
   it('counts an ignored value and carries no commit', async () => {
     const [first] = (await linesFor({ ignored: 1, variable: 'PHARGUS_COMMIT' })).split('\n');
-    expect(JSON.parse(first ?? '')).toEqual({ type: 'header', pid: process.pid, commitIgnored: 1 });
+    expect(JSON.parse(first ?? '')).toEqual({ ...writer, commitIgnored: 1 });
   });
 
-  it('is not written with no commit and nothing ignored: the output is the sample alone', async () => {
-    const withoutHeader = await linesFor({ ignored: 0 });
+  it('names the Node.js version with no commit and nothing ignored, before the sample alone', async () => {
+    const output = await linesFor({ ignored: 0 });
     const line = JSON.stringify({ ...SAMPLE, pid: process.pid, dropped: { samples: 0, spans: 0 } });
-    expect(withoutHeader).toBe(`${line}\n`);
+    expect(output).toBe(`${JSON.stringify(writer)}\n${line}\n`);
   });
 });

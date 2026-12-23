@@ -5,7 +5,7 @@ import {
   isRedirect,
 } from '../collector/http-response.js';
 import { markPharnKey } from '../shared/pharn-key.js';
-import type { PharnPayload } from './payload.js';
+import type { PharnPayload, PharnPayloadV2 } from './payload.js';
 
 /** Where error groups go when no address is given: pharn.dev's intake. */
 export const DEFAULT_PHARN_URL = 'https://pharn.dev/api/v1/errors';
@@ -49,7 +49,7 @@ export type PharnSender = {
    * redirect is not followed, and the response body is discarded unread: once the intake answered,
    * its status is the outcome, even when the body then fails to arrive. `signal` aborts it early.
    */
-  send(payload: PharnPayload, signal?: AbortSignal): Promise<PharnSendResult>;
+  send(payload: PharnPayload | PharnPayloadV2, signal?: AbortSignal): Promise<PharnSendResult>;
 };
 
 /**
@@ -87,7 +87,10 @@ export function createPharnSender(options: PharnSenderOptions): PharnSender {
     ['content-type', 'application/json'],
   ];
 
-  async function send(payload: PharnPayload, signal?: AbortSignal): Promise<PharnSendResult> {
+  async function send(
+    payload: PharnPayload | PharnPayloadV2,
+    signal?: AbortSignal,
+  ): Promise<PharnSendResult> {
     const request = createRequestSignal(timeoutMs, signal);
     try {
       const response = await fetch(url, {

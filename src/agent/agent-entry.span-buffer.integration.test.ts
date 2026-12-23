@@ -220,7 +220,8 @@ describe('phargus/agent entry — PHARGUS_SPAN_BUFFER=0 switches tracing off, no
       expect(results.ownEmitAtStart).toBe(false);
       expect(results.traceIds).toEqual([null, null, null, null, null]);
       expect(lines.filter((l) => l.type === 'span')).toEqual([]);
-      expect(lines.length, 'sample lines').toBeGreaterThanOrEqual(2);
+      const samples = lines.filter((l) => l.type === undefined);
+      expect(samples.length, 'sample lines').toBeGreaterThanOrEqual(2);
     }, 300_000);
 
     it(`${preload}: without PHARGUS_SPAN_BUFFER the same app is traced (control)`, () => {

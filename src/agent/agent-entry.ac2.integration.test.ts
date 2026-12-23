@@ -179,7 +179,10 @@ describe('phargus/agent entry — AC-2', () => {
     const timestamps = readFileSync(outFile, 'utf8')
       .split('\n')
       .filter((l) => l.length > 0)
-      .map((l) => (JSON.parse(l) as { timestamp: number }).timestamp)
+      .map((l) => JSON.parse(l) as { type?: string; timestamp: number })
+      // Sample lines carry no type; the header line does.
+      .filter((line) => line.type === undefined)
+      .map((line) => line.timestamp)
       .sort((a, b) => a - b);
     expect(timestamps.length, 'at least two samples').toBeGreaterThanOrEqual(2);
     for (let i = 1; i < timestamps.length; i += 1) {

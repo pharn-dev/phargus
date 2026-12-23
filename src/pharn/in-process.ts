@@ -1,7 +1,15 @@
+import { randomBytes } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
+import { promisify } from 'node:util';
 import { readCommit } from '../agent/commit.js';
 import { PHARN_KEY_VARIABLE, PHARN_PREVIEW_KEY_VARIABLE } from '../shared/pharn-key.js';
-import { buildPharnPayload, type PharnGroupInput } from './payload.js';
+import {
+  buildPharnPayload,
+  buildPharnPayloadV2,
+  schemaVersionOf,
+  type PharnGroupInput,
+  type PharnSchemaVersion,
+} from './payload.js';
 import { createPharnSender, type PharnSender } from './sender.js';
 
 // What the in-process reporters of the pharn.dev link share (CORE-1140): the key rule, the failure
@@ -12,11 +20,19 @@ import { createPharnSender, type PharnSender } from './sender.js';
 export { PHARN_KEY_VARIABLE, PHARN_PREVIEW_KEY_VARIABLE };
 /** The intake address, for a test intake, as `phargus serve` reads it. */
 export const PHARN_URL_VARIABLE = 'PHARGUS_PHARN_URL';
+/** The version of the body, as `phargus serve` reads it. */
+export const PHARN_SCHEMA_VERSION_VARIABLE = 'PHARGUS_PHARN_SCHEMA_VERSION';
 
 /** How long counts wait for an error send before a counted request sends them on their own, in ms. */
 export const COUNT_FLUSH_MS = 60_000;
 
 const DEFAULT_TIMEOUT_MS = 5000;
+
+/**
+ * Random bytes for a batch id. Asynchronous on purpose: Next.js aborts a Cache Components prerender
+ * that calls `randomUUID` or the synchronous `randomBytes`.
+ */
+const randomBytesAsync = promisify(randomBytes);
 
 /** Where `@vercel/functions` finds the request's `waitUntil`; set by the platform, absent elsewhere. */
 const REQUEST_CONTEXT = Symbol.for('@vercel/request-context');
@@ -57,9 +73,11 @@ export type InProcessOptions = {
   url?: string;
   /** Per-request timeout in ms (default 5000). */
   timeoutMs?: number;
+  /** The version of the body, 1 or 2. Default: `PHARGUS_PHARN_SCHEMA_VERSION`, else 1. */
+  schemaVersion?: PharnSchemaVersion;
   /**
-   * The environment the key, address, commit, `VERCEL_ENV` and `PHARGUS_REPO_SUBDIR` are read from
-   * (default `process.env`).
+   * The environment the key, address, schema version, commit, `VERCEL_ENV` and
+   * `PHARGUS_REPO_SUBDIR` are read from (default `process.env`).
    */
   env?: Readonly<Record<string, string | undefined>>;
   /**
@@ -69,9 +87,10 @@ export type InProcessOptions = {
   onError?: (error: Error) => void;
 };
 
-/** An opened link: a sender for this deployment's key, and the commit it runs. */
+/** An opened link: a sender for this deployment's key, the body it sends, and the commit it runs. */
 export type Link = {
   readonly sender: PharnSender;
+  readonly schemaVersion: PharnSchemaVersion;
   readonly commit: string | undefined;
   readonly onError: ((error: Error) => void) | undefined;
 };
@@ -133,20 +152,23 @@ function keyOf(options: InProcessOptions): string | undefined {
 }
 
 /**
- * The link for `options`, or undefined without a key. Throws for a bad key or address, naming the
- * option but never its value.
+ * The link for `options`, or undefined without a key. Throws for a bad key, address or schema
+ * version, naming the option but never its value.
  */
 export function openLink(options: InProcessOptions): Link | undefined {
   const key = keyOf(options);
   if (key === undefined) return undefined;
   const env = options.env ?? process.env;
   const url = options.url ?? env[PHARN_URL_VARIABLE];
+  const schemaVersion = schemaVersionOf(
+    options.schemaVersion ?? env[PHARN_SCHEMA_VERSION_VARIABLE],
+  );
   const sender = createPharnSender({
     key,
     timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     ...(url === undefined || url === '' ? {} : { url }),
   });
-  return { sender, commit: readCommit(env).commit, onError: options.onError };
+  return { sender, schemaVersion, commit: readCommit(env).commit, onError: options.onError };
 }
 
 /**
@@ -160,7 +182,7 @@ export function startSend(
   link: Link,
   groupsOf: () => Promise<PharnGroupInput[]> = () => Promise.resolve([]),
 ): Promise<void> {
-  const { sender, commit, onError } = link;
+  const { sender, schemaVersion, commit, onError } = link;
   const state = sharedState();
   const { requests } = state;
   state.requests = 0;
@@ -168,9 +190,17 @@ export function startSend(
     .then(groupsOf)
     .then(async (groups) => {
       // The builder leaves out a count of 0: an app that counts nothing sends no `traffic`.
-      const payload = buildPharnPayload(groups, undefined, [
-        { ...(commit === undefined ? {} : { commit }), requests, dropped: 0 },
-      ]);
+      const traffic = [{ ...(commit === undefined ? {} : { commit }), requests, dropped: 0 }];
+      const payload =
+        schemaVersion === 1
+          ? buildPharnPayload(groups, undefined, traffic)
+          : buildPharnPayloadV2(
+              groups,
+              (await randomBytesAsync(16)).toString('hex'),
+              // This process is the app.
+              process.versions.node,
+              traffic,
+            );
       if (payload === undefined) {
         report('the payload cannot be sent', onError);
         return;
@@ -198,8 +228,8 @@ export function startSend(
  * `reportNextError`, or on its own by a request counted a minute or more after the first unsent one
  * (through the platform's `waitUntil` when there is one): never one network request per request.
  *
- * It takes no options: the key, address and commit come from the environment, as `reportNextError`
- * reads them by default. An error's send takes the unsent counts to its own key, address and
+ * It takes no options: the key, address, schema version and commit come from the environment, as
+ * `reportNextError` reads them by default. An error's send takes the unsent counts to its own key, address and
  * commit, so options passed to `reportNextError` must match the environment. Without a key (or, on
  * a Vercel preview, without a preview key) and during `next build` nothing is counted.
  */
@@ -217,7 +247,7 @@ export function countRequest(): void {
     const link = openLink({});
     if (link !== undefined) handToWaitUntil(startSend(link));
   } catch (failure) {
-    // A bad key or address: the sender's message names the option, never its value.
+    // A bad key, address or schema version: the message names the option, never its value.
     report(failure instanceof Error ? failure.message : 'counting a request failed', undefined);
   }
 }

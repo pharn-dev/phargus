@@ -133,7 +133,11 @@ function runChild(
   });
 }
 
-type SampleLine = { timestamp: number; dropped?: { samples: unknown; spans: unknown } };
+type SampleLine = {
+  type?: string;
+  timestamp: number;
+  dropped?: { samples: unknown; spans: unknown };
+};
 
 const PRELOADS = ['--require', '--import'] as const;
 
@@ -164,7 +168,9 @@ describe('phargus/agent — unknown variables, loss accounting, output file mode
       const samples = readFileSync(output, 'utf8')
         .split('\n')
         .filter((l) => l.length > 0)
-        .map((l) => JSON.parse(l) as SampleLine);
+        .map((l) => JSON.parse(l) as SampleLine)
+        // Sample lines carry no type; the header line does.
+        .filter((line) => line.type === undefined);
       expect(samples.length).toBeGreaterThan(0);
       for (const sample of samples) {
         expect(sample.dropped).toEqual({ samples: 0, spans: 0 });

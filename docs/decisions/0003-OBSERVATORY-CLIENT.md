@@ -32,7 +32,8 @@ Phargus is the Node.js client of pharn-observatory, and it stays **one package**
 6. **The error contract stays here.** `docs/schema/` is the source of the closed error shape; the
    observatory's other clients produce the same shape, and pharn-app vendors a byte-equal copy. A
    closed schema changes only by a new version, and the receiver accepts the previous version for at
-   least one minor release (CORE-1129).
+   least one minor release. Built (CORE-1129) as version 2 beside version 1, which stays the
+   default.
 7. **The local tool stays local.** The collector, dashboard, analyzer, plugin runner and
    `phargus serve` stay open source and work with no account. They are a developer tool, not part of
    the hosted product.

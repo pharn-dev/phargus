@@ -178,15 +178,15 @@ describe('phargus/agent NDJSON file export under --permission — AC-2', () => {
     const lines = readFileSync(grantedFile, 'utf8')
       .split('\n')
       .filter((l) => l.length > 0);
-    const parsed = lines.filter((l) => {
+    // Sample lines carry no type; the header line does.
+    const samples = lines.filter((l) => {
       try {
-        JSON.parse(l);
-        return true;
+        return (JSON.parse(l) as { type?: string }).type === undefined;
       } catch {
         return false;
       }
     });
-    expect(parsed.length, 'at least one line parses as JSON').toBeGreaterThanOrEqual(1);
+    expect(samples.length, 'at least one sample line').toBeGreaterThanOrEqual(1);
 
     // With no fs-write grant at all.
     const deniedDir = join(root, 'out-denied');

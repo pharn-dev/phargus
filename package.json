@@ -115,7 +115,8 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "docs/schema"
   ],
   "publishConfig": {
     "access": "public",

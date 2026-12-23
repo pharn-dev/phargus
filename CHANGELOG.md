@@ -7,6 +7,19 @@ All notable changes to Phargus are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Version 2 of the pharn.dev payload, `docs/schema/production-errors.v2.json` (CORE-1129): `batchId`,
+  the same on every attempt to send a request; `sdk`, the Phargus version; and the app's own Node.js
+  version instead of that of `phargus serve`. Set `PHARGUS_PHARN_SCHEMA_VERSION=2` or the
+  `schemaVersion` option; version 1 is the default and unchanged. Both schemas now ship in the npm
+  package.
+
+### Changed
+
+- The agent always writes its header line first, now with `nodeVersion` (CORE-1129). Before, it was
+  written only when a commit variable was set. A `CollectorListener` can read it with `header`.
+
 ## [0.6.0] - 2026-12-23
 
 Version 0.5.0 was not published to npm. Upgrading from 0.4.0 also brings the changes listed under

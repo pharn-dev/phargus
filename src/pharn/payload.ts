@@ -2,11 +2,13 @@ import type { ErrorFrame, ErrorOrigin, ErrorRecord } from '../agent/error-record
 import type { CommitRequests } from '../collector/commit-requests.js';
 import { errorSignature } from '../collector/error-signature.js';
 import { looksLikeSecret } from '../shared/looks-like-secret.js';
+import { SDK_NAME, SDK_VERSION } from '../shared/sdk.js';
 
 // The one payload builder of the pharn.dev link (decision 0001, point 5): the collector listener
 // and an in-process sender both build their body here. Every field is copied by name from an
 // allow-list; nothing is built by removing fields from a larger object. The body is
-// docs/schema/production-errors.v1.json, and the patterns below are that schema's, verbatim.
+// docs/schema/production-errors.v1.json or, when schema version 2 is selected,
+// production-errors.v2.json; the patterns below are in both, verbatim.
 
 /** The error-record fields a payload group copies, by name. Everything else is never sent. */
 export const SENT_ERROR_FIELDS = ['class', 'code', 'origin', 'frames', 'commit'] as const;
@@ -100,6 +102,23 @@ export type PharnPayload = {
   runtime: { name: 'node'; version: string };
   groups: PharnPayloadGroup[];
   traffic?: PharnPayloadTraffic[];
+};
+
+/** The versions of the body a sender can be set to. */
+export type PharnSchemaVersion = 1 | 2;
+
+/**
+ * The request body, `production-errors.v2.json`: version 1's groups and traffic, unchanged, plus
+ * what a receiver needs to drop a repeated request and to tell who sent it.
+ */
+export type PharnPayloadV2 = Pick<PharnPayload, 'groups' | 'traffic'> & {
+  schemaVersion: 2;
+  /** 32 random hex characters: the same on every attempt to send this body, and on no other body. */
+  batchId: string;
+  /** This package's name and version. */
+  sdk: { name: string; version: string };
+  /** The app's runtime; `version` is absent when the sender does not know it. */
+  runtime: { name: 'node'; version?: string };
 };
 
 /** One commit's requests to send, as the collector counts them. */
@@ -229,19 +248,14 @@ export function currentRuntime(): PharnPayload['runtime'] {
 }
 
 /**
- * The request body for `groups` and `traffic`: each group through the allow-list, at most
- * MAX_PAYLOAD_GROUPS (the first ones), each commit's requests, at most MAX_PAYLOAD_COMMITS, and the
- * runtime once. Groups and commits that cannot be sent are left out; the result is undefined when
- * neither is left, or when `runtime.version` is not major.minor.patch.
+ * What both versions of the body carry: each group through the allow-list, at most
+ * MAX_PAYLOAD_GROUPS (the first ones), and each commit's requests, at most MAX_PAYLOAD_COMMITS.
+ * Groups and commits that cannot be sent are left out; undefined when neither is left.
  */
-export function buildPharnPayload(
+function payloadContent(
   groups: readonly PharnGroupInput[],
-  runtime: PharnPayload['runtime'] = currentRuntime(),
-  traffic: readonly PharnTrafficInput[] = [],
-): PharnPayload | undefined {
-  if (runtime.name !== 'node' || !PATTERNS.runtimeVersion.test(runtime.version)) {
-    return undefined;
-  }
+  traffic: readonly PharnTrafficInput[],
+): Pick<PharnPayload, 'groups' | 'traffic'> | undefined {
   const sent: PharnPayloadGroup[] = [];
   for (const input of groups) {
     if (sent.length === MAX_PAYLOAD_GROUPS) break;
@@ -255,10 +269,59 @@ export function buildPharnPayload(
     if (commit !== undefined) commits.push(commit);
   }
   if (sent.length === 0 && commits.length === 0) return undefined;
+  return { groups: sent, ...(commits.length === 0 ? {} : { traffic: commits }) };
+}
+
+/**
+ * The version 1 body for `groups` and `traffic`, with the runtime once. Undefined when no group and
+ * no commit's requests can be sent, or when `runtime.version` is not major.minor.patch.
+ */
+export function buildPharnPayload(
+  groups: readonly PharnGroupInput[],
+  runtime: PharnPayload['runtime'] = currentRuntime(),
+  traffic: readonly PharnTrafficInput[] = [],
+): PharnPayload | undefined {
+  if (runtime.name !== 'node' || !PATTERNS.runtimeVersion.test(runtime.version)) {
+    return undefined;
+  }
+  const content = payloadContent(groups, traffic);
+  return content === undefined
+    ? undefined
+    : {
+        schemaVersion: 1,
+        runtime: { name: 'node', version: runtime.version },
+        ...content,
+      };
+}
+
+/**
+ * The version 2 body for the same input. `nodeVersion` is the app's, left out when it is unknown or
+ * not major.minor.patch: never replaced by this process's. Undefined when nothing can be sent.
+ */
+export function buildPharnPayloadV2(
+  groups: readonly PharnGroupInput[],
+  batchId: string,
+  nodeVersion: string | undefined,
+  traffic: readonly PharnTrafficInput[] = [],
+): PharnPayloadV2 | undefined {
+  const content = payloadContent(groups, traffic);
+  if (content === undefined) return undefined;
+  const known = nodeVersion !== undefined && PATTERNS.runtimeVersion.test(nodeVersion);
   return {
-    schemaVersion: 1,
-    runtime: { name: 'node', version: runtime.version },
-    groups: sent,
-    ...(commits.length === 0 ? {} : { traffic: commits }),
+    schemaVersion: 2,
+    batchId,
+    sdk: { name: SDK_NAME, version: SDK_VERSION },
+    runtime: { name: 'node', ...(known ? { version: nodeVersion } : {}) },
+    ...content,
   };
+}
+
+/**
+ * The schema version a setting names: 1 when it is unset or empty. Throws a RangeError for anything
+ * but 1 and 2, naming the option.
+ */
+export function schemaVersionOf(value: string | number | undefined): PharnSchemaVersion {
+  const version = value === undefined || value === '' ? 1 : Number(value);
+  if (version === 1 || version === 2) return version;
+  throw new RangeError('pharn: schemaVersion must be 1 or 2');
 }

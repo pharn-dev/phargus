@@ -293,8 +293,8 @@ export type AgentExportOptions = {
 
 export type AgentExport = {
   /**
-   * Queue the header line for a commit reading: the commit, or the count of an ignored value.
-   * Writes nothing when the reading holds neither. Call it once, before any sample.
+   * Queue the header line: the Node.js version, and the reading's commit or its count of an ignored
+   * value. Call it once, before any sample.
    */
   exportHeader(reading: CommitReading): void;
   /** Move the tracer's buffered spans into the span lane. Throws what the drain throws. */
@@ -350,10 +350,11 @@ export function createAgentExport(
   };
   return {
     exportHeader(reading: CommitReading): void {
-      if (reading.commit === undefined && reading.ignored === 0) {
-        return;
-      }
-      const header: HeaderRecord = { type: HEADER_RECORD_TYPE, pid: process.pid };
+      const header: HeaderRecord = {
+        type: HEADER_RECORD_TYPE,
+        pid: process.pid,
+        nodeVersion: process.versions.node,
+      };
       if (reading.commit !== undefined) {
         header.commit = reading.commit;
       }

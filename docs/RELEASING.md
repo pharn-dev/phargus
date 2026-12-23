@@ -14,6 +14,7 @@ changes go out together:
 
 1. **Bump the version** in `package.json` and `package-lock.json` (plain `X.Y.Z`; prereleases are
    refused). Before 1.0, a breaking change bumps the minor version. The package must not be `private`.
+   The build copies the version into `dist/`, so no source file needs an edit.
 
    ```bash
    npm version --no-git-tag-version 0.2.0

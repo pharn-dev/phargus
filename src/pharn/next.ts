@@ -13,7 +13,7 @@ import {
   type InProcessOptions,
 } from './in-process.js';
 import { REPO_SUBDIR_VARIABLE, repoSubdirPrefixer } from '../shared/repo-subdir.js';
-import { buildPharnPayload, type PharnGroupInput } from './payload.js';
+import { toPayloadGroup, type PharnGroupInput } from './payload.js';
 
 // The in-process reporter of the pharn.dev link (CORE-548), for a Next.js app on a serverless
 // function: there is no pipe into `phargus serve` and no timer is guaranteed after the response, so
@@ -140,7 +140,7 @@ function start(error: unknown, options: NextErrorReporterOptions): void {
   });
   // Checked here, in the hook, so an error the payload cannot carry is reported at once and takes
   // no request counts with it. Mapping changes only the frames, which never make a group unsendable.
-  if (buildPharnPayload([groupOf(record.frames)]) === undefined) {
+  if (toPayloadGroup(groupOf(record.frames)) === undefined) {
     // The class is not quoted: it may be what looked like a secret.
     report('an error whose class name cannot be sent was not sent', onError);
     return;
@@ -156,7 +156,7 @@ function start(error: unknown, options: NextErrorReporterOptions): void {
 
 /**
  * Report one error from Next.js's `onRequestError(error, request, context)` to pharn.dev: builds the
- * allow-listed payload for this error (`docs/schema/production-errors.v1.json`, origin `handled`,
+ * allow-listed payload for this error (`docs/schema/`, version 1 or 2 as set, origin `handled`,
  * the commit from `PHARGUS_COMMIT` or a platform variable such as `VERCEL_GIT_COMMIT_SHA`) and starts
  * one request. Returns at once and never throws: do not await anything for it. The request is
  * handed to the platform's `waitUntil` (`@vercel/request-context`) when there is one, so the
@@ -176,7 +176,7 @@ export function reportNextError(
   try {
     start(error, options);
   } catch (failure) {
-    // A bad key or address: the sender's message names the option, never its value.
+    // A bad key, address or schema version: the message names the option, never its value.
     report(failure instanceof Error ? failure.message : 'the report failed', options.onError);
   }
 }
