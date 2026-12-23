@@ -57,6 +57,10 @@ Options:
                          code, and name its file relative to <dir> (the checkout of the
                          commit the app runs). Reads stay inside <dir>; a frame that
                          cannot be mapped keeps its built position and is marked unmapped.
+  --repo-subdir <dir>    The app's folder in the repository, such as apps/web, when
+                         --repo-root is that folder and not the repository root: it is put
+                         before the path of every in-app frame. A bad value prints a
+                         warning and is ignored. Without --repo-root it does nothing.
   --persist <file>       Append each closed window to <file> and restore the windows from it
                          on start, so a restart (a deploy) keeps the previous commit's
                          windows: the "new since this commit" alert and the runtime
@@ -69,6 +73,7 @@ Options:
 Environment:
   PHARGUS_TOKEN          Token, used when --token is not given.
   PHARGUS_REPO_ROOT      Repository root, used when --repo-root is not given.
+  PHARGUS_REPO_SUBDIR    The app's folder in the repository, used when --repo-subdir is not given.
   PHARGUS_PERSIST        Window file, used when --persist is not given.
   PHARGUS_PHARN_KEY      A key from pharn.dev: turns on the optional link that sends error
                          groups (class, code, origin, frames, commit, counts; never messages)

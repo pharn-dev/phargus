@@ -20,7 +20,7 @@ Status legend:
 - ✅ Zero external dependencies in the agent (Node core only; enforced by ESLint).
 - ✅ Dual package: ESM + CJS, eight subpath exports.
 - ✅ Config via env vars (`PHARGUS_OUTPUT`, `PHARGUS_OUTPUT_MAX_BYTES`, `PHARGUS_INTERVAL_MS`,
-  `PHARGUS_QUEUE_BOUND`, `PHARGUS_SPAN_BUFFER`, `PHARGUS_ERROR_MESSAGES`, `PHARGUS_ENABLED`) + `phargus.config.json`, or one explicit `.json` file pinned with `PHARGUS_CONFIG`. A config file is parsed, never executed: a `phargus.config.js` is not read and gets one warning. Unknown `PHARGUS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT` and `PHARGUS_DEBUG` are ignored silently).
+  `PHARGUS_QUEUE_BOUND`, `PHARGUS_SPAN_BUFFER`, `PHARGUS_ERROR_MESSAGES`, `PHARGUS_ENABLED`) + `phargus.config.json`, or one explicit `.json` file pinned with `PHARGUS_CONFIG`. A config file is parsed, never executed: a `phargus.config.js` is not read and gets one warning. Unknown `PHARGUS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR` and `PHARGUS_DEBUG` are ignored silently).
 - ✅ A file output has a size bound (`PHARGUS_OUTPUT_MAX_BYTES`, default 64 MiB, `0` = none): at
   the bound it is renamed to `<file>.1` and a new `0600` file is started, so at most twice the
   bound is on disk.
@@ -103,6 +103,8 @@ Status legend:
   `mapErrorFramesInProcess` maps them in the function's own process; for Next.js,
   `addNextServerSourceMapsToTraces` in `next.config` ships the server chunk maps (without
   `sourcesContent`) with the function, checked on a Vercel preview (`docs/LIMITS.md` section 8).
+  For an app in a folder of a monorepo, `PHARGUS_REPO_SUBDIR` (or `phargus serve --repo-subdir`)
+  puts that folder before every in-app `path`, in `phargus serve` and in `reportNextError`.
 - ✅ Handled errors: `captureError(error)`, exported from `@pharn-dev/phargus/agent`, writes the same
   `error` line with origin `handled` and the trace id of the request in progress. It accepts any
   value, never throws, is a no-op while the agent is not running, queues the line without waiting on

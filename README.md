@@ -138,6 +138,7 @@ phargus serve [options] [file|-]
 | `--alert <rule>`        | none        | Raise an alert: `<metric><op><threshold>[:<windows>]`, for example `eventLoop.p99>50ms:3`. Repeatable.                       |
 | `--rules <file>`        | none        | Run your own rules on the closed windows and raise their findings as alerts. Needs `isolated-vm`. Repeatable.                |
 | `--repo-root <dir>`     | none        | Map error frames through source maps and name them relative to `<dir>`. Or set `PHARGUS_REPO_ROOT`.                          |
+| `--repo-subdir <dir>`   | none        | The app's folder in the repository (`apps/web`), put before every in-app frame path. Or set `PHARGUS_REPO_SUBDIR`.           |
 | `--persist <file>`      | none        | Keep recent windows in `<file>` and restore them on start, so a restart keeps the previous commit. Or set `PHARGUS_PERSIST`. |
 | `-h`, `--help`          |             | Print the usage text.                                                                                                        |
 | `-v`, `--version`       |             | Print the version.                                                                                                           |
@@ -149,7 +150,7 @@ phargus serve [options] [file|-]
   characters; generate a random token with `openssl rand -hex 16`. For example,
   `PHARGUS_TOKEN=$(openssl rand -hex 16) npx phargus serve --host 0.0.0.0`; without a token or
   with a shorter one, the command exits with code 2 before binding. `PHARGUS_TOKEN`,
-  `PHARGUS_REPO_ROOT`, `PHARGUS_PERSIST` and `PHARGUS_DEBUG` belong to `phargus serve`; the agent ignores them, so they can sit in an
+  `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR`, `PHARGUS_PERSIST` and `PHARGUS_DEBUG` belong to `phargus serve`; the agent ignores them, so they can sit in an
   environment shared with the app. See **Dashboard access**
   under [Using the library APIs](#using-the-library-apis) for how browsers and scripts present the
   token.
@@ -246,6 +247,8 @@ phargus serve [options] [file|-]
   `inApp: false` and carry no `path`. Reads stay inside `<dir>`. A `--repo-root` that is not a
   directory exits with code 1 before reading input. The maps must be deployed next to the code and
   the layout must match the commit; see [`docs/LIMITS.md`](./docs/LIMITS.md) section 3.
+  When `<dir>` is an app's folder inside a larger repository, name that folder with `--repo-subdir`
+  (see "An app in a monorepo" below).
 
 - **Persistence across restarts.** Without `--persist` the windows live in memory, so a
   `phargus serve` that restarts with each deploy starts with no previous commit: the "new since
@@ -388,7 +391,7 @@ The same keys (`output`, `outputMaxBytes`, `intervalMs`, `queueBound`, `spanBuff
 can go in `phargus.config.json` in the working directory. The file is JSON only and is parsed,
 never executed: a `phargus.config.js` is not read, and the agent prints one warning naming
 `phargus.config.json` when it finds one. An unknown `PHARGUS_*` variable prints one warning on
-stderr that lists the valid names, and is ignored; `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT` and
+stderr that lists the valid names, and is ignored; `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR` and
 `PHARGUS_DEBUG`, which belong to `phargus serve`, are ignored without a warning. When `PHARGUS_CONFIG` is set,
 `phargus.config.json` in the working directory is not read, and a problem with the pinned file
 (including an extension other than `.json`) disables the agent like any invalid value. An invalid value disables the agent with one
@@ -626,6 +629,23 @@ Node.js client of pharn-observatory:
 [`0003-OBSERVATORY-CLIENT.md`](./docs/decisions/0003-OBSERVATORY-CLIENT.md)), the in-process
 API in [`docs/API.md`](./docs/API.md), and what the link cannot tell in
 [`docs/LIMITS.md`](./docs/LIMITS.md) section 6.
+
+**An app in a monorepo.** pharn.dev looks a frame's path up from the root of the repository. When the
+app lives in a folder of it, name that folder, so `app/page.tsx` is sent as `apps/web/app/page.tsx`.
+From the app's folder:
+
+```bash
+node --import @pharn-dev/phargus/agent app.mjs | PHARGUS_PHARN_KEY=<key> npx phargus serve --repo-root . --repo-subdir apps/web
+```
+
+`PHARGUS_REPO_SUBDIR` does the same, for `phargus serve` and for `reportNextError` (below). On Vercel,
+set it to the project's Root Directory, then look at the paths of the first error: this was not yet
+checked on a real deployment ([`docs/LIMITS.md`](./docs/LIMITS.md) section 8). Leave it unset when the root (`--repo-root`, or
+`reportNextError`'s `root`) is already the root of the repository: the folder is always added, so it
+would appear twice. A value that starts with `/`, has a `..`, is over 200 characters or has a
+character that pharn.dev does not accept in a path gives one warning, and the paths are sent without
+it. Setting it changes the signature of every error with an in-app frame, so those errors form new
+groups once.
 
 On a serverless function there is no pipe into `phargus serve`. For Next.js, report each error from
 `onRequestError` in `instrumentation.ts` with `reportNextError` from `@pharn-dev/phargus/pharn`,

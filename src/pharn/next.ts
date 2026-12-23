@@ -12,6 +12,7 @@ import {
   startSend,
   type InProcessOptions,
 } from './in-process.js';
+import { REPO_SUBDIR_VARIABLE, repoSubdirPrefixer } from '../shared/repo-subdir.js';
 import { buildPharnPayload, type PharnGroupInput } from './payload.js';
 
 // The in-process reporter of the pharn.dev link (CORE-548), for a Next.js app on a serverless
@@ -34,6 +35,8 @@ export type NextErrorReporterOptions = InProcessOptions & {
 };
 
 let inFlight = 0;
+/** True after the warning about a bad `PHARGUS_REPO_SUBDIR`: it is a setting, so one is enough. */
+let subdirWarned = false;
 
 /** `file` as a local path: a `file:` URL converted, an absolute path as is, anything else undefined. */
 function localPathOf(file: string): string | undefined {
@@ -94,6 +97,19 @@ async function mappedFrames(
   }
 }
 
+/** Puts the app's folder in the repository (`PHARGUS_REPO_SUBDIR`) before each in-app path. */
+function repoPaths(
+  options: NextErrorReporterOptions,
+): (frames: readonly ErrorFrame[]) => ErrorFrame[] {
+  const subdir = (options.env ?? process.env)[REPO_SUBDIR_VARIABLE];
+  return repoSubdirPrefixer(subdir, (message) => {
+    // Not through `report`: every send that succeeds would make it warn again.
+    if (subdirWarned) return;
+    subdirWarned = true;
+    process.emitWarning(message);
+  });
+}
+
 function start(error: unknown, options: NextErrorReporterOptions): void {
   const link = openLink(options);
   // No key: no sender, no request, no fetch.
@@ -108,12 +124,13 @@ function start(error: unknown, options: NextErrorReporterOptions): void {
     pid: process.pid,
     timestamp: Date.now(),
   });
+  const inRepo = repoPaths(options);
   const root = options.root ?? process.cwd();
   const groupOf = (frames: ErrorFrame[]): PharnGroupInput => ({
     error: {
       class: record.class,
       origin: record.origin,
-      frames,
+      frames: inRepo(frames),
       ...(record.code === undefined ? {} : { code: record.code }),
       ...(link.commit === undefined ? {} : { commit: link.commit }),
     },

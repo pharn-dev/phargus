@@ -201,7 +201,7 @@ with an alert rule.
   only, never Express or its types; an ESLint rule enforces this. The agent never imports it.
 - `src/cli` — the `phargus` executable (`phargus serve`). Node core plus the collector, dashboard,
   analyzer, pharn and plugin-runner entrypoints (`../collector/index.js`, `../dashboard/index.js`,
-  `../analyzer/index.js`, `../pharn/index.js`, `../plugin-runner/index.js`) only; an ESLint rule enforces this. The
+  `../analyzer/index.js`, `../pharn/index.js`, `../plugin-runner/index.js`) and `src/shared` only; an ESLint rule enforces this. The
   plugin runner is there for `--rules`; without `isolated-vm` installed only that flag fails. The analyzer is there for error frame
   symbolization (`--repo-root`): the collector takes a symbolizer function and imports nothing from
   the analyzer, so the CLI, or your own code for an in-process collector, wires the two together.
@@ -212,7 +212,9 @@ with an alert rule.
 `src/shared` holds Node-core-only helpers that more than one module needs. The analyzer and the plugin
 runner use `module-directory.ts` to find their bundled worker and child files. `src/pharn` uses
 `pharn-key.ts` to mark the process as having a pharn.dev key, and `src/otel` to ask whether it has one.
-Both use `looks-like-secret.ts` to keep token-like text out of what they send. `src/shared` is not an
+Both use `looks-like-secret.ts` to keep token-like text out of what they send. `src/cli` and `src/pharn`
+use `repo-subdir.ts` to put the app's folder in a monorepo before each in-app path, after source
+mapping and before any signature. `src/shared` is not an
 `exports` subpath, and the agent never imports it.
 
 Other modules may import agent files directly (the collector, dashboard and otel share

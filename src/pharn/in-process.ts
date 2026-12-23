@@ -57,7 +57,10 @@ export type InProcessOptions = {
   url?: string;
   /** Per-request timeout in ms (default 5000). */
   timeoutMs?: number;
-  /** The environment the key, address, commit and `VERCEL_ENV` are read from (default `process.env`). */
+  /**
+   * The environment the key, address, commit, `VERCEL_ENV` and `PHARGUS_REPO_SUBDIR` are read from
+   * (default `process.env`).
+   */
   env?: Readonly<Record<string, string | undefined>>;
   /**
    * Called with the first failure after a success (or after the start), and not again until a send
