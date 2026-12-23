@@ -36,8 +36,8 @@ All notable changes to Phargus are recorded here. The format follows
   serverless function, and pharn.dev gets the commit's request count beside its errors, so the deploy
   has an error rate (CORE-1140). The count goes with the next `reportNextError`, or on its own at most
   once a minute, never one network request per request. The payload schema is unchanged. The count is
-  approximate: an instance reclaimed before its next send loses its last counts (`docs/LIMITS.md`
-  section 7).
+  approximate: an instance reclaimed before its next send loses its last counts, and two calls in
+  one request count it twice (`docs/LIMITS.md` section 7).
 - `profile: 'metadata'` on both OTLP exporters, `toOtlpMetrics` and `toOtlpTraces` (CORE-1130): no
   `url.path`, `host.name` or `process.pid`, and a span named by its method, plus its route template
   (also `http.route`) when it has one that does not look private (an email address, a query, a UUID, a
@@ -81,6 +81,9 @@ All notable changes to Phargus are recorded here. The format follows
 
 - The pharn.dev link counts a request as sent once the intake answers 2xx, even when the answer's
   body then fails to arrive; before, the same errors were sent again (CORE-1141).
+- The pharn.dev link keeps the status of any other answer whose body then fails to arrive
+  (CORE-1140). Before, a refused key (401 or 403), a redirect or another 4xx was then taken for a
+  network failure: the same errors were sent again, and a refused key did not pause the link.
 
 ## [0.5.0] - 2026-12-23
 

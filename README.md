@@ -654,16 +654,18 @@ which hands its one request to the platform's `waitUntil`; the recipe is in
 
 An error rate also needs the number of requests. On a function, call `countRequest()` from the same
 module first thing in each route handler, Server Action or per-request page. It only adds to a
-counter: the count goes with the next error, or on its own at most once a minute.
+counter: the count goes with the next error, or on its own at most once a minute. Two calls in one
+request count it twice: a Server Action that calls `revalidatePath` or sets a cookie renders its
+page again in the same request, so leave the call out of that action when the page has it.
 
 | Deploy                                                      | Request counts sent, so an error rate is possible    |
 | ----------------------------------------------------------- | ---------------------------------------------------- |
 | A server piped into `phargus serve` with a key              | Yes, from the requests the agent traced              |
-| Next.js on a serverless function, code calls `countRequest` | Yes, approximate: it can miss requests and read high |
+| Next.js on a serverless function, code calls `countRequest` | Yes, approximate: the rate can read high or read low |
 | Next.js on a serverless function, `reportNextError` only    | No, errors only                                      |
 | Edge runtime code, or a function without Next.js            | No                                                   |
 
-What the count misses is in [`docs/LIMITS.md`](./docs/LIMITS.md) section 7.
+What the count misses or counts twice is in [`docs/LIMITS.md`](./docs/LIMITS.md) section 7.
 
 ---
 

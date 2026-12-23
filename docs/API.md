@@ -1150,10 +1150,14 @@ export async function GET(): Promise<Response> {
   The count leaves with the next `reportNextError`, or on its own when a request is counted a minute
   or more after the first unsent one: at most one such request a minute, handed to `waitUntil` like
   an error's.
+- Two calls in one request count it twice, and the error rate reads low. A Server Action that calls
+  `revalidatePath` or sets a cookie renders its page again in the same request, so leave the call
+  out of that action when the page has it.
 - It takes no options: the key, the preview key, the URL and the commit come from the environment
-  variables `reportNextError` reads. If you pass `key` to `reportNextError` as an option, set
-  `PHARGUS_PHARN_KEY` too. Without a key nothing is counted and `fetch` is never called; nothing is
-  counted during `next build` either.
+  variables `reportNextError` reads. An error's send takes the unsent counts to its own key, URL and
+  commit, so if you pass `key`, `previewKey`, `url` or `env` to `reportNextError`, set the same
+  values in the process environment too. Without a key nothing is counted and `fetch` is never
+  called; nothing is counted during `next build` either.
 - The count belongs to the instance, whichever copy of the module a bundler gave each route.
 - After a network error, a timeout, a 5xx, a 408 or a 429 the counts go with a later send. Any
   other failure loses them. A failure is a process warning, once until a send succeeds;
@@ -1161,7 +1165,7 @@ export async function GET(): Promise<Response> {
 - Node.js runtime only. Do not use it in an app whose output goes to `phargus serve` with a key: its
   requests would be counted twice.
 
-What the count misses is in [`LIMITS.md`](./LIMITS.md) section 7.
+What the count misses or counts twice is in [`LIMITS.md`](./LIMITS.md) section 7.
 
 **The schema.** [`schema/production-errors.v1.json`](./schema/production-errors.v1.json) is the
 first copy of the schema pharn-app validates against (pharn-app CORE-501 copies it to
