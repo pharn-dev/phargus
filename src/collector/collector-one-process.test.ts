@@ -28,7 +28,7 @@ function makeSample(
   };
 }
 
-function makeSpan(spanId: string): Record<string, unknown> {
+function makeSpan(spanId: string, pid?: number): Record<string, unknown> {
   return {
     type: 'span',
     traceId: 'a'.repeat(32),
@@ -39,6 +39,7 @@ function makeSpan(spanId: string): Record<string, unknown> {
     statusCode: 200,
     startTimeMs: 1_700_000_000_000,
     durationNs: 1_500_000,
+    ...(pid === undefined ? {} : { pid }),
   };
 }
 
@@ -47,7 +48,7 @@ const PID_B = 4200;
 
 /**
  * Two windows of interleaved samples: pid A writes 2 then 1, pid B writes 3 then 2, with B's
- * memory always the larger and B's line last in each window. One span from each process.
+ * memory always the larger and B's line last in each window. Two spans without a pid.
  */
 const interleaved: readonly Record<string, unknown>[] = [
   makeSample(1000, PID_A, 100, 1000),
@@ -162,7 +163,42 @@ describe('collector follows one process per consume() run', () => {
     expect(windows[0]?.gc.count).toBe(2);
   });
 
-  it('stores spans from every process', async () => {
+  it('skips a span of another pid as other-process and names it in the warning', async () => {
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
+    const reasons: IgnoredReason[] = [];
+    const collector = createCollector({
+      windowMs: WINDOW_MS,
+      capacity: 10,
+      onIgnored: (_record, reason) => reasons.push(reason),
+    });
+    await collector.consume(
+      Readable.from([
+        makeSample(1000, PID_A, 100, 1000),
+        makeSpan('1'.repeat(16), PID_A),
+        makeSpan('2'.repeat(16), PID_B),
+      ]),
+    );
+    expect(collector.spans.snapshot().map((s) => [s.spanId, s.pid])).toEqual([
+      ['1'.repeat(16), PID_A],
+    ]);
+    expect(reasons).toEqual(['other-process']);
+    expect(String(warn.mock.calls[0]?.[0])).toContain(
+      'skipped samples and spans from 1 other process on',
+    );
+  });
+
+  it('follows the pid of a span that comes first', async () => {
+    vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
+    const collector = createCollector({ windowMs: WINDOW_MS, capacity: 10 });
+    await collector.consume(
+      Readable.from([makeSpan('1'.repeat(16), PID_A), makeSample(1000, PID_B, 1, 1)]),
+    );
+    expect(collector.spans.size()).toBe(1);
+    expect(collector.windows.size()).toBe(0);
+    expect(collector.ignored).toBe(1);
+  });
+
+  it('stores spans without a pid (an older agent)', async () => {
     vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
     const collector = createCollector({ windowMs: WINDOW_MS, capacity: 10 });
     await collector.consume(Readable.from(interleaved));

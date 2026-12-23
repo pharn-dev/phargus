@@ -219,6 +219,7 @@ describe('agent span export over NDJSON — AC-1', () => {
       expect(typeof span['traceId']).toBe('string');
       expect(String(span['spanId'])).toMatch(/^[0-9a-f]{16}$/);
       expect(typeof span['spanId']).toBe('string');
+      expect(span['pid']).toBe(child.pid);
       expect(Number.isInteger(span['startTimeMs']), `integer startTimeMs on ${want.name}`).toBe(
         true,
       );

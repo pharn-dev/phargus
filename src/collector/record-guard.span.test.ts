@@ -66,6 +66,9 @@ describe('record guard: only a well-formed span is stored (CORE-242)', () => {
     ['aborted', 'yes'],
     ['route', 7],
     ['route', null],
+    ['pid', '7'],
+    ['pid', 1.5],
+    ['pid', null],
   ])('rejects %s = %j', (key, value) => {
     expect(classifyRecord({ ...SPAN, [key]: value })).toBe('malformed');
   });
@@ -121,7 +124,10 @@ describe('record guard: only a well-formed span is stored (CORE-242)', () => {
     const lines = buffer
       .drain()
       .spans.map(
-        (span) => JSON.parse(JSON.stringify({ type: SPAN_RECORD_TYPE, ...span })) as unknown,
+        (span) =>
+          JSON.parse(
+            JSON.stringify({ type: SPAN_RECORD_TYPE, pid: process.pid, ...span }),
+          ) as unknown,
       );
     expect(lines).toHaveLength(4);
     for (const line of lines) {

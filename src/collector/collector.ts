@@ -40,7 +40,7 @@ export type CollectorOptions = {
   persist?: PersistOptions;
   /**
    * Called once per record `consume()` skips, after `ignored` is incremented. Foreign records
-   * (not agent data), malformed ones (agent-shaped but unusable) and samples from a process other
+   * (not agent data), malformed ones (agent-shaped but unusable) and records from a process other
    * than the first `pid` a run saw (`other-process`) are skipped and counted, never thrown. A hook
    * that throws rejects `consume()` with that error.
    */
