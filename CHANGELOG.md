@@ -23,8 +23,8 @@ All notable changes to Phargus are recorded here. The format follows
   `regression` when both commits have at least 20 windows with a request of it and its median rose by
   at least 25 % and at least 5 ms; the dashboard lists it under "Since the last commit change". Each
   window keeps the median request time per template in the new optional `routes` field (at most 64
-  templates), which `persist` stores and older files simply lack; the report has the new optional
-  `routes` key. Requests without a template are not compared.
+  templates), which `persist` stores, older files simply lack and `GET /windows` leaves out; the
+  report has the new optional `routes` key. Requests without a template are not compared.
 
 ### Changed
 

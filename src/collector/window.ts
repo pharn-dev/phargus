@@ -90,7 +90,8 @@ export type AggregatedWindow = {
   deopts?: WindowDeopts;
   /**
    * Request time by route template, over the spans received since the previous window closed that
-   * carry one; absent when no span carried a template. Never holds a request path.
+   * carry one; absent when no span carried a template. Spans carry no pid, so every process on the
+   * stream counts. Never holds a request path.
    */
   routes?: WindowRoutes;
 };

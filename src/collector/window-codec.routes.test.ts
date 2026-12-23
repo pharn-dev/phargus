@@ -28,10 +28,15 @@ describe('window codec — routes', () => {
   });
 
   it('accepts the bounds: every span dropped, 64 routes of 256 characters', () => {
-    const long = { ...item, route: 'x'.repeat(256) };
     for (const value of [
       { dropped: 3, items: [] },
-      { dropped: 0, items: Array.from({ length: 64 }, () => long) },
+      {
+        dropped: 0,
+        items: Array.from({ length: 64 }, (_, i) => ({
+          ...item,
+          route: String(i).padEnd(256, 'x'),
+        })),
+      },
     ]) {
       const line = JSON.stringify({ ...base, routes: value });
       expect(parseWindowLine(line)?.routes).toEqual(value);
@@ -55,7 +60,14 @@ describe('window codec — routes', () => {
     ['a fractional dropped', { dropped: 0.5, items: [] }],
     ['no items', { dropped: 0 }],
     ['items that are not a list', { dropped: 0, items: {} }],
-    ['65 items', { dropped: 0, items: Array.from({ length: 65 }, () => item) }],
+    [
+      '65 items',
+      {
+        dropped: 0,
+        items: Array.from({ length: 65 }, (_, i) => ({ ...item, route: `/r${String(i)}` })),
+      },
+    ],
+    ['a route listed twice', { dropped: 0, items: [item, item] }],
     ['an item that is not an object', { dropped: 0, items: ['/a'] }],
     ['a numeric route', { dropped: 0, items: [{ ...item, route: 1 }] }],
     ['a route over 256 characters', { dropped: 0, items: [{ ...item, route: 'x'.repeat(257) }] }],

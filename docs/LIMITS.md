@@ -176,9 +176,9 @@ implemented. These are the design's inherent limits and the known gaps in what i
   `other-process`, and passed to `onIgnored`; the run emits one process warning saying how many
   other processes it skipped. To choose the process, enable the agent only there: load it in the
   primary, or set `PHARGUS_ENABLED=false` in the environment of the processes you do not want to
-  see. Spans are not filtered: requests from every process appear in the waterfall. Samples
-  without a `pid` (an older agent) are treated as one process. One window series per process is
-  not built yet.
+  see. Spans are not filtered: requests from every process appear in the waterfall and count in the
+  request time per route (section 10). Samples without a `pid` (an older agent) are treated as one
+  process. One window series per process is not built yet.
 - **Event loop lag is observed by the loop itself.** A loop blocked completely cannot report
   until it resumes, so the longest stalls are reported late, with their full length. Reading the
   histogram resets it, and the reset also clears the timestamp its 10 ms timer measures from, so
@@ -759,6 +759,9 @@ a Vercel preview deployment; the evidence is in
     (section 3), so `/:id` under two mounts is compared as one route, and so are the methods of one
     template (`GET` and `POST /orders`). A changed mix of them can look like a regression.
   - **An aborted request counts** with the time until it was closed.
+  - **Every process on the stream counts.** Spans carry no `pid`, so requests served by another
+    process are credited to the commit of the process the run follows. Two commits writing to one
+    stream at once blur the comparison.
 - **Only what the collector still holds.** Both commits must still be in the collector's window
   buffer (`capacity` windows, restored from `persist` after a restart). Once the running commit has
   filled the buffer, the previous commit's windows are gone and there is nothing to compare.

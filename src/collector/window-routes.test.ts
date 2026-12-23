@@ -139,6 +139,19 @@ describe('routes on closed windows', () => {
     );
   });
 
+  it('counts the spans of every process on the stream, though samples follow one', async () => {
+    const windows = await windowsOf([
+      { ...makeSample(T0), pid: 1 },
+      span('/a', 10),
+      { ...makeSample(T0 + 100), pid: 2 },
+      span('/a', 20),
+      { ...makeSample(T0 + 200), pid: 1 },
+      span('/a', 30),
+    ]);
+    expect(windows.map((window) => window.count)).toEqual([2]);
+    expect(windows[0]?.routes?.items[0]?.count).toBe(3);
+  });
+
   it('opens no window for spans alone', async () => {
     expect(await windowsOf([span('/a', 1), span('/a', 2)])).toEqual([]);
   });

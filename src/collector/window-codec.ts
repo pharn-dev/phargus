@@ -247,7 +247,7 @@ function deoptsOf(value: unknown): WindowDeopts | 'absent' | undefined {
  * A persisted window's request time by route: 'absent' when the field is absent (a window without a
  * templated span, or a line written before windows kept them), undefined when it is present but not a
  * non-negative `dropped` and at most MAX_WINDOW_ROUTES items, each with a route of at most
- * MAX_WINDOW_ROUTE_LENGTH characters, a positive count and a non-negative median.
+ * MAX_WINDOW_ROUTE_LENGTH characters, a positive count and a non-negative median, and no route twice.
  */
 function routesOf(value: unknown): WindowRoutes | 'absent' | undefined {
   if (value === undefined) {
@@ -261,6 +261,7 @@ function routesOf(value: unknown): WindowRoutes | 'absent' | undefined {
     return undefined;
   }
   const items: WindowRoutes['items'] = [];
+  const seen = new Set<string>();
   for (const entry of value.items as unknown[]) {
     if (!isRecord(entry)) {
       return undefined;
@@ -271,6 +272,7 @@ function routesOf(value: unknown): WindowRoutes | 'absent' | undefined {
     if (
       typeof route !== 'string' ||
       route.length > MAX_WINDOW_ROUTE_LENGTH ||
+      seen.has(route) ||
       count === undefined ||
       count < 1 ||
       medianNs === undefined ||
@@ -278,6 +280,7 @@ function routesOf(value: unknown): WindowRoutes | 'absent' | undefined {
     ) {
       return undefined;
     }
+    seen.add(route);
     items.push({ route, count, medianNs });
   }
   return { dropped, items };

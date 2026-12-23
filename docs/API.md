@@ -200,7 +200,7 @@ framework's exact signature and is called the way the framework calls it.
   none: `count` is every V8 bailout line received, `dropped` those credited to no function, and
   `functions` the top 5 by count, each with its latest `reason`. It needs a decoder with
   `deopts: true` and an app run with `node --trace-deopt`.
-  `routes` is a `WindowRoutes`, absent when no span carried a route template
+  `routes` is a `WindowRoutes`, absent when no span carried a route template.
 - `Alert` — an alert the collector raised: a `ThresholdAlert` (no `kind` field), a
   `NewSinceCommitAlert` (`kind: 'new-since-commit'`; see "New since this commit" below) or a
   `RuleAlert` (`kind: 'rule'`; see "Window rules" below)
@@ -276,7 +276,9 @@ framework's exact signature and is called the way the framework calls it.
 
 - `windowMs` (required) — window length in ms, a positive integer.
 - `capacity` (required) — how many windows, and separately how many alerts, the collector keeps in
-  memory; the oldest is dropped when full.
+  memory; the oldest is dropped when full. Once windows of two commits are kept, each closed window
+  compares all of them, so the cost grows with `capacity` and with the number of route templates: a
+  few ms at 300 windows, hundreds of ms at 86,400 with 20 templates.
 - `spanCapacity` — how many spans it keeps (default `DEFAULT_SPAN_CAPACITY`, 1024).
 - `alerts` — alert rules, checked when the collector is created (a bad rule throws, naming its id).
 - `sinks` — where alerts go, besides `collector.alerts`: an array of ready sinks.
@@ -704,10 +706,11 @@ line on every sparkline at the window where the commit changes.
 
 `GET /windows?before=<ms>` answers `{ "windows": [...] }`: up to 300 persisted windows that hold
 samples, the newest ones whose `start` is below `before` (epoch ms, digits only), in file order and
-without their `errors`. It exists only when the collector has `persist` (otherwise `404`) and passes
-the same `Host`, cross-origin and token checks as `/events`. A bad `before` gets `400`. A request
-while another read runs, or while 4 answers are unfinished, gets `503`. A file that cannot be read
-gets `500`, and the first of a run of failures goes to `onError`. A client that leaves stops its read.
+without their `errors` and `routes`. It exists only when the collector has `persist` (otherwise
+`404`) and passes the same `Host`, cross-origin and token checks as `/events`. A bad `before` gets
+`400`. A request while another read runs, or while 4 answers are unfinished, gets `503`. A file that
+cannot be read gets `500`, and the first of a run of failures goes to `onError`. A client that
+leaves stops its read.
 
 A request to `/events` or `/windows` that a browser marks as cross-origin (a foreign `Origin`, or a
 `Sec-Fetch-Site` other than `same-origin` or `none`) gets `403`.

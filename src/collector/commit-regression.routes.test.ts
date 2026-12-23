@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterAll, describe, expect, it } from 'vitest';
 import { cleanup, makeSample, tempDir } from '../../test/support.js';
-import { createCollector, type Collector } from './index.js';
+import { compareCommits } from './commit-regression.js';
+import { createCollector, type AggregatedWindow, type Collector } from './index.js';
 
 // CORE-1325: request time per route template, compared between two commits. Each run is one process
 // of one commit, one sample per window followed by the spans of that window, as the agent writes them.
@@ -12,9 +13,17 @@ afterAll(cleanup, 60_000);
 
 const WINDOW_MS = 1000;
 const MS = 1_000_000;
+const OLDER = '0123456789abcdef0123456789abcdef01234567';
 const OLD = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 const NEW = 'fa1eade47b73733d6312d5abfad33ce9e4068081';
 const START = 1_700_000_000_000;
+
+/** The process that runs each commit, and when its first window starts. */
+const PROCESSES: Record<string, { pid: number; start: number }> = {
+  [OLDER]: { pid: 4000, start: START - 100 * WINDOW_MS },
+  [OLD]: { pid: 4100, start: START },
+  [NEW]: { pid: 4200, start: START + 100 * WINDOW_MS },
+};
 
 /** One request: its raw path, its duration in ms and, with a framework integration, its template. */
 type Request = { path: string; ms: number; route?: string };
@@ -37,8 +46,9 @@ function spanLine({ path, ms, route }: Request): unknown {
 type Run = { commit: string; windows?: number; requests: (window: number) => Request[] };
 
 function runLines({ commit, windows = 25, requests }: Run): unknown[] {
-  const pid = commit === OLD ? 4100 : 4200;
-  const start = commit === OLD ? START : START + 100 * WINDOW_MS;
+  const process = PROCESSES[commit];
+  if (process === undefined) throw new Error(`no process runs ${commit}`);
+  const { pid, start } = process;
   const lines: unknown[] = [{ type: 'header', pid, commit }];
   for (let i = 0; i < windows; i += 1) {
     lines.push({ ...makeSample(start + i * WINDOW_MS), pid }, ...requests(i).map(spanLine));
@@ -155,6 +165,59 @@ describe('request time per route template, by commit', () => {
     expect(routes?.comparisons.map((c) => c.route)).not.toContain('/r64');
     expect(routes?.dropped).toBe(collector.windows.snapshot().length);
     expect(routes?.dropped).toBe(50);
+  });
+
+  it('lists regressions first, then by route', async () => {
+    const requests = (slow: number) => (): Request[] => [
+      { path: '/z', ms: slow, route: '/z' },
+      { path: '/c', ms: 10, route: '/c' },
+      { path: '/b', ms: slow, route: '/b' },
+      { path: '/a', ms: 10, route: '/a' },
+    ];
+    const { regression } = await compare(
+      { commit: OLD, requests: requests(10) },
+      { commit: NEW, requests: requests(20) },
+    );
+    expect(regression?.routes?.comparisons.map((c) => c.route)).toEqual(['/b', '/z', '/a', '/c']);
+  });
+
+  it('leaves out the windows of a commit before the previous one', async () => {
+    const { regression } = await compare(
+      { commit: OLDER, requests: () => [orders(50), { path: '/gone', ms: 50, route: '/gone' }] },
+      { commit: OLD, requests: () => [orders(10)] },
+      { commit: NEW, requests: () => [orders(20)] },
+    );
+    expect(regression?.routes).toEqual({
+      comparisons: [
+        {
+          route: '/orders/:id',
+          verdict: 'regression',
+          previous: { commit: OLD, value: 10 * MS, windows: 25 },
+          current: { commit: NEW, value: 20 * MS, windows: 25 },
+        },
+      ],
+      notEnoughData: 0,
+      dropped: 0,
+    });
+  });
+
+  it('saturates the dropped count', () => {
+    const window = (commit: string): AggregatedWindow => ({
+      start: START,
+      end: START + WINDOW_MS,
+      count: 1,
+      late: 0,
+      eventLoop: { max: 3, p99: 2, mean: 1 },
+      memory: { heapUsedLast: 1, heapUsedMax: 2, rssLast: 3, rssMax: 4 },
+      gc: { count: 0, totalPause: 0, maxPause: 0 },
+      backpressure: { events: 0, totalStall: 0, maxStall: 0, hotspots: [] },
+      dropped: { samples: 0, spans: 0 },
+      commit,
+      routes: { dropped: Number.MAX_SAFE_INTEGER, items: [] },
+    });
+    expect(compareCommits([window(OLD), window(NEW)])?.routes?.dropped).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
   });
 
   it('needs a rise of 25 % and of 5 ms', async () => {

@@ -10,10 +10,10 @@ const MAX_UNFINISHED_ANSWERS = 4;
 
 /**
  * `GET /windows?before=<ms>`: the newest persisted windows that start before `before`, in file
- * order, as `{ "windows": [...] }`, without their errors. Each request scans the persisted file, so
- * one read runs at a time; it stops when its client leaves or the server closes. The caller has
- * already checked Host, origin and credentials; the file path comes from the collector, never from
- * the request.
+ * order, as `{ "windows": [...] }`, without their errors and routes. Each request scans the persisted
+ * file, so one read runs at a time; it stops when its client leaves or the server closes. The caller
+ * has already checked Host, origin and credentials; the file path comes from the collector, never
+ * from the request.
  */
 export function createWindowsEndpoint(
   persistence: WindowPersistence,
@@ -31,9 +31,10 @@ export function createWindowsEndpoint(
     try {
       const windows = await persistence.readBefore(before, MAX_OLDER_WINDOWS, signal);
       failing = false;
-      // The page shows no errors of older windows, and they can be most of the bytes.
+      // The page shows no errors or routes of older windows, and they can be most of the bytes.
       for (const window of windows) {
         delete window.errors;
+        delete window.routes;
       }
       plain(res, 200, JSON.stringify({ windows }), {
         'content-type': 'application/json; charset=utf-8',
