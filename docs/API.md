@@ -911,6 +911,8 @@ or `reportNextError` also makes every OTLP exporter in the process use its
 
 - `DEFAULT_PHARN_URL` — `https://pharn.dev/api/v1/errors`, the intake used when no `url` is given
 - `buildPharnPayload` — builds the request body for error groups, from an allow-list of fields
+- `countRequest` — counts one request a serverless function instance serves, so its commit has an
+  error rate; sent with the next error, or on its own at most once a minute
 - `createPharnExporter` — creates the collector listener that sends each interval's error groups
 - `createPharnSender` — creates a sender that POSTs one body, for use inside the app's own process
 - `reportNextError` — reports one error from Next.js `onRequestError` in the app's own process (a
@@ -1053,7 +1055,8 @@ object:
   least `requests` requests). No path, method or status is sent. A commit with no request data in
   the interval has no entry, and a payload with none has no `traffic` field: absent means "no
   request data" (a worker or queue consumer that serves no HTTP, or an idle interval), never 0
-  requests. An entry whose commit is outside the commit grammar, or whose counts are not safe
+  requests. From a serverless function `requests` is the number of `countRequest` calls and `dropped`
+  is 0. An entry whose commit is outside the commit grammar, or whose counts are not safe
   integers, is not sent; `commit` is absent for a process that named none.
 
 **`createPharnSender({ key, url?, timeoutMs? })`** sends one body with `send(payload, signal?)`:
@@ -1113,8 +1116,41 @@ sent with its source path and line (`lib/thrower.ts`, line 3), which needs
 `addNextServerSourceMapsToTraces` in `next.config` (see "Error frames on a serverless function"
 under the collector); any other frame is sent at its built position (a Next.js chunk such as
 `.next/server/chunks/ssr/[root-of-the-server]__….js`, line 1) with `unmapped: true`, never a guessed
-source line. At most 10 sends are in flight in one process; an
-error past that is not sent, and reported through `onError`.
+source line. At most 10 error sends are in flight in one process; an
+error past that is not sent, and reported through `onError`. The requests counted by `countRequest`
+and not yet sent go with the error, as the payload's `traffic`.
+
+**`countRequest()`** counts one request the function instance serves. Without it pharn.dev gets errors
+from a serverless function but cannot tell "no errors since the deploy" from "no requests". Call it
+once per request, first thing in a route handler, a Server Action or a page rendered per request
+(`dynamic = 'force-dynamic'`, or after `await connection()`):
+
+```ts
+// app/api/orders/route.ts
+import { countRequest } from '@pharn-dev/phargus/pharn';
+
+export async function GET(): Promise<Response> {
+  countRequest();
+  return Response.json(await loadOrders());
+}
+```
+
+- It is synchronous, never throws, starts no timer and makes no network request of its own per call.
+  The count leaves with the next `reportNextError`, or on its own when a request is counted a minute
+  or more after the first unsent one: at most one such request a minute, handed to `waitUntil` like
+  an error's.
+- It takes no options: the key, the preview key, the URL and the commit come from the environment
+  variables `reportNextError` reads. If you pass `key` to `reportNextError` as an option, set
+  `PHARGUS_PHARN_KEY` too. Without a key nothing is counted and `fetch` is never called; nothing is
+  counted during `next build` either.
+- The count belongs to the instance, whichever copy of the module a bundler gave each route.
+- After a network error, a timeout, a 5xx, a 408 or a 429 the counts go with a later send. Any
+  other failure loses them. A failure is a process warning, once until a send succeeds;
+  `reportNextError`'s `onError` is not called for it.
+- Node.js runtime only. Do not use it in an app whose output goes to `phargus serve` with a key: its
+  requests would be counted twice.
+
+What the count misses is in [`LIMITS.md`](./LIMITS.md) section 7.
 
 **The schema.** [`schema/production-errors.v1.json`](./schema/production-errors.v1.json) is the
 first copy of the schema pharn-app validates against (pharn-app CORE-501 copies it to

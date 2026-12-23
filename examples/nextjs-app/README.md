@@ -56,6 +56,20 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
 };
 ```
 
+For an error rate, also count the requests: call `countRequest()` first thing in each route handler,
+Server Action or page rendered per request, as
+[`serverless/app/api/boom/route.ts`](./serverless/app/api/boom/route.ts) does. It makes no network
+request per call: the count goes with the next error, or on its own at most once a minute.
+
+```ts
+import { countRequest } from '@pharn-dev/phargus/pharn';
+
+export async function GET(): Promise<Response> {
+  countRequest();
+  // ...
+}
+```
+
 - Set `PHARGUS_PHARN_KEY` in the project's environment variables. Without it nothing is sent.
 - On Vercel, a deployment whose `VERCEL_ENV` is not `production` (a preview) sends nothing unless
   `PHARGUS_PHARN_PREVIEW_KEY` is set, a separate key for the preview environment on pharn.dev.
@@ -63,8 +77,7 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
 - `reportNextError` returns at once and is never awaited: its one request goes to the platform's
   `waitUntil`, so a route handler's 500 is not held back by the send, and a Server Component
   error's send is not frozen half-way after the response.
-- Nothing here imports `@pharn-dev/phargus/agent`: no sampler, no request tracing, no cost until a
-  request fails. Keep the `NEXT_RUNTIME` check: the reporter needs Node core and must not load in
+- Nothing here imports `@pharn-dev/phargus/agent`: no sampler, no request tracing. Keep the `NEXT_RUNTIME` check: the reporter needs Node core and must not load in
   the Edge runtime.
 - Frames are sent with their source path and line (`lib/thrower.ts:3`) when the server chunk maps
   ship with the function. Next.js writes them but leaves them out of the function, so add this
@@ -135,6 +148,18 @@ request 2 auth=yes class=Error origin=handled commit=0123456789abcdef0123456789a
 
 The same two results came from the app built with `output: 'standalone'` and run with
 `node .next/standalone/examples/nextjs-app/serverless/server.js`.
+
+That output predates `countRequest()`: each error now also prints a `traffic` line. Observed with it
+on the same Next.js version (2026-12-23), with an extra route that calls `countRequest()` and answers
+200: 20 requests to it, one to `/boom`, 3 more, one to `/api/boom`, then 3 more, the last one a
+minute after the others. The page, the routes and `instrumentation.ts` share one count, and the 28
+requests arrive in three sends:
+
+```
+request 1 traffic commit=0123456789abcdef0123456789abcdef01234567 requests=21
+request 2 traffic commit=0123456789abcdef0123456789abcdef01234567 requests=4
+request 3 traffic commit=0123456789abcdef0123456789abcdef01234567 requests=3
+```
 
 With `VERCEL_ENV=preview` and no `PHARGUS_PHARN_PREVIEW_KEY`, the receiver gets nothing.
 

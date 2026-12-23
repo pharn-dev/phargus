@@ -100,6 +100,7 @@ const AGENT_RUNTIME = [
 const PHARN_RUNTIME = [
   'DEFAULT_PHARN_URL',
   'buildPharnPayload',
+  'countRequest',
   'createPharnExporter',
   'createPharnSender',
   'reportNextError',
