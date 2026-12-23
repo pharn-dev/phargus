@@ -683,6 +683,9 @@ Only the frame mapping in section 8 was checked on Vercel itself.
   - **It counts calls, not requests.** Call it once per request, in code that runs per request: a
     route handler, a Server Action, a page with `dynamic = 'force-dynamic'` or after
     `await connection()`. Elsewhere it counts renders. During `next build` it counts nothing.
+    Two calls in one request count it twice, and the rate reads low: a Server Action that calls
+    `revalidatePath` or sets a cookie renders its page again in the same request, so leave the call
+    out of that action when the page has it.
   - **Delivery is one attempt.** Counts of a send that failed with a network error, a timeout, a
     5xx, a 408 or a 429 go with a later one, and are counted twice when the intake had stored them
     before the timeout. Counts of a refused send (a 401, another 4xx) are lost with it.

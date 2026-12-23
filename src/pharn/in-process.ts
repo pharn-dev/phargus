@@ -193,13 +193,15 @@ export function startSend(
 /**
  * Count one request this function instance serves, so pharn.dev has an error rate for the commit.
  * Call it once per request, first thing in a route handler, a Server Action or a page rendered per
- * request. Synchronous, starts no timer and never throws. The count is sent with the next
+ * request. Two calls in one request count it twice: a Server Action's, and that of the page it
+ * renders again. Synchronous, starts no timer and never throws. The count is sent with the next
  * `reportNextError`, or on its own by a request counted a minute or more after the first unsent one
  * (through the platform's `waitUntil` when there is one): never one network request per request.
  *
  * It takes no options: the key, address and commit come from the environment, as `reportNextError`
- * reads them by default. Without a key (or, on a Vercel preview, without a preview key) and during
- * `next build` nothing is counted.
+ * reads them by default. An error's send takes the unsent counts to its own key, address and
+ * commit, so options passed to `reportNextError` must match the environment. Without a key (or, on
+ * a Vercel preview, without a preview key) and during `next build` nothing is counted.
  */
 export function countRequest(): void {
   try {

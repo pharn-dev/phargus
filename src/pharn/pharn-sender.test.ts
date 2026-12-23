@@ -119,4 +119,22 @@ describe('createPharnSender', () => {
     }
     intake = await startIntake();
   });
+
+  it.each([
+    { status: 307, retry: false, unauthorized: false },
+    { status: 400, retry: false, unauthorized: false },
+    { status: 401, retry: false, unauthorized: true },
+    { status: 403, retry: false, unauthorized: true },
+    { status: 503, retry: true, unauthorized: false },
+  ])(
+    'a $status whose body breaks off is still a $status: retry $retry, unauthorized $unauthorized',
+    async (expected) => {
+      intake.respond((res) => {
+        res.writeHead(expected.status, { 'content-length': '100' });
+        res.write('partial', () => res.destroy());
+      });
+      const result = await createPharnSender({ key: KEY, url: intake.url }).send(PAYLOAD);
+      expect(result).toMatchObject({ ok: false, ...expected });
+    },
+  );
 });

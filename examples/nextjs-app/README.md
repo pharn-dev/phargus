@@ -59,7 +59,9 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
 For an error rate, also count the requests: call `countRequest()` first thing in each route handler,
 Server Action or page rendered per request, as
 [`serverless/app/api/boom/route.ts`](./serverless/app/api/boom/route.ts) does. It makes no network
-request per call: the count goes with the next error, or on its own at most once a minute.
+request per call: the count goes with the next error, or on its own at most once a minute. Two calls
+in one request count it twice: a Server Action that calls `revalidatePath` or sets a cookie renders
+its page again in the same request, so leave the call out of that action when the page has it.
 
 ```ts
 import { countRequest } from '@pharn-dev/phargus/pharn';

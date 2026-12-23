@@ -46,7 +46,8 @@ export type PharnSender = {
   readonly origin: string;
   /**
    * POSTs `payload` once. Never rejects and never throws: every outcome is a PharnSendResult. A
-   * redirect is not followed, and the response body is discarded unread. `signal` aborts it early.
+   * redirect is not followed, and the response body is discarded unread: once the intake answered,
+   * its status is the outcome, even when the body then fails to arrive. `signal` aborts it early.
    */
   send(payload: PharnPayload, signal?: AbortSignal): Promise<PharnSendResult>;
 };
@@ -97,13 +98,10 @@ export function createPharnSender(options: PharnSenderOptions): PharnSender {
         signal: request.signal,
       });
       const { status } = response;
-      if (status >= 200 && status < 300) {
-        // The status alone says the intake took the request: a body that then fails to arrive must
-        // not make it a failure, which would send the same errors again.
-        await discardResponseBody(response).catch(() => undefined);
-        return { ok: true, status };
-      }
-      await discardResponseBody(response);
+      // The status alone says how the request ended. A body that then fails to arrive must not turn
+      // a 2xx into a failure (the same errors sent again) or a refusal into one worth another try.
+      await discardResponseBody(response).catch(() => undefined);
+      if (status >= 200 && status < 300) return { ok: true, status };
       const failed = (reason: string, retry: boolean): PharnSendResult => ({
         ok: false,
         status,
