@@ -5,6 +5,7 @@ import {
   isRedirect,
 } from '../collector/http-response.js';
 import { markPharnKey } from '../shared/pharn-key.js';
+import { USER_AGENT } from '../shared/sdk.js';
 import type { PharnPayload, PharnPayloadV2 } from './payload.js';
 
 /** Where error groups go when no address is given: pharn.dev's intake. */
@@ -85,6 +86,7 @@ export function createPharnSender(options: PharnSenderOptions): PharnSender {
   const headers: [string, string][] = [
     ['authorization', `Bearer ${key}`],
     ['content-type', 'application/json'],
+    ['user-agent', USER_AGENT],
   ];
 
   async function send(

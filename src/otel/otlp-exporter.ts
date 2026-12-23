@@ -33,13 +33,13 @@ export type OtlpExporter<T> = {
   close(): Promise<void>;
   /** Export calls that lost at least one item, each counted once. */
   readonly droppedBatches: number;
-  /** Requests that failed, or whose items could not be encoded. */
+  /** Requests that failed, or whose items could not be encoded or compressed. */
   readonly failedBatches: number;
   /** Items dropped: evicted from a full queue, exported after `close()`, or dropped by `close()`. */
   readonly droppedItems: number;
   /** Items the endpoint accepted whole (a 2xx answer with no `partialSuccess`). */
   readonly exportedItems: number;
-  /** Items in a failed request, or in a batch that could not be encoded. */
+  /** Items in a failed request, or in a batch that could not be encoded or compressed. */
   readonly failedItems: number;
   /** Batches accepted with a populated `partialSuccess`; never retried, reported once. */
   readonly partialBatches: number;

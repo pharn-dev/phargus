@@ -1,3 +1,4 @@
+import { gzip } from 'node:zlib';
 import {
   MAX_RESPONSE_BODY_BYTES,
   createRequestSignal,
@@ -12,6 +13,8 @@ export type OtlpTarget = {
   origin: string;
   headers: Record<string, string>;
   timeoutMs: number;
+  /** How each batch's body is sent. */
+  compression: 'gzip' | 'none';
 };
 
 /**
@@ -88,16 +91,53 @@ async function readPartialSuccess(response: Response): Promise<number | undefine
 }
 
 /**
- * Sends one OTLP JSON body with a single POST. Never throws or rejects. Only the origin appears
- * in messages, never the path, query, headers, or the server's message, which may carry a
- * credential. A redirect is never followed (it is a failure, and the redirect target is never
- * contacted). A failure says whether it is worth a retry: a 429, 502, 503 or 504, a network error
- * and a timeout are; nothing else is. `abort`, when given, cancels the request early (used by a
- * bounded `close()`) and is never retried.
+ * Compresses one body in libuv's thread pool. Rejects when zlib fails, after `timeoutMs`, or when
+ * `abort` fires, whichever is first; a result that comes later is ignored. Only the origin and a
+ * fixed text appear in the message.
+ */
+export async function gzipBody(
+  target: OtlpTarget,
+  json: string,
+  abort: AbortSignal,
+): Promise<Buffer> {
+  const limit = createRequestSignal(target.timeoutMs, abort);
+  try {
+    return await new Promise<Buffer>((resolve, reject) => {
+      const fail = (message: string): void => {
+        reject(new Error(`OTLP export to ${target.origin} failed: ${message}`));
+      };
+      limit.signal.addEventListener(
+        'abort',
+        () => {
+          fail(
+            abort.aborted
+              ? 'aborted by close()'
+              : `compressing timed out after ${String(target.timeoutMs)}ms`,
+          );
+        },
+        { once: true },
+      );
+      gzip(json, (error, body) => {
+        if (error === null) resolve(body);
+        else fail('the batch could not be compressed');
+      });
+    });
+  } finally {
+    limit.dispose();
+  }
+}
+
+/**
+ * Sends one OTLP JSON body, as text or already gzipped (a Buffer), with a single POST. Never throws
+ * or rejects. Only the origin appears in messages, never the path, query, headers, or the server's
+ * message, which may carry a credential. A redirect is never followed (it is a failure, and the
+ * redirect target is never contacted). A failure says whether it is worth a retry: a 429, 502, 503
+ * or 504, a network error and a timeout are; nothing else is. `abort`, when given, cancels the
+ * request early (used by a bounded `close()`) and is never retried.
  */
 export async function postOtlpJson(
   target: OtlpTarget,
-  body: string,
+  body: string | Buffer,
   abort?: AbortSignal,
 ): Promise<OtlpAttempt> {
   const request = createRequestSignal(target.timeoutMs, abort);
@@ -118,7 +158,11 @@ export async function postOtlpJson(
   try {
     const response = await fetch(target.url, {
       method: 'POST',
-      headers: { ...target.headers, 'content-type': 'application/json' },
+      headers: {
+        ...target.headers,
+        'content-type': 'application/json',
+        ...(typeof body === 'string' ? {} : { 'content-encoding': 'gzip' }),
+      },
       body,
       redirect: 'manual',
       signal: request.signal,

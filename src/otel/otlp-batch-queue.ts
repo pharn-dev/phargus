@@ -1,5 +1,5 @@
 import { createBoundedQueue } from '../agent/bounded-queue.js';
-import { postOtlpJson, type OtlpTarget } from './otlp-transport.js';
+import { gzipBody, postOtlpJson, type OtlpTarget } from './otlp-transport.js';
 
 /**
  * One export call (a listener callback or an `export()` invocation). Every item of the call shares
@@ -48,7 +48,7 @@ export type OtlpBatchQueue<T> = {
   close(): Promise<void>;
   /** Export calls that lost at least one item, each counted once. */
   readonly droppedBatches: number;
-  /** Requests that failed, or whose items could not be encoded. */
+  /** Requests that failed, or whose items could not be encoded or compressed. */
   readonly failedBatches: number;
   /** Items dropped: evicted from a full queue, pushed after `close()`, or dropped by `close()`. */
   readonly droppedItems: number;
@@ -58,7 +58,7 @@ export type OtlpBatchQueue<T> = {
   readonly partialBatches: number;
   /** Spans or data points the endpoint rejected in those answers, as it counted them. */
   readonly rejectedItems: number;
-  /** Items in a failed request, or items that could not be encoded. */
+  /** Items in a failed request, or items that could not be encoded or compressed. */
   readonly failedItems: number;
 };
 
@@ -244,10 +244,14 @@ export function createOtlpBatchQueue<T>(options: OtlpBatchQueueOptions<T>): Otlp
    * Sends one batch, again after a retryable failure up to `retries` times. The wait doubles from
    * `backoffMs` with jitter; the server's `Retry-After` replaces it, and one longer than
    * `timeoutMs` fails the batch at once. A failure is counted and reported once, after the last
-   * attempt. A batch that cannot be encoded throws here; the drain loop counts it as one failure.
+   * attempt. A batch that cannot be encoded or compressed throws here; the drain loop counts it as
+   * one failure.
    */
   async function sendBatch(entries: readonly PendingEntry<T>[]): Promise<void> {
-    const body = encode(entries.map((entry) => entry.item));
+    const json = encode(entries.map((entry) => entry.item));
+    // Once per batch: every attempt sends the same bytes.
+    const body =
+      target.compression === 'gzip' ? await gzipBody(target, json, abortOnClose.signal) : json;
     for (let attempt = 0; ; attempt += 1) {
       const result = await postOtlpJson(target, body, abortOnClose.signal);
       if (result.ok) {

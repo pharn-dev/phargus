@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startIntake, type Intake } from './fixtures/intake.js';
+import { USER_AGENT } from '../shared/sdk.js';
 import { buildPharnPayload, type PharnPayload } from './payload.js';
 import { createPharnSender, DEFAULT_PHARN_URL } from './sender.js';
 
@@ -86,6 +87,14 @@ describe('createPharnSender', () => {
     expect(request?.url).not.toContain(KEY);
     expect(request?.headers['authorization']).toBe(`Bearer ${KEY}`);
     expect(request?.headers['content-type']).toBe('application/json');
+    expect(JSON.parse(request?.body ?? '')).toEqual(PAYLOAD);
+  });
+
+  it('names the Phargus and Node.js versions as its user agent, and sends the body uncompressed', async () => {
+    await createPharnSender({ key: KEY, url: intake.url }).send(PAYLOAD);
+    const [request] = intake.requests;
+    expect(request?.headers['user-agent']).toBe(USER_AGENT);
+    expect(request?.headers['content-encoding']).toBeUndefined();
     expect(JSON.parse(request?.body ?? '')).toEqual(PAYLOAD);
   });
 

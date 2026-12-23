@@ -557,6 +557,12 @@ made from its SHA-256; versions 1 and 6 can hold the machine's MAC address. The 
 gives the same UUID, so instances stay apart. It does not show the name, but someone who guesses the
 name can confirm it; a random UUID (the default) rules that out.
 
+Each request also names the Phargus and Node.js versions
+(`user-agent: phargus/<version> node/<version>`), unless you set a `user-agent` in `headers`. Bodies
+are gzipped for an endpoint on `pharn.dev` and plain JSON elsewhere. `compression: 'gzip'` or `'none'`
+on an exporter changes that, and so does `OTEL_EXPORTER_OTLP_COMPRESSION` for an exporter without the
+option.
+
 The `metadata` profile leaves out a route template that is empty or holds whitespace, a control
 character, an email address, a query (`?name=value`), a UUID, 9 or more digits in a row, or a run that
 looks like a random token (a route declared as `'/webhook/' + secret`). The span is then named by its
@@ -620,7 +626,7 @@ Every 10 seconds it sends one request with the errors seen since the last one: p
 class, code, origin (`uncaught`, `rejection`, `handled`), frames (repository-relative path, line,
 column, function name), commit, count, first and last seen, per commit the number of requests it
 served (a count only; from an older agent, a lower bound when it dropped spans), and once the Node.js
-version of `phargus serve`. Never the
+version of `phargus serve`. The request's `user-agent` names the Phargus and Node.js versions. Never the
 message, the stack text, variable values, request paths, headers, host names or absolute paths, nor
 a class name, code or function name that looks like a random token. The payload is built from an allow-list and checked against
 [`docs/schema/production-errors.v1.json`](./docs/schema/production-errors.v1.json). With
