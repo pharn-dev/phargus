@@ -111,7 +111,11 @@ describe('phargus serve with node --trace-deopt', () => {
         ),
         'never-read',
       );
-      void pipeline(app.child.stdout, cli.child.stdin).catch(() => undefined);
+      // Expected once cleanup stops the processes; before that, a failed wait reports it.
+      let pipeError: unknown;
+      void pipeline(app.child.stdout, cli.child.stdin).catch((error: unknown) => {
+        pipeError = error;
+      });
 
       const port = await waitForPort(cli);
       const events = await openEvents(port);
@@ -125,7 +129,7 @@ describe('phargus serve with node --trace-deopt', () => {
         () =>
           `a window that lists addNumbers\nSSE body:\n${events.body().slice(-4000)}\n` +
           `cli stdout:\n${cli.stdout().slice(-4000)}\ncli stderr:\n${cli.stderr()}\n` +
-          `app stderr:\n${app.stderr()}`,
+          `app stderr:\n${app.stderr()}\npipe error: ${String(pipeError)}`,
       );
 
       expect(listed()?.count).toBeGreaterThanOrEqual(1);
@@ -134,7 +138,8 @@ describe('phargus serve with node --trace-deopt', () => {
       await waitFor(
         () => cli.stdout().includes('[bailout ('),
         WAIT_MS,
-        () => `a bailout line on the CLI's stdout\n${diagnostics(cli)}`,
+        () =>
+          `a bailout line on the CLI's stdout\n${diagnostics(cli)}\npipe error: ${String(pipeError)}`,
       );
     },
     TEST_TIMEOUT_MS,
