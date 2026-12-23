@@ -720,6 +720,8 @@ A rule is the **body of a function** that receives `windows`, an array of collec
 - The body runs synchronously in strict mode, in a fresh `isolated-vm` isolate inside a child
   process. It sees a JSON copy of the windows and plain JavaScript only: no `require`, no
   `process`, no Node APIs. A returned promise is not awaited.
+- The first runs get few windows. A rule that looks back N windows must check `windows.length`
+  first: if it throws, the collector turns it off after 3 failures in a row.
 - Window values use the units of the alert metrics above: nanoseconds for lag, pauses and stalls,
   bytes for memory, all integers.
 - `runner.run()` **returns the findings to its caller**: it resolves to `{ ok: true, findings }` or
@@ -774,6 +776,24 @@ await runner.close();
 ```
 
 `windowAt(start, eventLoopMax)` is the test's helper that builds a full window.
+
+### Bundled rules
+
+`eventLoopLagRule`, `heapGrowthRule` and `gcPauseShareRule` take these parameters, and so does a
+`.json` file for `phargus serve --rules`. All are integers and optional:
+
+| Rule                     | Parameter           | Meaning                                                    | Default   | Allowed   |
+| ------------------------ | ------------------- | ---------------------------------------------------------- | --------- | --------- |
+| `phargus/event-loop-lag` | `thresholdNs`       | the event-loop max is above it, in nanoseconds             | 100000000 | 0 or more |
+|                          | `windows`           | for at least this many adjacent windows                    | 3         | 1 or more |
+| `phargus/heap-growth`    | `windows`           | heap used rises across at least this many adjacent windows | 3         | 2 or more |
+| `phargus/gc-pause-share` | `thresholdPerMille` | GC pauses take more than this many thousandths of a window | 100       | 0 to 1000 |
+
+Windows are adjacent when each starts where the last one ended. A gap (as for an alert rule) or a
+window without samples starts the count again.
+
+With `--rules`, each bundled rule can be set up once: the same id in two files exits with code 2,
+and of a key repeated in one `.json` file only the last counts.
 
 ## `@pharn-dev/phargus/otel`
 

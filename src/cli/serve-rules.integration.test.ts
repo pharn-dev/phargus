@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { cpSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
+import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   BIN,
@@ -21,11 +22,13 @@ import {
   waitFor,
   waitForExit,
   waitForPort,
+  waitForStderr,
   windowsOf,
   type SseConnection,
 } from '../../test/support.js';
 import { encodeNdjsonLine } from '../agent/ndjson-exporter.js';
 import { main, type MainIo } from './main.js';
+import { openRules } from './rules.js';
 
 // CORE-1324: `phargus serve --rules <file>` runs user rules on the closed windows, in the sandbox.
 
@@ -46,6 +49,13 @@ function file(name: string, text: string): string {
   const path = join(tempDir('phargus-serve-rules-'), name);
   writeFileSync(path, text);
   return path;
+}
+
+/** The built CLI in a directory with no node_modules above it. */
+function isolatedBin(): string {
+  const dir = tempDir('phargus-no-ivm-');
+  cpSync(join(repoRoot, 'dist', 'esm'), join(dir, 'esm'), { recursive: true });
+  return join(dir, 'esm', 'cli', 'bin.js');
 }
 
 /** One sample in the window `index` seconds after the base time. */
@@ -109,8 +119,8 @@ describe('phargus serve --rules', () => {
     // The lag comes last: whether a later calm window is a run of its own depends on timing.
     const capture = [5, 120, 120, 120].map((ms, i) => line(i, ms * MS)).join('');
     const run = serve(['--rules', file('lag.json', LAG_RULE), file('capture.ndjson', capture)]);
-    const port = await run.port();
     try {
+      const port = await run.port();
       await waitFor(
         () => run.lines.includes(INPUT_ENDED),
         WAIT_MS,
@@ -118,7 +128,7 @@ describe('phargus serve --rules', () => {
       );
       expect(run.lines.filter((text) => text.startsWith('alert '))).toEqual([
         'alert firing rule "phargus/event-loop-lag": event-loop max 120000000 ns above 50000000 ns' +
-          ' for 3 consecutive windows (+2 more findings)',
+          ' for 3 consecutive windows in the window starting 1700000003000 (+2 more findings)',
       ]);
       const events = await openEvents(port);
       await waitFor(() => alertsOf(events).length > 0, WAIT_MS, 'the alert event');
@@ -145,12 +155,12 @@ describe('phargus serve --rules', () => {
       '--rules',
       file('healthy.js', HEALTHY_RULE),
     ]);
-    const events = await openEvents(await run.port());
     let next = 0;
     const closeWindows = (count: number): void => {
       for (let i = 0; i < count; i += 1) run.stdin.write(line(next++));
     };
     try {
+      const events = await openEvents(await run.port());
       closeWindows(3);
       const failed =
         'rule "loop" failed: PHARGUS_RULE_TIMEOUT: the rule exceeded the 1000 ms timeout';
@@ -164,7 +174,7 @@ describe('phargus serve --rules', () => {
       await waitFor(() => windowsOf(events).length >= before + 3, WAIT_MS, 'windows after it');
       const healthy = 'alert firing rule "healthy": saw 1 samples';
       await waitFor(
-        () => run.lines.includes(healthy),
+        () => run.lines.some((text) => text.startsWith(healthy)),
         WAIT_MS,
         () => `the healthy rule's alert:\n${run.lines.join('\n')}`,
       );
@@ -176,13 +186,6 @@ describe('phargus serve --rules', () => {
   }, 60_000);
 
   describe('AC3: without isolated-vm', () => {
-    /** The built CLI in a directory with no node_modules above it. */
-    const isolatedBin = (): string => {
-      const dir = tempDir('phargus-no-ivm-');
-      cpSync(join(repoRoot, 'dist', 'esm'), join(dir, 'esm'), { recursive: true });
-      return join(dir, 'esm', 'cli', 'bin.js');
-    };
-
     it('--rules exits with 2 and one line that says what to install', async () => {
       const run = startNode([isolatedBin(), 'serve', '--port', '0', '--rules', file('r.js', '')]);
       run.child.stdin.end();
@@ -208,7 +211,11 @@ describe('phargus serve --rules', () => {
 
   const lag = (params: string): string => `{"phargus/event-loop-lag":${params}}`;
   it.each<[string, Array<[string, string]>, RegExp]>([
-    ['a syntax error', [['bad.js', 'return [;']], /rule "bad" cannot run: Unexpected token/],
+    [
+      'a syntax error',
+      [['bad.js', 'return [;']],
+      /bad\.js: rule "bad" cannot run: Unexpected token .*:1:9\]/,
+    ],
     ['an unknown bundled rule', [['x.json', '{"phargus/nope":{}}']], /unknown bundled rule/],
     ['a prototype key', [['x.json', '{"toString":{}}']], /unknown bundled rule "toString"/],
     ['a bad parameter', [['x.json', lag('{"windows":0}')]], /"windows" must be at least 1/],
@@ -234,9 +241,12 @@ describe('phargus serve --rules', () => {
   });
 
   it('refuses a missing file and a directory at start: exit 2 and one line', async () => {
+    const directory = join(tempDir('phargus-serve-rules-'), 'dir.js');
+    mkdirSync(directory);
     for (const [path, reason] of [
       [join(tempDir('phargus-serve-rules-'), 'missing.js'), 'ENOENT'],
       [tempDir('phargus-serve-rules-'), 'expected a .js or .json file'],
+      [directory, 'not a regular file'],
     ] as const) {
       const run = serve(['--rules', path]);
       expect(await run.exited).toBe(2);
@@ -244,6 +254,56 @@ describe('phargus serve --rules', () => {
       expect(run.lines[0]).toContain(reason);
     }
   });
+
+  it('takes every rule of one .json file, saved with a byte order mark', async () => {
+    const text = '\uFEFF{"phargus/heap-growth":{},"phargus/gc-pause-share":{}}';
+    const opened = await openRules([file('two.json', text)]);
+    try {
+      expect(opened.rules.map(({ id }) => id)).toEqual([
+        'phargus/heap-growth',
+        'phargus/gc-pause-share',
+      ]);
+    } finally {
+      await opened.close();
+    }
+  });
+
+  // Windows has no graceful signal for a child.
+  it.skipIf(process.platform === 'win32')(
+    'stops within its limit while a sandbox is still starting',
+    async () => {
+      const bin = isolatedBin();
+      const addon = join(bin, '..', '..', '..', 'node_modules', 'isolated-vm');
+      mkdirSync(addon, { recursive: true });
+      writeFileSync(join(addon, 'package.json'), '{"type":"module","main":"index.js"}');
+      const real = pathToFileURL(join(repoRoot, 'node_modules', 'isolated-vm', 'isolated-vm.js'));
+      // The real addon for the first sandbox; the second one never gets ready.
+      writeFileSync(
+        join(addon, 'index.js'),
+        `import { existsSync, writeFileSync } from 'node:fs';
+export { default } from ${JSON.stringify(real.href)};
+const first = new URL('first', import.meta.url);
+if (existsSync(first)) {
+  writeFileSync(new URL('second', import.meta.url), '');
+  await new Promise((resolve) => setTimeout(resolve, 60_000));
+}
+writeFileSync(first, '');
+`,
+      );
+      // One built-in call the timeout cannot interrupt, so the first sandbox is killed.
+      const stuck = 'return Array.prototype.indexOf.call({ length: 2 ** 53 - 1 }, 1);';
+      const run = startNode([bin, 'serve', '--port', '0', '--rules', file('stuck.js', stuck)]);
+      await waitForPort(run);
+      run.child.stdin.write(line(0) + line(1));
+      await waitForStderr(run, /rule "stuck" failed: PHARGUS_RULE_TIMEOUT/, WAIT_MS);
+      run.child.stdin.write(line(2) + line(3));
+      await waitFor(() => existsSync(join(addon, 'second')), WAIT_MS, 'the second sandbox');
+      run.child.kill('SIGTERM');
+      expect((await waitForExit(run, STOP_TIMEOUT_MS)).code).toBe(0);
+      expect(run.stderr()).toContain(' collector.ruleFailed=2 collector.ruleSkippedWindows=1');
+    },
+    60_000,
+  );
 
   it.skipIf(process.platform === 'win32')(
     'Ctrl-C (SIGINT to the whole process group) stops it cleanly, with no sandbox crash reported',

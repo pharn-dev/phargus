@@ -1,4 +1,4 @@
-import { open } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import type { WindowRule } from '../collector/index.js';
 import {
@@ -7,6 +7,7 @@ import {
   eventLoopLagRule,
   gcPauseShareRule,
   heapGrowthRule,
+  RuleErrorCode,
   type RuleDescriptor,
 } from '../plugin-runner/index.js';
 
@@ -27,16 +28,16 @@ export type OpenedRules = {
 };
 
 async function readRuleFile(path: string): Promise<string> {
-  const file = await open(path, 'r');
-  try {
-    const { size } = await file.stat();
-    if (size > MAX_RULE_FILE_BYTES) {
-      throw new Error(`${String(size)} bytes is over the limit of 1 MiB`);
-    }
-    return await file.readFile('utf8');
-  } finally {
-    await file.close();
+  // Checked before opening: opening a FIFO waits for a writer, and a device never ends.
+  const info = await stat(path);
+  if (!info.isFile()) {
+    throw new Error('not a regular file');
   }
+  if (info.size > MAX_RULE_FILE_BYTES) {
+    throw new Error(`${String(info.size)} bytes is over the limit of 1 MiB`);
+  }
+  // Without a byte order mark, which JSON.parse refuses.
+  return (await readFile(path, 'utf8')).replace(/^\uFEFF/, '');
 }
 
 /** The bundled rules named by a `.json` file: an object from rule id to parameters. */
@@ -80,27 +81,32 @@ async function loadRules(path: string): Promise<RuleDescriptor[]> {
  * at start. Rule text is never evaluated in this process. Rejects with the reason.
  */
 export async function openRules(paths: readonly string[]): Promise<OpenedRules> {
-  const descriptors: RuleDescriptor[] = [];
+  const loaded: (RuleDescriptor & { path: string })[] = [];
   for (const path of paths) {
     for (const rule of await loadRules(path)) {
-      if (descriptors.some(({ id }) => id === rule.id)) {
+      if (loaded.some(({ id }) => id === rule.id)) {
         throw new Error(`${path}: rule "${rule.id}" is given more than once`);
       }
-      descriptors.push(rule);
+      loaded.push({ ...rule, path });
     }
   }
 
   const runner = createPluginRunner();
-  for (const { id, source } of descriptors) {
-    // Compiles the whole text but returns before any of it runs.
-    const result = await runner.run(`return []; ${source}`, []);
+  for (const { path, id, source } of loaded) {
+    // Compiles the whole text and returns before the rule's own code. Text that closes the wrapper
+    // function early can still run here, inside the isolate like any run.
+    let result = await runner.run(`return []; ${source}`, []);
+    if (!result.ok && result.error.code === RuleErrorCode.COMPILE_ERROR) {
+      // Again without the prefix, which shifts the first line: it still does not compile.
+      result = await runner.run(source, []);
+    }
     if (!result.ok) {
       await runner.close();
-      throw new Error(`rule "${id}" cannot run: ${result.error.message}`);
+      throw new Error(`${path}: rule "${id}" cannot run: ${result.error.message}`);
     }
   }
   return {
-    rules: descriptors.map(({ id, source }) => ({
+    rules: loaded.map(({ id, source }) => ({
       id,
       run: (windows) => runner.run(source, windows),
     })),

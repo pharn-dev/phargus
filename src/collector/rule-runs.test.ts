@@ -156,6 +156,14 @@ describe('rule runs: alerts', () => {
       Array.from({ length: MAX_ALERT_FINDINGS }, () => MAX_FINDING_LENGTH),
     );
   });
+
+  it('does not cut a message in the middle of a surrogate pair', async () => {
+    const kept = 'x'.repeat(MAX_FINDING_LENGTH - 1);
+    const findings = [{ windowStart: 1, message: `${kept}😀` }];
+    const { runs, alerts } = harness([scripted('emoji', [{ ok: true, findings }])]);
+    await feed(runs, [1]);
+    expect(alerts[0]?.findings).toEqual([{ windowStart: 1, message: kept }]);
+  });
 });
 
 describe('rule runs: schedule', () => {
@@ -220,7 +228,11 @@ describe('rule runs: failures', () => {
     await feed(runs, [1, 2, 3, 4, 5]);
     expect(errors).toEqual([
       ['bad', 'rule "bad" failed: PHARGUS_RULE_TIMEOUT: the rule exceeded the 1000 ms timeout'],
-      ['bad', 'rule "bad" is off after 3 failures in a row; restart to run it again'],
+      [
+        'bad',
+        'rule "bad" is off after 3 failures in a row; restart to run it again: ' +
+          'PHARGUS_RULE_TIMEOUT: the rule exceeded the 1000 ms timeout',
+      ],
     ]);
     expect(bad.seen).toHaveLength(MAX_RULE_FAILURES);
     expect(good.seen).toHaveLength(5);
@@ -238,6 +250,28 @@ describe('rule runs: failures', () => {
       ['firing', 1],
       ['resolved', 7],
     ]);
+  });
+
+  it('a rule turned off while firing stays firing, and later windows are not counted as skipped', async () => {
+    const rule = scripted('r', [found(1), FAILURE, FAILURE, FAILURE]);
+    const { runs, alerts } = harness([rule]);
+    await feed(runs, [1, 2, 3, 4, 5, 6]);
+    await runs.close();
+    expect(rule.seen).toHaveLength(4);
+    expect(alerts.map(({ state }) => state)).toEqual(['firing']);
+    expect(runs.counters).toEqual({ failed: 3, skippedWindows: 0 });
+  });
+
+  it('counts a rejection that has no string form as a failed run', async () => {
+    const rule: WindowRule = {
+      id: 'odd',
+      run: () => Promise.reject(Object.create(null)),
+    };
+    const { runs, errors } = harness([rule]);
+    await feed(runs, [1]);
+    await runs.close();
+    expect(runs.counters.failed).toBe(1);
+    expect(errors[0]?.[1]).toContain('rule "odd" failed: ');
   });
 
   it.each([
@@ -344,6 +378,25 @@ describe('collector rules', () => {
   it('has no rule counters without rules', () => {
     expect(collectorWith({}).rules).toBeUndefined();
     expect(collectorWith({ rules: [] }).rules).toEqual({ failed: 0, skippedWindows: 0 });
+  });
+
+  it('refuses an onRuleError that is not a function', () => {
+    const onRuleError = 'log' as unknown as () => void;
+    expect(() => collectorWith({ rules: [], onRuleError })).toThrow(
+      new TypeError('onRuleError must be a function'),
+    );
+  });
+
+  it.each([
+    [2, 2],
+    [400, MAX_RULE_WINDOWS],
+  ])('with capacity %i shows a rule at most %i windows', async (capacity, most) => {
+    const rule = scripted('all', []);
+    const collector = collectorWith({ capacity, rules: [rule] });
+    const samples = Array.from({ length: most + 2 }, (_, i) => makeSample(1100 + i * 1000));
+    await collector.consume(Readable.from(samples));
+    await collector.close();
+    expect(rule.seen.at(-1)).toHaveLength(most);
   });
 
   it('consume() waits for the last run, and its alert reaches the ring, a listener and a sink', async () => {

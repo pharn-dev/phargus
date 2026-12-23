@@ -169,6 +169,10 @@ export function createCollector(options: CollectorOptions): Collector {
   if (symbolizeErrorFrames !== undefined && typeof symbolizeErrorFrames !== 'function') {
     throw new TypeError('symbolizeErrorFrames must be a function');
   }
+  const { onRuleError } = options;
+  if (onRuleError !== undefined && typeof onRuleError !== 'function') {
+    throw new TypeError('onRuleError must be a function');
+  }
   const windowRules = options.rules === undefined ? undefined : checkWindowRules(options.rules);
   const symbolizationCounters = { symbolized: 0, failed: 0, skipped: 0 };
   const symbolization: ErrorSymbolization | undefined =
@@ -286,7 +290,7 @@ export function createCollector(options: CollectorOptions): Collector {
           rules: windowRules,
           historySize: Math.min(capacity, MAX_RULE_WINDOWS),
           raise,
-          onError: options.onRuleError,
+          onError: onRuleError,
         });
 
   return {

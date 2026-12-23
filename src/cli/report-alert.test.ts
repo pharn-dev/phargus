@@ -9,11 +9,11 @@ function ruleAlert(overrides: Partial<RuleAlert> = {}): RuleAlert {
     ruleId: 'slow',
     count: 3,
     findings: [
-      { windowStart: 1000, message: 'older' },
-      { windowStart: 2000, message: 'newest' },
+      { windowStart: 1000, message: 'first' },
+      { windowStart: 2000, message: 'last' },
     ],
-    windowStart: 2000,
-    windowEnd: 3000,
+    windowStart: 9000,
+    windowEnd: 10_000,
     ...overrides,
   };
 }
@@ -55,14 +55,16 @@ describe('formatAlert', () => {
     );
   });
 
-  it('prints a rule alert with its newest message and how many findings came with it (CORE-1324)', () => {
-    expect(formatAlert(ruleAlert())).toBe('alert firing rule "slow": newest (+2 more findings)');
+  it('prints a rule alert with its last finding, the window it names and how many more there are (CORE-1324)', () => {
+    expect(formatAlert(ruleAlert())).toBe(
+      'alert firing rule "slow": last in the window starting 2000 (+2 more findings)',
+    );
     expect(formatAlert(ruleAlert({ count: 2 }))).toBe(
-      'alert firing rule "slow": newest (+1 more finding)',
+      'alert firing rule "slow": last in the window starting 2000 (+1 more finding)',
     );
     expect(
       formatAlert(ruleAlert({ count: 1, findings: [{ windowStart: 1000, message: 'only' }] })),
-    ).toBe('alert firing rule "slow": only');
+    ).toBe('alert firing rule "slow": only in the window starting 1000');
     expect(formatAlert(ruleAlert({ state: 'resolved', count: 0, findings: [] }))).toBe(
       'alert resolved rule "slow": no new findings',
     );
@@ -76,8 +78,17 @@ describe('formatAlert', () => {
         findings: [{ windowStart: 1000, message: 'x\r\nphargus: fake\u001b[31m\u2028y' }],
       }),
     );
-    expect(line).toBe('alert firing rule "a b": x phargus: fake [31m y');
+    expect(line).toBe(
+      'alert firing rule "a b": x phargus: fake [31m y in the window starting 1000',
+    );
     expect(oneLine('z'.repeat(5000))).toHaveLength(1000);
+  });
+
+  it('removes bidi controls, keeps joined emoji and never cuts one character in half', () => {
+    expect(oneLine('a\u202Eb')).toBe('a b');
+    const family = '👩\u200D👧';
+    expect(oneLine(family)).toBe(family);
+    expect(oneLine(`${'z'.repeat(999)}😀`)).toBe('z'.repeat(999));
   });
 });
 

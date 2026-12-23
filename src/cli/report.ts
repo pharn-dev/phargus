@@ -63,9 +63,15 @@ export function formatCounts(counts: Counts): string {
 /** Longest rule text put on one stderr line. */
 const MAX_LINE_CHARS = 1000;
 
-/** `text` as one bounded line: a rule's text must not add lines or drive the terminal. */
+/** `text` as one bounded line: a rule's text must not add lines, drive the terminal or reorder it. */
 export function oneLine(text: string): string {
-  return text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').slice(0, MAX_LINE_CHARS);
+  return (
+    text
+      .replace(/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_C}]+/gu, ' ')
+      .slice(0, MAX_LINE_CHARS)
+      // Half of a surrogate pair the cut left behind.
+      .replace(/[\uD800-\uDBFF]$/, '')
+  );
 }
 
 function formatRuleAlert(alert: RuleAlert): string {
@@ -73,9 +79,10 @@ function formatRuleAlert(alert: RuleAlert): string {
   if (alert.state === 'resolved') {
     return `${prefix}: no new findings`;
   }
+  const last = alert.findings.at(-1);
   const more = alert.count - 1;
   const rest = more > 0 ? ` (+${String(more)} more finding${more === 1 ? '' : 's'})` : '';
-  return `${prefix}: ${oneLine(alert.findings.at(-1)?.message ?? '')}${rest}`;
+  return `${prefix}: ${oneLine(last?.message ?? '')} in the window starting ${String(last?.windowStart)}${rest}`;
 }
 
 /**
@@ -83,7 +90,8 @@ function formatRuleAlert(alert: RuleAlert): string {
  * `alert firing "eventLoop.p99>50ms": eventLoop.p99 is 61000000 in the window starting 1700000001000`,
  * or, for an error first seen on a new commit,
  * `alert firing new-since-commit: TypeError v1:… first seen on commit fa1eade (not on 0c2b9e4)`,
- * or, for a `--rules` rule, `alert firing rule "slow": <newest message> (+2 more findings)`.
+ * or, for a `--rules` rule,
+ * `alert firing rule "slow": <last finding's message> in the window starting 1700000003000 (+2 more findings)`.
  */
 export function formatAlert(alert: Alert): string {
   if ('kind' in alert) {

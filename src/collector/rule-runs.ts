@@ -107,7 +107,11 @@ function readFindings(result: WindowRuleResult): Finding[] {
     if (!Number.isSafeInteger(windowStart) || typeof message !== 'string') {
       throw new TypeError('a finding is not { windowStart: integer, message: string }');
     }
-    return { windowStart, message: message.slice(0, MAX_FINDING_LENGTH) };
+    return {
+      windowStart,
+      // The replace drops half of a surrogate pair the cut left behind.
+      message: message.slice(0, MAX_FINDING_LENGTH).replace(/[\uD800-\uDBFF]$/, ''),
+    };
   });
 }
 
@@ -155,17 +159,18 @@ export function createRuleRuns(options: {
 
   function fail(state: RuleState, cause: unknown): void {
     const { id } = state.rule;
+    const { message } = toError(cause);
     failed = add(failed, 1);
     state.streak += 1;
     // Once per rule: `failed` counts the rest.
     if (!state.reported) {
       state.reported = true;
-      report(`rule "${id}" failed: ${toError(cause).message}`, id, cause);
+      report(`rule "${id}" failed: ${message}`, id, cause);
     }
     if (state.streak === MAX_RULE_FAILURES) {
       state.off = true;
       const times = `${String(MAX_RULE_FAILURES)} failures in a row`;
-      report(`rule "${id}" is off after ${times}; restart to run it again`, id, cause);
+      report(`rule "${id}" is off after ${times}; restart to run it again: ${message}`, id, cause);
     }
   }
 

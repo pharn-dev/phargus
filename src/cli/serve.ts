@@ -18,6 +18,11 @@ const RING_CAPACITY = 300;
 export const PERSIST_MAX_BYTES = 16 * 1024 * 1024;
 /** How long a graceful shutdown may take before the process is forced out with exit code 1. */
 export const SHUTDOWN_TIMEOUT_MS = 5000;
+/**
+ * When shutdown cuts the rule in flight. A run already started ends within 2 s; only one whose
+ * sandbox is still starting takes longer.
+ */
+const RULES_CUT_MS = 3000;
 
 type SignalSource = {
   on(signal: NodeJS.Signals, listener: () => void): unknown;
@@ -261,7 +266,17 @@ export async function runServe(
     const steps: ReadonlyArray<readonly [string, () => Promise<void>]> = [
       ['input', () => input.close()],
       ['dashboard', () => dashboard.close()],
-      ['collector', () => collector.close()],
+      [
+        'collector',
+        async () => {
+          const cut = setTimeout(() => void rules?.close(), RULES_CUT_MS);
+          try {
+            await collector.close();
+          } finally {
+            clearTimeout(cut);
+          }
+        },
+      ],
       ['symbolizer', () => symbolizer?.close() ?? Promise.resolve()],
       ['rules', () => rules?.close() ?? Promise.resolve()],
       // Last: the collector has emitted every error, so the final interval is sent.

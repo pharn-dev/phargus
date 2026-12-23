@@ -203,7 +203,8 @@ phargus serve [options] [file|-]
 - **Your own rules.** `--rules <file>` runs rules that look at several windows at once, up to the
   newest 300, each time a window closes. They run in an `isolated-vm` sandbox, an optional peer
   dependency, so install both: `npm install @pharn-dev/phargus isolated-vm`. A `.json` file sets up
-  bundled rules (`phargus/event-loop-lag`, `phargus/heap-growth`, `phargus/gc-pause-share`):
+  bundled rules (`phargus/event-loop-lag`, `phargus/heap-growth`, `phargus/gc-pause-share`;
+  [their parameters](./docs/API.md#bundled-rules)):
 
   ```json
   { "phargus/event-loop-lag": { "thresholdNs": 50000000, "windows": 3 } }
@@ -221,6 +222,8 @@ phargus serve [options] [file|-]
   dashboard's Alerts panel shows both. A rule that throws or runs over 1 second is reported once,
   and is turned off after 3 failures in a row, until a restart; windows keep closing meanwhile. A
   file that cannot be used, or a missing `isolated-vm`, exits with code 2 before anything is served.
+  Replaying a capture of more than 300 windows can miss incidents: the input can outrun the rules,
+  and windows no run saw are counted in `collector.ruleSkippedWindows`.
   See [`docs/LIMITS.md`](./docs/LIMITS.md) section 3.
 
 - **Error frames name the source file and line.** The agent writes each error frame's built
@@ -265,7 +268,7 @@ phargus serve [options] [file|-]
   the frames the agent wrote because symbolization failed), with `--persist`,
   `collector.persistDropped` and `collector.persistFailed` (windows not written to the file), and with
   `--rules`, `collector.ruleFailed` (failed runs) and `collector.ruleSkippedWindows` (windows no run
-  saw because the rules were too slow). Errors print without a stack; set
+  saw, because the rules were too slow or `serve` was stopped first). Errors print without a stack; set
   `PHARGUS_DEBUG=1` to get one.
 - **Exit codes.** `0` for help, version and a graceful stop on `SIGINT` or `SIGTERM`; `1` for a
   runtime error (unreadable file, port in use, a `--repo-root` that is not a directory, a

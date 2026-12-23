@@ -12,16 +12,16 @@ export type EventLoopLagParams = { thresholdNs?: number; windows?: number };
 export type HeapGrowthParams = { windows?: number };
 export type GcPauseShareParams = { thresholdPerMille?: number };
 
-/** Event-loop max above the threshold for N or more adjacent windows. Reads only `windows` and `params`. */
+/**
+ * Event-loop max above the threshold for N or more adjacent windows (each `start` is the previous
+ * `end`). A window without samples has a max of 0, so it ends a run. Reads only `windows` and `params`.
+ */
 const EVENT_LOOP_LAG_BODY = `
 const findings = [];
 let runStart = -1;
 for (let i = 0; i <= windows.length; i++) {
   const over = i < windows.length && windows[i].eventLoop.max > params.thresholdNs;
-  if (over) {
-    if (runStart < 0) runStart = i;
-    continue;
-  }
+  if (over && runStart >= 0 && windows[i].start === windows[i - 1].end) continue;
   if (runStart >= 0) {
     const length = i - runStart;
     if (length >= params.windows) {
@@ -32,18 +32,22 @@ for (let i = 0; i <= windows.length; i++) {
         });
       }
     }
-    runStart = -1;
   }
+  runStart = over ? i : -1;
 }
 return findings;
 `;
 
-/** Heap used strictly rising across N or more adjacent windows. Reads only `windows` and `params`. */
+/**
+ * Heap used strictly rising across N or more adjacent windows (each `start` is the previous `end`).
+ * A window without samples reads as a heap of 0 and ends a run. Reads only `windows` and `params`.
+ */
 const HEAP_GROWTH_BODY = `
 const findings = [];
 let runStart = 0;
 for (let i = 1; i <= windows.length; i++) {
-  const rising = i < windows.length && windows[i].memory.heapUsedLast > windows[i - 1].memory.heapUsedLast;
+  const rising = i < windows.length && windows[i].start === windows[i - 1].end &&
+    windows[i - 1].count > 0 && windows[i].memory.heapUsedLast > windows[i - 1].memory.heapUsedLast;
   if (rising) continue;
   const length = i - runStart;
   if (length >= params.windows) {

@@ -275,10 +275,17 @@ implemented. These are the design's inherent limits and the known gaps in what i
   - New findings are told apart by `windowStart` alone. Set it to the newest window the condition
     covers; a finding that keeps naming an old window reads as nothing new, and the alert resolves
     while the problem goes on.
+  - After the monitored clock steps back, new windows can repeat a `windowStart` that the rule's last
+    run already reported. A finding about one reads as nothing new.
+  - A replay can end on `firing`: no window closes after the last one to resolve it.
+  - A window lists up to 10 errors with their frames. In an error storm with long messages and paths,
+    300 such windows can pass the sandbox's 64 MB; the rule then fails, and is off after 3 in a row.
   - A rule that fails 3 times in a row is off until a restart. If its alert was firing, it is never
     resolved.
-  - Closing waits for the rule in flight only, about 2 seconds at most (longer when its sandbox is
-    still starting), and starts no other. Windows no rule has seen by then are counted as skipped.
+  - Closing waits for the rule in flight only, and starts no other: about 2 seconds at most for a run
+    that has started. `phargus serve` cuts a rule whose sandbox is still starting after 3 seconds, and
+    that run counts as failed; `collector.close()` in your own code waits for it. Windows no rule has
+    seen by then are counted as skipped.
 - **"New since this commit" is what one collector saw.** The alert compares the current commit's
   error signatures with the previous commit's, as this collector saw them: one process, or the
   processes piped into it. Whether another instance of the service raised the error on the old

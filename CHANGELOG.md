@@ -15,9 +15,7 @@ All notable changes to Phargus are recorded here. The format follows
   `npm install isolated-vm`; a rule that cannot be used, or a missing `isolated-vm`, exits with
   code 2 at start. A slow or endless rule never holds back the windows, and one that fails 3 times
   in a row is turned off. For library users it is the collector's new `rules` option, with
-  `onRuleError` and the counters `collector.rules`; the alerts go to every sink. `Alert` has a new
-  member, `RuleAlert` (`kind: 'rule'`): TypeScript code that narrows with `'kind' in alert` must now
-  compare `alert.kind`.
+  `onRuleError` and the counters `collector.rules`; the alerts go to every sink.
 - Collector windows keep the event-loop `min` and `p50` and the GC counts by kind (`gc.kinds`:
   `minor`, `major`, `incremental`, `weakcb`) that the agent already writes on its sample line
   (CORE-1323). `min` and `p50` are the largest of the samples' values, like `max` and `p99`; the
@@ -43,10 +41,21 @@ All notable changes to Phargus are recorded here. The format follows
   users it is the `deopts` option of `createNdjsonDecoder`, off by default. It is not an alert
   metric and not in the OTLP export.
 
+### Changed
+
+- **Breaking (TypeScript):** `Alert` has a new member, `RuleAlert` (`kind: 'rule'`). Code that took
+  `'kind' in alert` to mean a new-since-commit alert must also check
+  `alert.kind === 'new-since-commit'` (CORE-1324).
+
 ### Fixed
 
 - The plugin runner's sandbox child ignores `SIGINT` and `SIGTERM`, so Ctrl-C on the whole process
   group no longer reports the sandbox as crashed. It still ends with its host (CORE-1324).
+- The sandbox child no longer outlives a killed host when a rule is stuck in a V8 call that the
+  timeout cannot interrupt (CORE-1324).
+- The bundled event-loop-lag and heap-growth rules count only adjacent windows, as alert rules do, and
+  heap growth is no longer flagged after a window that holds only errors (CORE-1324).
+- A rule's compile error names the line and column of the rule's own text (CORE-1324).
 
 ### Security
 
