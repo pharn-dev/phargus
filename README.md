@@ -416,10 +416,11 @@ with one `[phargus] warning:` line on stderr; the process starts normally. The a
 `PHARGUS_COMMIT` from your build or deploy script, for example
 `PHARGUS_COMMIT=$(git rev-parse HEAD)`, wherever no platform variable is set for you.
 
-The first line a process writes is its header line, with its Node.js version and, when there is one,
-the commit:
+Before its first sample, span or handled error, a process writes one header line, with its Node.js
+version and, when there is one, the commit:
 `{"type":"header","pid":4100,"nodeVersion":"22.18.0","commit":"fa1eade47b73733d6312d5abfad33ce9e4068081"}`,
-or `{"type":"header","pid":4100,"nodeVersion":"22.18.0","commitIgnored":1}` for an ignored value. The
+or `{"type":"header","pid":4100,"nodeVersion":"22.18.0","commitIgnored":1}` for an ignored value.
+With no commit variable set, a process that ends before any of those lines writes no header line. The
 collector attaches the commit to every window, span and error of that process (`commit`), the dashboard
 header shows the short sha or "commit unknown", and the OTLP resource carries it as
 `vcs.ref.head.revision`.

@@ -118,7 +118,7 @@ export type Collector = {
 export type CollectorListener = {
   /**
    * The followed process's header line: its Node.js version and commit. It comes before the
-   * process's other records, except an error written while the agent was starting.
+   * process's samples, spans and handled errors; an uncaught error can come first.
    */
   header?(header: HeaderRecord): void;
   window?(window: AggregatedWindow): void;

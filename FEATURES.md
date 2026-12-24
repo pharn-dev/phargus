@@ -35,7 +35,8 @@ Status legend:
   `HEROKU_BUILD_COMMIT` and `HEROKU_SLUG_COMMIT` that is set. A value must be 7 to 40 hexadecimal
   characters; anything else is ignored, counted in the header line's `commitIgnored` and warned
   about once on stderr. The agent never runs `git` and never reads `.git`. The commit goes into one
-  header line, the first line the process writes, beside its Node.js version.
+  header line, beside the Node.js version, before the process's first sample, span or handled error;
+  with no variable set, a process that ends before any of them writes no header line.
   The collector attaches the commit to every window, span and error of that process, the dashboard header
   shows the short sha (or that the commit is unknown), and the OTLP resource carries it as
   `vcs.ref.head.revision`.

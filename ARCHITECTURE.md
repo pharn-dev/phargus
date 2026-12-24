@@ -99,9 +99,10 @@ with an alert rule.
    and drop their oldest line when full; sample lines are always written before span lines, so
    spans cannot evict samples. One header line with the process's Node.js version and, when a commit
    variable is set (`PHARGUS_COMMIT`, or one a hosting platform sets), the commit (or the count of a
-   value that is not one) is queued first, before any sample. One `stream/promises` `pipeline()` writes to stdout or a file
-   without ever making the app wait. Every sample line carries cumulative
-   `dropped: { samples, spans }` counters.
+   value that is not one) comes before them: queued at start when such a variable is set, else held
+   and written with the first queued line, so a process that ends before it writes no header line.
+   One `stream/promises` `pipeline()` writes to stdout or a file without ever making the app wait.
+   Every sample line carries cumulative `dropped: { samples, spans }` counters.
 3. **Aggregation (collector).** `createNdjsonDecoder()` turns the byte stream into parsed objects
    with bounded memory per line, skipping and counting lines that are not JSON objects
    (`invalid`) or are longer than `maxLineBytes` (`oversized`). With `deopts: true`, as in

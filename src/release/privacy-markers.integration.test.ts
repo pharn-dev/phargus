@@ -15,7 +15,13 @@ import {
   type OtlpTracesRequest,
 } from '../otel/index.js';
 import { schemaErrors, startIntake, type Intake } from '../pharn/fixtures/intake.js';
-import { createPharnExporter, reportNextError, type PharnPayload } from '../pharn/index.js';
+import {
+  createPharnExporter,
+  reportNextError,
+  type PharnPayload,
+  type PharnPayloadV2,
+} from '../pharn/index.js';
+import { SDK_NAME, SDK_VERSION } from '../shared/sdk.js';
 
 // CORE-1130: values planted in requests and errors of a real Express app under the built agent never
 // appear in a body the OTLP exporters (metadata profile) or the pharn.dev link send.
@@ -128,6 +134,17 @@ function expectNoMarkers(text: string): void {
   }
 }
 
+/** The body fits its schema, and what only version 2 has holds nothing else of the app (CORE-1129). */
+function expectBodyOf(version: 1 | 2, body: PharnPayload | PharnPayloadV2): void {
+  expect(schemaErrors(body, version)).toEqual([]);
+  if (version === 1) return;
+  const { batchId, sdk, runtime } = body as PharnPayloadV2;
+  expect(batchId).toMatch(/^[0-9a-f]{32}$/);
+  expect(sdk).toEqual({ name: SDK_NAME, version: SDK_VERSION });
+  // The app of these tests runs this process's Node.js.
+  expect(runtime).toEqual({ name: 'node', version: process.versions.node });
+}
+
 beforeAll(() => {
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', APP], {
     cwd: repoRoot,
@@ -146,6 +163,8 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   // The mark a key leaves on the process (`src/shared/pharn-key.ts`).
   Reflect.deleteProperty(globalThis, Symbol.for('phargus.pharnKey'));
+  // What the in-process reporter keeps, its one report per failure streak too (`src/pharn/in-process.ts`).
+  Reflect.deleteProperty(globalThis, Symbol.for('phargus.pharn.inProcess'));
   await Promise.all(intakes.splice(0).map((started) => started.close()));
 });
 afterAll(cleanup, 60_000);
@@ -233,41 +252,52 @@ describe('planted secrets, emails, tokens and paths', () => {
     expectNoMarkers(bodies(traces));
   });
 
-  it('are in no body of the pharn.dev link, which still sends what it can', async () => {
-    const errors = await intake();
-    const link = createPharnExporter({ key: KEY, url: errors.url });
-    await replay(link.listener);
-    await link.close();
-    expect(errors.requests).toHaveLength(1);
-    expectNoMarkers(bodies(errors));
-    const payload = JSON.parse(bodies(errors)) as PharnPayload;
-    expect(schemaErrors(payload)).toEqual([]);
-    expect(payload.traffic).toEqual([{ requests: REQUESTS, dropped: 0 }]);
-    // An error whose class name cannot be sent is counted, the others arrive.
-    expect(link.dropped).toBe(CLASS_ERRORS);
-    expect(link.sent).toBe(OTHER_ERRORS);
-    expect(payload.groups.every((group) => group.class === 'Error' && !('code' in group))).toBe(
-      true,
-    );
-  });
+  it.each([1, 2] as const)(
+    'are in no body of the pharn.dev link with schema version %i, which still sends what it can',
+    async (version) => {
+      const errors = await intake();
+      const link = createPharnExporter({ key: KEY, url: errors.url, schemaVersion: version });
+      await replay(link.listener);
+      await link.close();
+      expect(errors.requests).toHaveLength(1);
+      expectNoMarkers(bodies(errors));
+      const payload = JSON.parse(bodies(errors)) as PharnPayload;
+      expectBodyOf(version, payload);
+      expect(payload.traffic).toEqual([{ requests: REQUESTS, dropped: 0 }]);
+      // An error whose class name cannot be sent is counted, the others arrive.
+      expect(link.dropped).toBe(CLASS_ERRORS);
+      expect(link.sent).toBe(OTHER_ERRORS);
+      expect(payload.groups.every((group) => group.class === 'Error' && !('code' in group))).toBe(
+        true,
+      );
+    },
+  );
 
-  it('are in no body or warning of the in-process reporter for Next.js', async () => {
-    const errors = await intake();
-    const warnings: string[] = [];
-    const report = (error: unknown): void =>
-      reportNextError(error, { path: PATH, headers: { cookie: PASSWORD } }, undefined, {
-        env: { PHARGUS_PHARN_KEY: KEY, PHARGUS_PHARN_URL: errors.url },
-        onError: ({ message }) => warnings.push(message),
-      });
-    report(new ({ [TOKEN]: class extends Error {} }[TOKEN] as ErrorConstructor)(EMAIL));
-    const named = {
-      [TOKEN]: () => Object.assign(new Error(`${PASSWORD} ${EMAIL}`), { code: HEX }),
-    };
-    report(named[TOKEN]?.());
-    await waitFor(() => errors.requests.length > 0, 10_000, 'one request');
-    expect(errors.requests).toHaveLength(1);
-    expectNoMarkers(bodies(errors));
-    expect(warnings).toHaveLength(1);
-    expectNoMarkers(warnings.join());
-  });
+  it.each([1, 2] as const)(
+    'are in no body or warning of the in-process reporter for Next.js with schema version %i',
+    async (version) => {
+      const errors = await intake();
+      const warnings: string[] = [];
+      const report = (error: unknown): void =>
+        reportNextError(error, { path: PATH, headers: { cookie: PASSWORD } }, undefined, {
+          env: {
+            PHARGUS_PHARN_KEY: KEY,
+            PHARGUS_PHARN_URL: errors.url,
+            PHARGUS_PHARN_SCHEMA_VERSION: String(version),
+          },
+          onError: ({ message }) => warnings.push(message),
+        });
+      report(new ({ [TOKEN]: class extends Error {} }[TOKEN] as ErrorConstructor)(EMAIL));
+      const named = {
+        [TOKEN]: () => Object.assign(new Error(`${PASSWORD} ${EMAIL}`), { code: HEX }),
+      };
+      report(named[TOKEN]?.());
+      await waitFor(() => errors.requests.length > 0, 10_000, 'one request');
+      expect(errors.requests).toHaveLength(1);
+      expectNoMarkers(bodies(errors));
+      expectBodyOf(version, JSON.parse(bodies(errors)) as PharnPayload | PharnPayloadV2);
+      expect(warnings).toHaveLength(1);
+      expectNoMarkers(warnings.join());
+    },
+  );
 });

@@ -270,7 +270,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   stale `PHARGUS_COMMIT` baked into an image, a value copied from another app) gives a wrong commit,
   and Phargus cannot tell. Only the first variable set is read: a `PHARGUS_COMMIT` that is not a
   commit is ignored and counted (`commitIgnored` in the header line) and no platform variable is
-  used in its place. The commit travels in the one header line a process writes first: a collector
+  used in its place. The commit travels in one header line, written before the process's samples: a collector
   that starts reading partway through the output (a rotated `<file>.1`, a `tail` of a running
   app's log) never sees it: its windows and spans carry no commit, and a version 2 pharn.dev body names no Node.js
   version. An OTLP request carries
@@ -404,7 +404,9 @@ implemented. These are the design's inherent limits and the known gaps in what i
   window of the last samples, not the window its timestamp falls in. The error line is written at once and the header line
   is queued, so an error that comes before the header reaches the output (one thrown before the
   agent has read its config, or a crash before the first queued line is written) carries no commit, and
-  a version 2 pharn.dev body with only such errors names no Node.js version.
+  a version 2 pharn.dev body with only such errors names no Node.js version. With no commit variable
+  set the header line waits for the process's first sample, span or handled error, so a crash in the
+  first interval (1 s by default) is usually such an error.
 - **A frame names its source file and line only when the maps and the layout match.** The agent
   writes built positions; a collector given a repository root (`phargus serve --repo-root`, or
   `symbolizeErrorFrames` with `createErrorFrameSymbolizer`) maps each frame on a Worker Thread. For
@@ -609,8 +611,9 @@ until a key is set, and it sends error locations only, so by design it cannot te
 - **In version 1 the runtime version is the sender's.** Under `phargus serve` that is the Node.js
   running `phargus serve`, not necessarily the app's. Version 2 sends the version in the app's header
   line and none when it has not seen one. An exporter knows only the last header line: a collector of
-  your own that reads several processes into one exporter at the same time, or an older agent without
-  a header line after a newer one, can give an error the wrong version. So can a process restarted
+  your own that reads several processes into one exporter at the same time, or a process that wrote no
+  header line (an older agent, a crash in the first interval) after one that did, can give an error the
+  wrong version. So can a process restarted
   into the same stream with the same pid on another Node.js version, for an error whose frames were
   still being symbolized.
 - **Frames come from a group's first error.** Errors are grouped by signature, origin, code and

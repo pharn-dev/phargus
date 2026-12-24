@@ -17,8 +17,9 @@ All notable changes to Phargus are recorded here. The format follows
 
 ### Changed
 
-- The agent always writes its header line first, now with `nodeVersion` (CORE-1129). Before, it was
-  written only when a commit variable was set. A `CollectorListener` can read it with `header`.
+- The agent's header line carries `nodeVersion`, and is written also when no commit variable is set
+  (CORE-1129): then just before the process's first sample, span or handled error, so a process that
+  ends before any of them writes no header line. A `CollectorListener` can read it with `header`.
 
 ## [0.6.0] - 2026-12-23
 

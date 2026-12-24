@@ -60,8 +60,9 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `GcSample` — one garbage collection reading
 - `HeaderRecord` — the NDJSON header line (`type: "header"`): the process's `pid`, its Node.js
   version (`nodeVersion`; absent from older agents) and, when a commit variable is set, `commit`, or
-  `commitIgnored` for a value that is not one. Written once, before any other line except an error
-  thrown while the agent starts
+  `commitIgnored` for a value that is not one. Written once, before the process's first sample, span
+  or handled error; an uncaught error can come before it. With no commit variable set, a process that
+  ends before any of those lines writes none
 - `HeapSnapshotOptions` — options for `takeHeapSnapshot`
 - `HeapSnapshotResult` — the result of `takeHeapSnapshot`
 - `HeapSpaceEntry` — one V8 heap space reading
@@ -219,8 +220,8 @@ framework's exact signature and is called the way the framework calls it.
   the run's commit and, with `symbolizeErrorFrames`, its symbolized frames), before it goes into a
   window. A window lists only its first 10 errors; `error` sees all of them. `regression` is called
   after each window for which `collector.regression` holds a report, with that report. `header` is
-  called with the followed process's header line, before its other records (an error written while the
-  agent was starting can come first)
+  called with the followed process's header line, before its samples, spans and handled errors (an
+  uncaught error can come first)
 - `CommitComparison` — one measure of a `CommitRegressionReport`: `measure`, `verdict`, `previous`
   and `current`
 - `CommitMeasure` — one commit's side of a comparison: `commit`, `value` (the median) and `windows`

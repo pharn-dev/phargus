@@ -153,6 +153,38 @@ describe('agent — uncaught errors', () => {
   );
 
   it(
+    'a crash before the first sample follows the header line that names its commit, and is the only line without one',
+    () => {
+      const output = join(dir, 'first-interval.ndjson');
+      const app = writeApp(
+        'throws-after-header.mjs',
+        `import { readFileSync } from 'node:fs';
+for (let i = 0; i < 400; i += 1) {
+  if (readFileSync(process.env.PHARGUS_OUTPUT, { encoding: 'utf8', flag: 'a+' }).includes('"header"')) break;
+  await new Promise((r) => setTimeout(r, 25));
+}
+throw new TypeError('early');
+`,
+      );
+      const noSample = { PHARGUS_INTERVAL_MS: '60000' };
+      const named = run(['--import', ESM_ENTRY, app], {
+        ...noSample,
+        PHARGUS_OUTPUT: output,
+        PHARGUS_COMMIT: 'abcdef1',
+      });
+      expect(named.status).toBe(1);
+      expect(linesOf(readFileSync(output, 'utf8'))).toMatchObject([
+        { type: 'header', commit: 'abcdef1' },
+        { type: 'error', class: 'TypeError' },
+      ]);
+
+      const unnamed = run(['--import', ESM_ENTRY, THROWS], noSample);
+      expect(linesOf(unnamed.stdout)).toMatchObject([{ type: 'error', class: 'TypeError' }]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
     'a file output receives the error line',
     () => {
       const output = join(dir, 'agent.ndjson');

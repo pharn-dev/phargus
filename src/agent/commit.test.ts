@@ -1,9 +1,10 @@
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { createAgentExport } from './auto-start.js';
+import { createAgentExport, type AgentExport } from './auto-start.js';
 import { COMMIT_VARIABLES, isCommit, readCommit } from './commit.js';
 import { readConfigEnv } from './config.js';
 import type { AgentSample } from './sampler-controller.js';
+import type { TraceSpan } from './span-buffer.js';
 
 const SHA = 'fa1eade47b73733d6312d5abfad33ce9e4068081';
 
@@ -72,21 +73,41 @@ const SAMPLE: AgentSample = {
   backpressure: { events: 0, totalStall: 0, maxStall: 0, hotspots: [] },
 };
 
-/** The lines the agent's output wiring writes for a commit reading and one sample. */
-async function linesFor(
-  reading: Parameters<ReturnType<typeof createAgentExport>['exportHeader']>[0],
+const SPAN: TraceSpan = {
+  traceId: 'a'.repeat(32),
+  spanId: 'b'.repeat(16),
+  name: 'GET /',
+  method: 'GET',
+  path: '/',
+  statusCode: 200,
+  startTimeMs: 1,
+  durationNs: 1000,
+};
+
+type Reading = Parameters<AgentExport['exportHeader']>[0];
+
+/** What the agent's output wiring writes, and drops, for a commit reading and then `write`. */
+async function exported(
+  reading: Reading,
+  write: (output: AgentExport) => void,
+  queueBound: number,
 ) {
   const destination = new PassThrough();
   const chunks: Buffer[] = [];
   destination.on('data', (chunk: Buffer) => chunks.push(chunk));
-  const output = createAgentExport(destination, { queueBound: 16 }, () => ({
-    spans: [],
+  const output = createAgentExport(destination, { queueBound }, () => ({
+    spans: [SPAN],
     dropped: 0,
   }));
   output.exportHeader(reading);
-  output.exportSample(SAMPLE);
+  write(output);
   await output.stop();
-  return Buffer.concat(chunks).toString('utf8');
+  return { text: Buffer.concat(chunks).toString('utf8'), dropped: output.dropped };
+}
+
+/** The lines the agent's output wiring writes for a commit reading and one sample. */
+async function linesFor(reading: Reading) {
+  return (await exported(reading, (output) => output.exportSample(SAMPLE), 16)).text;
 }
 
 describe('the header line', () => {
@@ -109,4 +130,35 @@ describe('the header line', () => {
     const line = JSON.stringify({ ...SAMPLE, pid: process.pid, dropped: { samples: 0, spans: 0 } });
     expect(output).toBe(`${JSON.stringify(writer)}\n${line}\n`);
   });
+
+  it('is not written with no commit and nothing ignored when no other line is', async () => {
+    const nothing = { text: '', dropped: { samples: 0, spans: 0 } };
+    expect(await exported({ ignored: 0 }, () => {}, 16)).toEqual(nothing);
+  });
+
+  it.each<[string, (output: AgentExport) => void, unknown[]]>([
+    ['a sample', (output) => output.exportSample(SAMPLE), [undefined]],
+    ['a span', (output) => output.flushSpans(), ['span']],
+    ['a handled error', (output) => output.captureError(new Error('x')), ['error']],
+    [
+      'a tick with a span and a sample',
+      (output) => {
+        output.flushSpans();
+        output.exportSample(SAMPLE);
+      },
+      [undefined, 'span'],
+    ],
+  ])(
+    'with no commit comes once, before %s, and takes no slot of a queue of 1',
+    async (_label, write, types) => {
+      const { text, dropped } = await exported({ ignored: 0 }, write, 1);
+      const lines = text
+        .trimEnd()
+        .split('\n')
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(lines[0]).toEqual(writer);
+      expect(lines.slice(1).map((line) => line['type'])).toEqual(types);
+      expect(dropped).toEqual({ samples: 0, spans: 0 });
+    },
+  );
 });

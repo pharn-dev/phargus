@@ -9,7 +9,7 @@ import { cleanup, repoRoot, tempDir } from '../../test/support.js';
 import { createCollector, createNdjsonDecoder } from '../collector/index.js';
 import { COMMIT_VARIABLES } from './commit.js';
 
-// The built agent in a real process: its first line, the header, names its Node.js version. The commit
+// The built agent in a real process: its header line names its Node.js version. The commit
 // it reads at start reaches the collector's windows and spans through that line, and a value that is
 // not a commit is ignored without stopping anything.
 
@@ -35,6 +35,10 @@ server.listen(0, '127.0.0.1', async () => {
   setTimeout(() => {}, ${String(INTERVAL_MS * 10)});
 });
 `;
+
+/** Ends at once; with `NO_SAMPLE`, also on a slow machine before the agent's first sample. */
+const SHORT_APP = 'process.exitCode = 0;\n';
+const NO_SAMPLE = { PHARGUS_INTERVAL_MS: '60000' };
 
 /** The test's environment without any PHARGUS_* or commit variable, plus `extra`. */
 function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
@@ -62,10 +66,10 @@ const WRITER = {
 type Run = { stdout: string; stderr: string; lines: Array<Record<string, unknown>> };
 
 /** Runs the app under the built agent; it must exit 0 on its own. */
-function runApp(extra: Record<string, string>): Run {
+function runApp(extra: Record<string, string>, source: string = APP): Run {
   const dir = tempDir('phargus-commit-');
   const app = join(dir, 'app.mjs');
-  writeFileSync(app, APP);
+  writeFileSync(app, source);
   const child = spawnSync(process.execPath, ['--import', AGENT_ENTRY, app], {
     cwd: dir,
     env: childEnv(extra),
@@ -141,5 +145,27 @@ describe('the commit the process runs', () => {
       expect([undefined, 'span']).toContain(line['type']);
       expect(line).not.toHaveProperty('commit');
     }
+  }, 120_000);
+
+  it('a process that ends before its first sample writes nothing with no variable set, and its header line with a commit', () => {
+    const { stdout, stderr } = runApp(NO_SAMPLE, SHORT_APP);
+    expect({ stdout, stderr }).toEqual({ stdout: '', stderr: '' });
+    const named = runApp({ ...NO_SAMPLE, PHARGUS_COMMIT: SHA }, SHORT_APP);
+    expect(named.lines).toEqual([{ ...WRITER, commit: SHA }]);
+  }, 120_000);
+
+  it('a process that ends before its first sample with spans to write puts the header line before them', () => {
+    const run = runApp(NO_SAMPLE);
+    expect(run.lines[0]).toEqual(WRITER);
+    expect(run.lines.map((line) => line['type'])).toEqual(['header', 'span', 'span']);
+  }, 120_000);
+
+  it('a short process before the app on one stream takes none of the windows and spans of the app', async () => {
+    // What `(node short.mjs; node app.mjs) | phargus serve` reads.
+    const short = runApp(NO_SAMPLE, SHORT_APP);
+    const collector = await collect(short.stdout + runApp({}).stdout);
+    expect(collector.windows.snapshot().length).toBeGreaterThan(0);
+    expect(collector.spans.snapshot()).toHaveLength(2);
+    expect(collector.ignored).toBe(0);
   }, 120_000);
 });
