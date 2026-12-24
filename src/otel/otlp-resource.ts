@@ -1,4 +1,5 @@
 import { isCommit } from '../agent/commit.js';
+import { looksLikeSecret } from '../shared/looks-like-secret.js';
 import type { OtlpKeyValue, OtlpProfile } from './otlp-types.js';
 
 /**
@@ -11,6 +12,22 @@ export function requireOtlpProfile(value: unknown): OtlpProfile {
     throw new TypeError("profile must be 'default' or 'metadata'");
   }
   return value;
+}
+
+/**
+ * `service.name` (default `phargus`) and `service.version`. The `metadata` profile leaves out a
+ * version that looks like a random token and is not a commit; the name is sent as set.
+ */
+export function serviceAttributes(
+  options: { serviceName?: string; serviceVersion?: string | undefined },
+  profile: OtlpProfile,
+): OtlpKeyValue[] {
+  const version = options.serviceVersion;
+  const name = { key: 'service.name', value: { stringValue: options.serviceName ?? 'phargus' } };
+  const hidden =
+    version === undefined ||
+    (profile === 'metadata' && !isCommit(version) && looksLikeSecret(version));
+  return hidden ? [name] : [name, { key: 'service.version', value: { stringValue: version } }];
 }
 
 /**

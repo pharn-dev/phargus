@@ -162,7 +162,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   is not a UUID of version 4, 5, 7 or 8 is sent as a UUID made from its SHA-256 (versions 1 and 6 can
   hold the machine's MAC address), and someone who guesses the value (host names often follow a
   pattern) can confirm it. A random UUID, the default, cannot be guessed. The profile does not check
-  `serviceName`.
+  `service.name`, from code or the environment. It leaves out a `service.version` that looks like a
+  random token and is not a commit, so `1.4.2+<40-character sha>` is not sent.
 - **The OTLP `metadata` profile catches a secret in a route template only when it looks like one.** The
   README lists [what is left out](../README.md#what-each-profile-sends). A name, a short id or a
   word-like secret in a route your code declares, or builds from request text, is sent. So are about
@@ -265,13 +266,16 @@ implemented. These are the design's inherent limits and the known gaps in what i
   too, and a stalled stdout reader never shows up as a hotspot. Set `PHARGUS_OUTPUT` to a file to
   see them.
 - **The commit is what a variable says, not what runs.** The agent records the commit from
-  `PHARGUS_COMMIT` or a platform variable (`VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`,
-  `RAILWAY_GIT_COMMIT_SHA`, `HEROKU_BUILD_COMMIT`, `HEROKU_SLUG_COMMIT`) and checks only that it is
-  7 to 40 hexadecimal characters. It never runs `git` and never reads `.git`. A wrong variable (a
-  stale `PHARGUS_COMMIT` baked into an image, a value copied from another app) gives a wrong commit,
-  and Phargus cannot tell. Only the first variable set is read: a `PHARGUS_COMMIT` that is not a
-  commit is ignored and counted (`commitIgnored` in the header line) and no platform variable is
-  used in its place. The commit travels in one header line, written before the process's samples: a collector
+  `PHARGUS_COMMIT`, the revision in `OTEL_RESOURCE_ATTRIBUTES` or a platform variable
+  (`VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`, `RAILWAY_GIT_COMMIT_SHA`, `HEROKU_BUILD_COMMIT`,
+  `HEROKU_SLUG_COMMIT`) and checks only that it is 7 to 40 hexadecimal characters. It never runs
+  `git` and never reads `.git`. A wrong variable (a stale `PHARGUS_COMMIT` baked into an image, a
+  value copied from another app) gives a wrong commit, and Phargus cannot tell. Only the first one
+  set is used: a `PHARGUS_COMMIT` or a platform variable that is not a commit is ignored and counted
+  (`commitIgnored` in the header line), and nothing is used in its place. A revision in
+  `OTEL_RESOURCE_ATTRIBUTES` that is not a commit (`HEAD`, `123`, a 64-character id) is passed over
+  without a warning when a platform variable is set, and ignored and counted when none is. The
+  commit travels in one header line, written before the process's samples: a collector
   that starts reading partway through the output (a rotated `<file>.1`, a `tail` of a running
   app's log) never sees it: its windows and spans carry no commit, and a version 2 pharn.dev body names no Node.js
   version. An OTLP request carries
@@ -405,7 +409,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   window of the last samples, not the window its timestamp falls in. The error line is written at once and the header line
   is queued, so an error that comes before the header reaches the output (one thrown before the
   agent has read its config, or a crash before the first queued line is written) carries no commit, and
-  a version 2 pharn.dev body with only such errors names no Node.js version. With no commit variable
+  a version 2 pharn.dev body with only such errors names no Node.js version. With no commit
   set the header line waits for the process's first sample, span or handled error, so a crash in the
   first interval (1 s by default) is usually such an error.
 - **A frame names its source file and line only when the maps and the layout match.** The agent

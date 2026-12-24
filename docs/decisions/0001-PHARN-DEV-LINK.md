@@ -71,7 +71,13 @@ The `user-agent` header of each request names the Phargus and Node.js versions a
 - The request path or query (spans keep the path raw, `src/agent/http-tracing.ts`).
 - Headers, bodies, cookies.
 - User or session ids, IP addresses, host names.
-- Environment variables.
+- Environment variables. Clarified (CORE-1132): the commit is read from the variables the README
+  names. An OTLP request to pharn.dev (decision 0003) also carries `service.name`, read from
+  `OTEL_SERVICE_NAME` or `OTEL_RESOURCE_ATTRIBUTES` when it is not given in code, and
+  `service.version`, read from the latter and left out when it looks like a random token and is not
+  a commit. Besides these and the revision, no attribute of that list is sent, nor any other
+  variable but Phargus's own `PHARGUS_*` settings. The `production-errors` body carries neither the
+  name nor the version.
 - Absolute paths.
 - Source code, source maps.
 - An environment name: the key on pharn.dev says which environment it is for.

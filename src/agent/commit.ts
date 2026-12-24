@@ -1,9 +1,12 @@
-/** The variable that names the commit the process runs. It wins over every platform variable. */
+import { OTEL_RESOURCE_VARIABLE, readOtelEnv } from './otel-env.js';
+
+/** The variable that names the commit the process runs. It wins over every other source. */
 export const COMMIT_VARIABLE = 'PHARGUS_COMMIT';
 
 /**
- * The variables read for the commit, in order: `PHARGUS_COMMIT`, then those that hosting
- * platforms set in the running process to the full sha of the deployed commit. Each one is listed
+ * The variables that hold a commit and nothing else, in order: `PHARGUS_COMMIT`, then those that
+ * hosting platforms set in the running process to the full sha of the deployed commit
+ * (`readCommit` reads `OTEL_RESOURCE_ATTRIBUTES` between the two). Each platform variable is listed
  * in that platform's documentation as available at runtime:
  *
  * - `VERCEL_GIT_COMMIT_SHA` (Vercel, "Both build and runtime"):
@@ -37,26 +40,43 @@ export function isCommit(value: unknown): value is string {
 }
 
 /**
- * The commit read from the environment. `commit` is lowercase, or absent when no variable holds
- * one. `ignored` counts values that were set but are not 7 to 40 hexadecimal characters (0 or 1:
- * only the first non-empty variable is read), and `variable` names that variable.
+ * The commit read from the environment. `commit` is lowercase, or absent when nothing holds one.
+ * `variable` names the source that decided, and `ignored` is 1 when its value is not 7 to 40
+ * hexadecimal characters, else 0. `problem` says why `OTEL_RESOURCE_ATTRIBUTES` was discarded,
+ * without quoting it.
  */
-export type CommitReading = { commit?: string; ignored: number; variable?: string };
+export type CommitReading = {
+  commit?: string;
+  ignored: number;
+  variable?: string;
+  problem?: string;
+};
+
+const OTEL_REVISION = `the revision in ${OTEL_RESOURCE_VARIABLE}`;
+
+function readingOf(variable: string, value: string): CommitReading {
+  return isCommit(value)
+    ? { commit: value.toLowerCase(), ignored: 0, variable }
+    : { ignored: 1, variable };
+}
 
 /**
- * Read the commit from the first non-empty variable of COMMIT_VARIABLES. Nothing is guessed: no
- * `git` is run and no `.git` is read, and a value that is not a commit is ignored and counted
- * without falling through to the next variable.
+ * Read the commit from `PHARGUS_COMMIT`, else the revision in `OTEL_RESOURCE_ATTRIBUTES`, else the
+ * first non-empty platform variable. Nothing is guessed: no `git` is run and no `.git` is read. A
+ * variable that does not hold a commit is ignored and counted without falling through to the next.
+ * The revision may name something else (`HEAD`, `123`): one that is not a commit gives way to the
+ * platform variables and is counted only when none is set. An invalid list holds none.
  */
 export function readCommit(env: Readonly<Record<string, string | undefined>>): CommitReading {
+  const own = env[COMMIT_VARIABLE];
+  if (own) return readingOf(COMMIT_VARIABLE, own);
+  const { revision, problem } = readOtelEnv(env);
+  const otel = revision === undefined ? undefined : readingOf(OTEL_REVISION, revision);
+  if (otel?.commit !== undefined) return otel;
+  const reported = problem === undefined ? {} : { problem };
   for (const variable of COMMIT_VARIABLES) {
     const value = env[variable];
-    if (value === undefined || value === '') {
-      continue;
-    }
-    return isCommit(value)
-      ? { commit: value.toLowerCase(), ignored: 0, variable }
-      : { ignored: 1, variable };
+    if (value) return { ...readingOf(variable, value), ...reported };
   }
-  return { ignored: 0 };
+  return otel ?? { ignored: 0, ...reported };
 }

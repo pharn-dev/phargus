@@ -457,6 +457,9 @@ async function start(errors: ErrorMonitor): Promise<void> {
     drainSpans,
   );
   const commit = readCommit(process.env);
+  if (commit.problem !== undefined) {
+    warnOnStderr(commit.problem);
+  }
   if (commit.variable !== undefined && commit.ignored > 0) {
     warnOnStderr(
       `ignoring ${commit.variable}: expected 7 to 40 hexadecimal characters; no commit is recorded`,

@@ -99,9 +99,10 @@ with an alert rule.
    lane, then queues one sample line in the sample lane. Both lanes are bounded by `queueBound`
    and drop their oldest line when full; sample lines are always written before span lines, so
    spans cannot evict samples. One header line with the process's Node.js version and, when a commit
-   variable is set (`PHARGUS_COMMIT`, or one a hosting platform sets), the commit (or the count of a
-   value that is not one) comes before them: queued at start when such a variable is set, else held
-   and written with the first queued line, so a process that ends before it writes no header line.
+   is set (`PHARGUS_COMMIT`, the revision in `OTEL_RESOURCE_ATTRIBUTES`, or a variable a hosting
+   platform sets), the commit (or the count of a value that is not one) comes before them: queued at
+   start when a commit is set, else held and written with the first queued line, so a process that
+   ends before it writes no header line.
    One `stream/promises` `pipeline()` writes to stdout or a file without ever making the app wait.
    Every sample line carries cumulative `requests` (HTTP requests received) and
    `dropped: { samples, spans }` counters.
@@ -195,7 +196,8 @@ with an alert rule.
 - `src/plugin-runner` — isolated-vm sandbox; reads aggregated data only. The collector never imports
   it: it takes each rule as a function.
 - `src/otel` (`@pharn-dev/phargus/otel`) — opt-in OTLP/HTTP JSON metrics and trace export; Node core only,
-  reads collector output. The agent never imports it. A pharn.dev key, in the environment
+  reads collector output. The agent never imports it. It reads the service name and version from the
+  OpenTelemetry variables through `src/agent/otel-env.ts`. A pharn.dev key, in the environment
   or passed to `src/pharn`, forces its `metadata` profile (no request path, host name or pid). It does
   not import `src/pharn`: the two meet in `src/shared/pharn-key.ts`.
 - `src/pharn` (`@pharn-dev/phargus/pharn`) — the opt-in link to pharn.dev

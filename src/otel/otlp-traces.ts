@@ -10,9 +10,8 @@ import {
   type OtlpSpan,
   type OtlpTracesRequest,
 } from './otlp-types.js';
-import { requireOtlpProfile, revisionAttributes } from './otlp-resource.js';
+import { requireOtlpProfile, revisionAttributes, serviceAttributes } from './otlp-resource.js';
 
-const DEFAULT_SERVICE_NAME = 'phargus';
 const SCOPE_NAME = 'phargus';
 const NANOS_PER_MS = 1_000_000n;
 const KNOWN_METHODS: ReadonlySet<string> = new Set(METHODS);
@@ -128,17 +127,22 @@ function toOtlpSpan(record: SpanRecord, profile: OtlpProfile): OtlpSpan {
 
 /**
  * Converts span records to one OTLP/HTTP JSON traces request: one resource, one scope, one
- * span per record in input order. The resource carries `service.name`, and
- * `vcs.ref.head.revision` when every record carries the same `commit`. With `profile: 'metadata'` a
- * span carries no request path, and its route template when it has one that holds no private text (an
- * email address, a query, a token); a `commit` that is not one is left out. This function reads no
- * environment variable, so nothing forces the profile here. Pure and synchronous. Throws a
- * RangeError for a record with a malformed id or a non-integer time or status, and a TypeError for
- * an unknown `profile`.
+ * span per record in input order. The resource carries `service.name`, `service.version` when
+ * `serviceVersion` is given, and `vcs.ref.head.revision` when every record carries the same
+ * `commit`. With `profile: 'metadata'` a span carries no request path, and its route template when
+ * it has one that holds no private text (an email address, a query, a token); a `commit` that is not
+ * one is left out, and so is a `serviceVersion` that looks like a random token and is not a commit.
+ * This function reads no environment variable, so nothing forces the profile here. Pure and
+ * synchronous. Throws a RangeError for a record with a malformed id or a non-integer time or
+ * status, and a TypeError for an unknown `profile`.
  */
 export function toOtlpTraces(
   spans: SpanRecord | readonly SpanRecord[],
-  options: { serviceName?: string; profile?: OtlpProfile } = {},
+  options: {
+    serviceName?: string;
+    serviceVersion?: string | undefined;
+    profile?: OtlpProfile;
+  } = {},
 ): OtlpTracesRequest {
   const profile = requireOtlpProfile(options.profile);
   const records = Array.isArray(spans) ? (spans as readonly SpanRecord[]) : [spans as SpanRecord];
@@ -147,10 +151,7 @@ export function toOtlpTraces(
       {
         resource: {
           attributes: [
-            {
-              key: 'service.name',
-              value: { stringValue: options.serviceName ?? DEFAULT_SERVICE_NAME },
-            },
+            ...serviceAttributes(options, profile),
             ...revisionAttributes(records, profile),
           ],
         },
