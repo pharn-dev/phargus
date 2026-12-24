@@ -13,6 +13,8 @@ import { createPharnExporter, type PharnExporter } from '../pharn/index.js';
 import { repoSubdirPrefixer } from '../shared/repo-subdir.js';
 import type { ServeOptions } from './args.js';
 import { openInput, type OpenedInput } from './input.js';
+import { openOtlp, otlpLine, otlpWarning, type OpenedOtlp } from './otlp.js';
+import type { OtlpDestination } from './otlp-options.js';
 import { createPassthrough } from './passthrough.js';
 import { describeError, formatAlert, formatCounts, isDebug, oneLine, writeLine } from './report.js';
 import { openRules, type OpenedRules } from './rules.js';
@@ -80,6 +82,15 @@ async function notAWindowFile(path: string): Promise<string | undefined> {
   return parent === undefined ? undefined : `its directory: ${parent}`;
 }
 
+/** Why the exporters for `destination` could not be created. */
+function otlpProblem(destination: OtlpDestination, error: unknown): string {
+  // parseServeArgs has checked the address, so only a header can be wrong. The exporter's message can
+  // name that header, and a pasted secret can end up as the name.
+  return Object.keys(destination.headers).length > 0 && destination.kind === 'endpoint'
+    ? 'cannot use OTEL_EXPORTER_OTLP_HEADERS: a name or value cannot be sent as a header, or the name is reserved (content-type, content-encoding)'
+    : `cannot use ${destination.source}: ${describeError(error, false)}`;
+}
+
 const SIGNALS: readonly ('SIGINT' | 'SIGTERM')[] = ['SIGINT', 'SIGTERM'];
 
 /**
@@ -131,12 +142,24 @@ export async function runServe(
     }
   }
 
+  // The OTLP exporters exist only with an endpoint or the observatory opt-in; the key is not one.
+  let otlp: OpenedOtlp | undefined;
+  if (options.otlp !== undefined) {
+    try {
+      otlp = openOtlp(options.otlp, write);
+    } catch (error) {
+      write(otlpProblem(options.otlp, error));
+      await pharn?.close();
+      return 2;
+    }
+  }
+
   let input: OpenedInput;
   try {
     input = await openInput(options.input, io.stdin);
   } catch (error) {
     write(describeError(error, debug));
-    await pharn?.close();
+    await Promise.allSettled([pharn?.close(), otlp?.close()]);
     return 1;
   }
 
@@ -146,7 +169,7 @@ export async function runServe(
       rules = await openRules(options.rules);
     } catch (error) {
       write(`cannot use --rules: ${oneLine(describeError(error, false))}`);
-      await Promise.allSettled([input.close(), pharn?.close()]);
+      await Promise.allSettled([input.close(), pharn?.close(), otlp?.close()]);
       return 2;
     }
   }
@@ -178,6 +201,9 @@ export async function runServe(
   collector.subscribe({ alert: (alert) => write(formatAlert(alert)) });
   if (pharn !== undefined) {
     collector.subscribe(pharn.listener);
+  }
+  for (const listener of otlp?.listeners ?? []) {
+    collector.subscribe(listener);
   }
   const passthrough = createPassthrough(io.output, write);
   const decoder = createNdjsonDecoder({
@@ -213,6 +239,7 @@ export async function runServe(
       symbolizer?.close(),
       rules?.close(),
       pharn?.close(),
+      otlp?.close(),
     ]);
     return 1;
   }
@@ -245,6 +272,7 @@ export async function runServe(
             ruleSkippedWindows: collector.rules.skippedWindows,
           }),
       ...(pharn === undefined ? {} : { pharnDropped: pharn.dropped }),
+      ...(otlp === undefined ? {} : { otlpSent: otlp.sent, otlpDropped: otlp.dropped }),
     });
   };
 
@@ -261,6 +289,11 @@ export async function runServe(
         'warning: PHARGUS_PHARN_KEY is set without --repo-root (or PHARGUS_REPO_ROOT): error frames are sent with no file or line, so pharn.dev cannot match an error to the commit or pull request that caused it, or to a fix run',
       );
     }
+  }
+  if (options.otlp !== undefined) {
+    write(otlpLine(options.otlp));
+    const warning = otlpWarning(options.otlp);
+    if (warning !== undefined) write(warning);
   }
   if (options.token !== undefined) {
     write(
@@ -302,17 +335,24 @@ export async function runServe(
       ],
       ['symbolizer', () => symbolizer?.close() ?? Promise.resolve()],
       ['rules', () => rules?.close() ?? Promise.resolve()],
-      // Last: the collector has emitted every error, so the final interval is sent.
-      ['pharn.dev link', () => pharn?.close() ?? Promise.resolve()],
     ];
-    for (const [name, close] of steps) {
+    const closeStep = async (name: string, close: () => Promise<void>): Promise<void> => {
       try {
         await close();
       } catch (error) {
         write(`closing the ${name} failed: ${describeError(error, debug)}`);
         exitCode = 1;
       }
+    };
+    for (const [name, close] of steps) {
+      await closeStep(name, close);
     }
+    // Last: the collector has emitted every error, window and span, so the final ones are sent.
+    // Together: each may take 2 s, and one after the other could pass SHUTDOWN_TIMEOUT_MS.
+    await Promise.all([
+      closeStep('pharn.dev link', () => pharn?.close() ?? Promise.resolve()),
+      closeStep('OTLP export', () => otlp?.close() ?? Promise.resolve()),
+    ]);
     write(counts());
     clearTimeout(timer);
     for (const signal of SIGNALS) {

@@ -82,6 +82,8 @@ const CLI_VARIABLES: ReadonlySet<string> = new Set([
   'PHARGUS_PHARN_KEY',
   'PHARGUS_PHARN_URL',
   'PHARGUS_PHARN_SCHEMA_VERSION',
+  'PHARGUS_OBSERVATORY',
+  'PHARGUS_OBSERVATORY_URL',
 ]);
 
 /** The keys whose value is a boolean. */

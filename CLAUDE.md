@@ -77,7 +77,7 @@ phargus/
 │   ├── otel/           # @pharn-dev/phargus/otel — opt-in OTLP/HTTP JSON export (Node core only)
 │   ├── pharn/          # @pharn-dev/phargus/pharn — opt-in link sending error groups to pharn.dev
 │   ├── express/        # @pharn-dev/phargus/express — opt-in Express middlewares: route template, handled errors
-│   ├── cli/            # `phargus serve`: collector + dashboard (+ rules, pharn link) on the agent's stdout
+│   ├── cli/            # `phargus serve`: collector + dashboard (+ rules, OTLP, pharn link) on the agent's stdout
 │   ├── shared/         # Node-core helpers for more than one module (not an exports subpath)
 │   └── release/        # release-pipeline tests (public API surface, publish workflow)
 ├── test/               # Vitest global setup (builds dist/ once when stale), test/support.ts helpers
@@ -138,9 +138,10 @@ phargus/
   (`src/pharn`). The built agent holds no code that opens a connection (a test reads it).
 - `src/express` imports agent files only, never Express or its types (an ESLint rule enforces this).
   Express is a dev dependency, for its tests.
-- `src/cli` imports Node core, the collector, dashboard, analyzer, pharn and plugin-runner
+- `src/cli` imports Node core, the collector, dashboard, analyzer, otel, pharn and plugin-runner
   entrypoints, and `src/shared` only (the analyzer for error frame symbolization, which the
-  collector takes as a function; pharn for the opt-in link, created only when `PHARGUS_PHARN_KEY` is
+  collector takes as a function; otel for the opt-in OTLP export, created only with an endpoint or the
+  observatory opt-in; pharn for the opt-in link, created only when `PHARGUS_PHARN_KEY` is
   set; the plugin runner for `--rules`, which the collector takes as rule runs and never imports
   itself); nothing imports it.
 

@@ -1,4 +1,9 @@
-/** The `--help` text. Flag defaults here mirror the constants in `args.ts` and `serve.ts`. */
+import { DEFAULT_OBSERVATORY_URL } from './otlp-options.js';
+
+/**
+ * The `--help` text. Flag defaults here mirror the constants in `args.ts` and `serve.ts`; the
+ * observatory address is the constant itself.
+ */
 export const USAGE = `phargus: a live dashboard for the NDJSON the Phargus agent writes.
 
 Usage:
@@ -67,6 +72,17 @@ Options:
                          regression report need them. At most 16 MiB; compaction keeps the
                          newest windows. Created with mode 0600 if missing. The dashboard can
                          load windows older than the ones it shows from <file>.
+  --otlp-endpoint <url>  Send windows as metrics and requests as traces to an OpenTelemetry
+                         backend, as OTLP/HTTP JSON (not gRPC). <url> is the base address, such
+                         as http://localhost:4318; v1/metrics and v1/traces are added to it. The
+                         headers in OTEL_EXPORTER_OTLP_HEADERS are sent to it. Request paths, the
+                         host name and the pid are sent, unless a pharn.dev key is set
+                         (PHARGUS_PHARN_KEY or PHARGUS_PHARN_PREVIEW_KEY) or <url> is on
+                         pharn.dev.
+  --otlp-observatory     Send them to pharn.dev instead, with PHARGUS_PHARN_KEY: metadata only,
+                         never a request path, the host name or the pid. Off by default: the key
+                         alone does not turn it on. Not with --otlp-endpoint, which is a usage
+                         error. It wins over OTEL_EXPORTER_OTLP_ENDPOINT, with a warning.
   -h, --help             Print this help and exit
   -v, --version          Print the version and exit
 
@@ -86,17 +102,33 @@ Environment:
                          Version of the body the link sends: 1 (default) or 2, which adds a
                          batch id and the Phargus version and names the app's Node.js version
                          instead of this process's.
+  PHARGUS_OBSERVATORY    1 or true does what --otlp-observatory does; 0 or false turns it off.
+  PHARGUS_OBSERVATORY_URL
+                         Base address for it (default ${DEFAULT_OBSERVATORY_URL});
+                         https:, or http: to a loopback host.
+  OTEL_EXPORTER_OTLP_ENDPOINT
+                         Base address, used when --otlp-endpoint is not given; empty counts as
+                         unset. The variables for one signal (_METRICS_ENDPOINT,
+                         _TRACES_ENDPOINT) are not read.
+  OTEL_EXPORTER_OTLP_HEADERS
+                         Headers for the endpoint, also for one given with --otlp-endpoint:
+                         name=value,name2=value2, with percent-encoded values. Never sent with
+                         --otlp-observatory.
   PHARGUS_DEBUG          Any non-empty value prints stack traces with errors.
-                         The agent ignores these variables, so an environment shared with
-                         the monitored app is fine.
+
+The agent uses none of these variables, so the PHARGUS_ ones can sit in an environment shared
+with the monitored app. An OTEL_EXPORTER_OTLP_ENDPOINT set there for the app makes phargus serve
+export too: give phargus serve an empty one (OTEL_EXPORTER_OTLP_ENDPOINT=) to keep it off.
 
 Exit codes:
   0  help, version, or a graceful shutdown on SIGINT/SIGTERM
   1  runtime error (unreadable input file, port in use, --repo-root not a directory,
      --persist not a file in an existing directory, failed shutdown)
   2  usage error (unknown flag, bad value or --alert rule, non-loopback host without a token,
-     bad PHARGUS_PHARN_KEY, PHARGUS_PHARN_URL or PHARGUS_PHARN_SCHEMA_VERSION, a --rules file
-     that cannot be used or isolated-vm not installed for it)
+     bad PHARGUS_PHARN_KEY, PHARGUS_PHARN_URL or PHARGUS_PHARN_SCHEMA_VERSION, a bad OTLP
+     endpoint, OTEL_EXPORTER_OTLP_HEADERS, PHARGUS_OBSERVATORY or PHARGUS_OBSERVATORY_URL,
+     --otlp-observatory without PHARGUS_PHARN_KEY or with --otlp-endpoint, a --rules file that
+     cannot be used or isolated-vm not installed for it)
 
 Diagnostics go to stderr. The counts: line names decoder.invalid (text lines),
 decoder.oversized, decoder.foreign (JSON objects that are not agent records),
@@ -106,6 +138,9 @@ and passthrough.dropped (lines not echoed because 1 MiB was already waiting); wi
 --persist, collector.persistDropped and collector.persistFailed (windows not written); with
 --rules, collector.ruleFailed (failed rule runs) and collector.ruleSkippedWindows (windows no
 run saw, because the rules were too slow, the last one was turned off, or serve was stopped
-first); with PHARGUS_PHARN_KEY, pharn.dropped (errors the pharn.dev link did not deliver).
+first); with PHARGUS_PHARN_KEY, pharn.dropped (errors the pharn.dev link did not deliver);
+with OTLP on, otlp.sent (windows and spans in batches the endpoint accepted whole) and
+otlp.dropped (windows and spans not delivered, plus the spans or data points the endpoint
+rejected in a batch it accepted in part).
 Stdout carries --help, --version and the passed-through lines.
 `;
