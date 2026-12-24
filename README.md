@@ -431,12 +431,14 @@ Choose where the agent writes with `PHARGUS_OUTPUT`:
 | `PHARGUS_QUEUE_BOUND`      | `1024`     | lines held per output queue before the oldest are dropped                                      |
 | `PHARGUS_SPAN_BUFFER`      | `1024`     | spans kept per interval, 0 to 65536; `0` turns request tracing off, samplers stay on           |
 | `PHARGUS_ERROR_MESSAGES`   | `false`    | `true` or `1` adds the error's message to `error` lines (off: a message can hold user data)    |
+| `PHARGUS_SPANS_WITH_OTEL`  | `false`    | `true` or `1` writes spans [next to an OpenTelemetry SDK](#next-to-an-opentelemetry-sdk) too   |
 | `PHARGUS_ENABLED`          | `true`     | `false` or `0` turns the agent off: nothing is patched and no config file is read              |
 | `PHARGUS_CONFIG`           | none       | path to the one `.json` config file to load; skips the working-directory lookup                |
 | `PHARGUS_COMMIT`           | none       | the commit the process runs, 7 to 40 hexadecimal characters (see below)                        |
 
-The same keys (`output`, `outputMaxBytes`, `intervalMs`, `queueBound`, `spanBuffer`, `errorMessages`, `enabled`)
-can go in `phargus.config.json` in the working directory. The file is JSON only and is parsed,
+The same keys (`output`, `outputMaxBytes`, `intervalMs`, `queueBound`, `spanBuffer`, `errorMessages`,
+`spansWithOtel`, `enabled`) can go in `phargus.config.json` in the working directory. The file is
+JSON only and is parsed,
 never executed: a `phargus.config.js` is not read, and the agent prints one warning naming
 `phargus.config.json` when it finds one. An unknown `PHARGUS_*` variable prints one warning on
 stderr that lists the valid names, and is ignored; `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR`,
@@ -480,8 +482,9 @@ header shows the short sha or "commit unknown", and the OTLP resource carries it
 
 `PHARGUS_SPAN_BUFFER=0` keeps the samplers and the backpressure probe and drops request tracing,
 its per-request CPU cost included: nothing wraps `http.Server`, no span line is written and
-`currentTraceId()` returns `undefined`. The request counter stays on (`requests` on each sample
-line). Like `PHARGUS_ENABLED`, the variable is read before anything is patched; `spanBuffer: 0` in a
+`currentTraceId()` returns `undefined` unless an OpenTelemetry span is active. The request counter
+stays on (`requests` on each sample line). Like `PHARGUS_ENABLED`, the variable is read before
+anything is patched; `spanBuffer: 0` in a
 config file switches tracing off once the file is read. Any other value caps the span lines written
 per interval; the rest are counted in the sample line's `dropped.spans`. A smaller buffer also
 shortens the burst each tick spends serializing
@@ -523,6 +526,30 @@ the output, and it writes at most 10 lines a second: the rest are counted in the
 `dropped.errors`. The recipes, the Next.js one included, are in
 [`docs/API.md`](./docs/API.md#reporting-handled-errors-captureerror); each has a runnable example
 under [`examples/`](./examples/) that needs no framework installed.
+
+### Next to an OpenTelemetry SDK
+
+Phargus works alone or in a process that also runs an OpenTelemetry SDK for Node.js.
+
+- **Phargus alone:** nothing here applies. Phargus traces each request with its own trace
+  id, or the one of an incoming `traceparent`.
+- **Next to an SDK:** when an OpenTelemetry tracer provider is registered in the process, before or
+  after the agent starts, Phargus uses its trace ids and leaves request tracing to it. There is
+  nothing to import or configure. An error line, and `currentTraceId()`, carry the trace id of the
+  active OpenTelemetry span, so you can look the error up in your tracing backend. Phargus writes no
+  request spans, so no request is traced twice.
+
+Next to an SDK you keep the samples, the alerts, the errors with their `route`, and the request
+counts sent to pharn.dev (`traffic`). You lose what Phargus builds from its own spans: the
+dashboard's request waterfall, the request time per route (so the route part of the
+[commit comparison](./docs/LIMITS.md#10-a-regression-tied-to-a-commit)), and the spans
+`createOtlpTraceExporter` sends.
+
+`PHARGUS_SPANS_WITH_OTEL=1` (`spansWithOtel` in the config file) writes Phargus's spans as well. Both
+tracers then record each request, so if `createOtlpTraceExporter` sends to the same backend as the
+SDK, that backend gets every request twice. A Phargus span has the OpenTelemetry trace id only when
+the request came with a `traceparent`, or when an error was reported or `currentTraceId()` was called
+while it ran. What Phargus cannot detect is in [`docs/LIMITS.md`](./docs/LIMITS.md) §3.
 
 ---
 

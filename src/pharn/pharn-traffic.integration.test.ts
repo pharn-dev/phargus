@@ -34,6 +34,7 @@ const COMMIT_B = 'bbbbbbb0123456789abcdef0123456789abcdef0';
 const T0 = Math.floor(Date.now() / 1000) * 1000 - 3_600_000;
 const AGENT = pathToFileURL(join(repoRoot, 'dist', 'esm', 'agent', 'auto.js')).href;
 const AGENT_INDEX = pathToFileURL(join(repoRoot, 'dist', 'esm', 'agent', 'index.js')).href;
+const OTEL_SDK = join(repoRoot, 'src', 'agent', 'fixtures', 'otel-sdk.cjs');
 
 function sample(timestamp: number, droppedSpans = 0): Record<string, unknown> {
   return { ...makeSample(timestamp), pid: 7, dropped: { samples: 0, spans: droppedSpans } };
@@ -405,15 +406,19 @@ describe('requests are counted by the agent, not from spans (CORE-1147)', () => 
     '',
   ].join('\n');
 
-  /** The lines the real agent writes while its process serves the requests. */
-  function capture(env: Record<string, string>, spans: number): Record<string, unknown>[] {
+  /** The lines the real agent writes while its process, started with `args`, serves the requests. */
+  function capture(
+    env: Record<string, string>,
+    spans: number,
+    args: string[] = [],
+  ): Record<string, unknown>[] {
     const dir = tempDir('phargus-pharn-counter-');
     const app = join(dir, 'app.mjs');
     writeFileSync(app, APP);
     const output = join(dir, 'out.ndjson');
     const child = spawnSync(
       process.execPath,
-      ['--import', AGENT, app, String(REQUESTS), String(spans)],
+      [...args, '--import', AGENT, app, String(REQUESTS), String(spans)],
       {
         cwd: dir,
         env: cliEnv({
@@ -452,6 +457,12 @@ describe('requests are counted by the agent, not from spans (CORE-1147)', () => 
 
   it('AC3: with Phargus’s HTTP spans skipped, traffic is unchanged', async () => {
     expect(await trafficOf(traced().filter((line) => !isSpan(line)))).toEqual(SERVED);
+  }, 60_000);
+
+  it('CORE-1133: beside an OpenTelemetry SDK, traffic is the same', async () => {
+    const lines = capture({}, 0, ['--require', OTEL_SDK]);
+    expect(lines.filter(isSpan)).toEqual([]);
+    expect(await trafficOf(lines)).toEqual(SERVED);
   }, 60_000);
 
   it('AC4: an agent without the counter: traffic still comes from spans', async () => {

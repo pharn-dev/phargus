@@ -14,6 +14,11 @@ export type AgentConfig = Readonly<{
   spanBuffer: number;
   /** Whether error lines carry the error's message. Off by default: a message can hold user data. */
   errorMessages: boolean;
+  /**
+   * Whether request spans are written while an OpenTelemetry tracer provider is registered in the
+   * process. Off by default: OpenTelemetry already traces those requests.
+   */
+  spansWithOtel: boolean;
 }>;
 
 export type AgentConfigKey = keyof AgentConfig;
@@ -26,6 +31,7 @@ export const defaultAgentConfig: AgentConfig = Object.freeze({
   enabled: true,
   spanBuffer: 1024,
   errorMessages: false,
+  spansWithOtel: false,
 });
 
 export type LoadAgentConfigOptions = {
@@ -63,6 +69,7 @@ const VARIABLES: Readonly<Record<string, AgentConfigKey>> = {
   PHARGUS_ENABLED: 'enabled',
   PHARGUS_SPAN_BUFFER: 'spanBuffer',
   PHARGUS_ERROR_MESSAGES: 'errorMessages',
+  PHARGUS_SPANS_WITH_OTEL: 'spansWithOtel',
 };
 
 const VALID_VARIABLES = [...Object.keys(VARIABLES), CONFIG_FILE_VARIABLE, COMMIT_VARIABLE].join(
@@ -87,7 +94,11 @@ const CLI_VARIABLES: ReadonlySet<string> = new Set([
 ]);
 
 /** The keys whose value is a boolean. */
-const BOOLEAN_KEYS: ReadonlySet<AgentConfigKey> = new Set(['enabled', 'errorMessages']);
+const BOOLEAN_KEYS: ReadonlySet<AgentConfigKey> = new Set([
+  'enabled',
+  'errorMessages',
+  'spansWithOtel',
+]);
 
 /** The inclusive range of each integer key; the other keys are booleans and `output`. */
 const INTEGER_RANGES: Partial<Record<AgentConfigKey, readonly [number, number]>> = {

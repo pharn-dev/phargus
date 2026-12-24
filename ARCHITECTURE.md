@@ -76,8 +76,11 @@ with an alert rule.
    `pid`. Tracing subscribes to the `http.server.request.start` and
    `http.server.response.finish` diagnostics channels and wraps `Server.prototype.emit` for
    `node:http` and `node:https`, so each request's handler runs inside an `AsyncLocalStorage`
-   context holding its trace id. A second subscriber of `http.server.request.start` only counts
-   requests, with tracing on or off. A sampler controller ticks every `intervalMs`: event loop delay
+   context holding its trace id. While an OpenTelemetry span is active, its trace id is reported
+   instead: `src/agent/otel-api.ts` reads it from the global of `@opentelemetry/api` when an error is
+   recorded or `currentTraceId()` is called, never per request. A second subscriber of
+   `http.server.request.start` only counts requests, with tracing on or off. A sampler controller
+   ticks every `intervalMs`: event loop delay
    (`monitorEventLoopDelay` at an explicit 10 ms resolution, which is subtracted so the values are
    delay beyond the timer interval; a tick after the process was stopped carries `suspendedMs`
    instead of event loop figures, see `docs/LIMITS.md` §9; above a 20 ms interval each tick reads
@@ -98,8 +101,10 @@ with an alert rule.
    (`src/express`) can also name the route that serves a request; the agent writes it as `route` on
    the request's span and errors (see "Framework integrations" below).
 2. **Transport out of the agent.** Each tick drains the span buffer (`spanBuffer`, default 1024 spans) into the span
-   lane, then queues one sample line in the sample lane. Both lanes are bounded by `queueBound`
-   and drop their oldest line when full; sample lines are always written before span lines, so
+   lane (or discards those spans, uncounted, while an OpenTelemetry tracer provider is registered and
+   `spansWithOtel` is off), then queues one sample line in the sample lane. Both lanes are bounded by
+   `queueBound` and drop their oldest line when full; sample lines are always written before span
+   lines, so
    spans cannot evict samples. One header line with the process's Node.js version and, when a commit
    is set (`PHARGUS_COMMIT`, the revision in `OTEL_RESOURCE_ATTRIBUTES`, or a variable a hosting
    platform sets), the commit (or the count of a value that is not one) comes before them: queued at

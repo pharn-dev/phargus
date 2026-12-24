@@ -1,0 +1,196 @@
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { cleanup, cliEnv, repoRoot, RUN_TIMEOUT_MS, tempDir } from '../../test/support.js';
+
+// CORE-1133: the built agent beside a real OpenTelemetry SDK that instruments `node:http`.
+
+afterAll(cleanup, 60_000);
+
+const dir = tempDir('phargus-otel-');
+const AGENT = join(repoRoot, 'dist', 'cjs', 'agent', 'auto.js');
+const OTEL_SDK = join(repoRoot, 'src', 'agent', 'fixtures', 'otel-sdk.cjs');
+
+// Four requests, then, once the agent has had time to write their spans, one that ends the process.
+const APP = `
+const { readFileSync } = require('node:fs');
+const { get } = require('node:http');
+const { setTimeout: delay } = require('node:timers/promises');
+const express = require('express');
+const { captureError } = require('@pharn-dev/phargus/agent');
+const { errorMiddleware, requestMiddleware } = require('@pharn-dev/phargus/express');
+
+const samples = () => {
+  try {
+    return readFileSync(process.env.PHARGUS_OUTPUT, 'utf8').split('"eventLoop"').length - 1;
+  } catch {
+    return 0; // The agent has not created its output file yet.
+  }
+};
+const nextSamples = async (count) => {
+  const wanted = samples() + count;
+  for (let i = 0; samples() < wanted; i += 1) {
+    if (i === 400) throw new Error('the agent wrote too few samples');
+    await delay(25);
+  }
+};
+
+const app = express();
+app.set('env', 'test');
+app.use(requestMiddleware);
+app.get('/ok', (req, res) => res.end('ok'));
+app.get('/captured', (req, res) => {
+  captureError(new RangeError('captured'));
+  res.end('ok');
+});
+app.get('/thrown', async () => {
+  await delay(1);
+  throw new TypeError('thrown');
+});
+app.get('/late', (req, res, next) => {
+  req.resume();
+  req.on('end', () => next(new SyntaxError('late')));
+});
+app.get('/crash', () => {
+  setImmediate(() => {
+    throw new EvalError('crash');
+  });
+});
+app.use(errorMiddleware);
+
+const server = app.listen(0, '127.0.0.1', async () => {
+  const { port } = server.address();
+  const send = (path) =>
+    new Promise((resolve, reject) => {
+      get({ host: '127.0.0.1', port, path, agent: false }, (res) => {
+        res.resume();
+        res.on('end', resolve);
+      }).on('error', reject);
+    });
+  await nextSamples(1);
+  for (const path of ['/ok', '/captured', '/thrown', '/late']) await send(path);
+  // A tick writes its sample before its spans, so the spans of the last request are written by the
+  // time the second sample is.
+  await nextSamples(2);
+  await send('/crash');
+});
+`;
+
+const PATHS = ['/ok', '/captured', '/thrown', '/late', '/crash'];
+const ERROR_CLASSES: Record<string, string> = {
+  '/captured': 'RangeError',
+  '/thrown': 'TypeError',
+  '/late': 'SyntaxError',
+  '/crash': 'EvalError',
+};
+
+type Line = Record<string, unknown>;
+
+type Run = {
+  /** The agent's `error` line for a path, by the class that path throws. */
+  errorOf(path: string): Line | undefined;
+  /** The agent's span lines. */
+  spans: Line[];
+  /** The agent's cumulative loss counters on its last sample line. */
+  dropped: unknown;
+  /** What OpenTelemetry traced, one entry per span. */
+  otel: { path: string; traceId: string }[];
+  otelIdOf(path: string): string | undefined;
+};
+
+function linesOf(file: string): Line[] {
+  return readFileSync(file, 'utf8')
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as Line);
+}
+
+/** Runs the app with `preloads` in order, until its last request ends it. */
+function run(name: string, preloads: string[], env: Record<string, string> = {}): Run {
+  const output = join(dir, `${name}.ndjson`);
+  const spansFile = join(dir, `${name}.otel.ndjson`);
+  const child = spawnSync(
+    process.execPath,
+    [...preloads.flatMap((file) => ['--require', file]), '--input-type=commonjs', '-e', APP],
+    {
+      // The repo root, where `express` and the package's own name both resolve.
+      cwd: repoRoot,
+      env: cliEnv({
+        PHARGUS_OUTPUT: output,
+        PHARGUS_INTERVAL_MS: '50',
+        TEST_SPANS_FILE: spansFile,
+        ...env,
+      }),
+      encoding: 'utf8',
+      timeout: RUN_TIMEOUT_MS,
+    },
+  );
+  expect(child.error, `child failed to run: ${String(child.error)}`).toBeUndefined();
+  expect(child.stderr).toContain('EvalError: crash');
+  expect(child.stderr).not.toContain('[phargus]');
+  expect(child.status, child.stderr).toBe(1);
+
+  const lines = linesOf(output);
+  const errors = lines.filter((line) => line['type'] === 'error');
+  expect(errors).toHaveLength(Object.keys(ERROR_CLASSES).length);
+  const otel = linesOf(spansFile) as Run['otel'];
+  return {
+    errorOf: (path) => errors.find((line) => line['class'] === ERROR_CLASSES[path]),
+    spans: lines.filter((line) => line['type'] === 'span'),
+    dropped: lines.filter((line) => 'eventLoop' in line).at(-1)?.['dropped'],
+    otel,
+    otelIdOf: (path) => otel.find((span) => span.path === path)?.traceId,
+  };
+}
+
+const ORDERS = [
+  ['the agent first', [AGENT, OTEL_SDK]],
+  ['the SDK first', [OTEL_SDK, AGENT]],
+] as const;
+
+const runs = new Map<string, Run>();
+/** The run with the agent's defaults and this load order, made once. */
+function defaultRun(order: string, preloads: readonly string[]): Run {
+  const existing = runs.get(order);
+  if (existing !== undefined) return existing;
+  const made = run(order.replaceAll(' ', '-'), [...preloads]);
+  runs.set(order, made);
+  return made;
+}
+
+describe('the agent beside an OpenTelemetry SDK (CORE-1133)', () => {
+  for (const [order, preloads] of ORDERS) {
+    it(`AC1: error lines carry the OTel trace id (${order})`, () => {
+      const { errorOf, otelIdOf } = defaultRun(order, preloads);
+      for (const path of Object.keys(ERROR_CLASSES)) {
+        expect(otelIdOf(path), path).toMatch(/^[0-9a-f]{32}$/);
+        expect(errorOf(path)?.['traceId'], path).toBe(otelIdOf(path));
+      }
+      expect(errorOf('/thrown')).toMatchObject({ origin: 'handled', route: '/thrown' });
+      expect(errorOf('/crash')).toMatchObject({ origin: 'uncaught' });
+    }, 60_000);
+
+    it(`AC2: requests are not traced twice (${order})`, () => {
+      const { spans, dropped, otel } = defaultRun(order, preloads);
+      expect(otel.map((span) => span.path)).toEqual(PATHS);
+      expect(spans).toEqual([]);
+      expect(dropped).toEqual({ samples: 0, spans: 0 });
+    }, 60_000);
+  }
+
+  it('PHARGUS_SPANS_WITH_OTEL=1 keeps the spans of Phargus, and a span shares its error’s id', () => {
+    const { errorOf, spans, otelIdOf } = run('both', [AGENT, OTEL_SDK], {
+      PHARGUS_SPANS_WITH_OTEL: '1',
+    });
+    const idOf = (path: string): unknown =>
+      spans.find((span) => span['path'] === path)?.['traceId'];
+    // The request that crashed the process never finished, so it has no span.
+    expect(spans.map((span) => span['path'])).toEqual(['/ok', '/captured', '/thrown', '/late']);
+    expect(idOf('/thrown')).toBe(otelIdOf('/thrown'));
+    expect(errorOf('/thrown')?.['traceId']).toBe(otelIdOf('/thrown'));
+    // Nothing asked for the id of this request, so its span still has the one Phargus gave it.
+    expect(idOf('/ok')).toMatch(/^[0-9a-f]{32}$/);
+    expect(idOf('/ok')).not.toBe(otelIdOf('/ok'));
+  }, 60_000);
+});

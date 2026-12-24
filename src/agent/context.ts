@@ -1,5 +1,6 @@
 // The single importer of `node:async_hooks` in the agent (ARCHITECTURE.md).
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { activeOtelTraceId } from './otel-api.js';
 import { newTraceId } from './trace-id.js';
 
 /** Longest route template kept, in UTF-16 code units; longer ones are cut. */
@@ -10,7 +11,8 @@ export type RouteSource = () => string | undefined;
 
 /** What one trace (an HTTP request, or a `runWithTrace` call) carries through its async work. */
 export type TraceStore = {
-  readonly traceId: string;
+  /** `traceIdOf` replaces it with the id of the OpenTelemetry span the trace runs in. */
+  traceId: string;
   /**
    * A request's route: the integration's source until the span is written, then the template itself.
    * Only the HTTP tracer sets it, and only while the request is in flight, because the source holds
@@ -30,9 +32,32 @@ function run<T>(store: TraceStore, fn: () => T): T {
   return storage.run(store, fn);
 }
 
-/** The trace id of the current async context, or undefined outside any trace. */
+/**
+ * The trace id of the current async context: the active OpenTelemetry span's when there is one
+ * (CORE-1133), else Phargus's own, or undefined outside any trace.
+ */
 export function currentTraceId(): string | undefined {
-  return currentTrace()?.traceId;
+  return traceIdOf(currentTrace());
+}
+
+/**
+ * The trace id to report for `trace`: the active OpenTelemetry span's when there is one, else
+ * `trace`'s own. That span belongs to the async context, so it is not used while another trace is the
+ * current one. It is used while none is: a listener on `req` can run outside Phargus's context, and
+ * OpenTelemetry binds its own to `req`.
+ */
+export function traceIdOf(trace: TraceStore | undefined): string | undefined {
+  const current = currentTrace();
+  const otel = current === undefined || current === trace ? activeOtelTraceId() : undefined;
+  if (otel === undefined) {
+    return trace?.traceId;
+  }
+  if (trace !== undefined) {
+    // Kept, so an error and the request's Phargus span share an id when Phargus's spans are written
+    // next to OpenTelemetry's (`spansWithOtel`).
+    trace.traceId = otel;
+  }
+  return otel;
 }
 
 /** The current trace, or undefined outside any trace. */
