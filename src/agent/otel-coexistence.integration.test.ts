@@ -97,7 +97,12 @@ type Run = {
   /** What OpenTelemetry traced, one entry per span. */
   otel: { path: string; traceId: string }[];
   otelIdOf(path: string): string | undefined;
+  /** The agent's own lines on stderr. */
+  agentLines: string[];
 };
+
+const SPANS_SKIPPED =
+  /^\[phargus\] warning: an OpenTelemetry tracer provider is registered.*PHARGUS_SPANS_WITH_OTEL=1/;
 
 function linesOf(file: string): Line[] {
   return readFileSync(file, 'utf8')
@@ -128,7 +133,6 @@ function run(name: string, preloads: string[], env: Record<string, string> = {})
   );
   expect(child.error, `child failed to run: ${String(child.error)}`).toBeUndefined();
   expect(child.stderr).toContain('EvalError: crash');
-  expect(child.stderr).not.toContain('[phargus]');
   expect(child.status, child.stderr).toBe(1);
 
   const lines = linesOf(output);
@@ -141,6 +145,7 @@ function run(name: string, preloads: string[], env: Record<string, string> = {})
     dropped: lines.filter((line) => 'eventLoop' in line).at(-1)?.['dropped'],
     otel,
     otelIdOf: (path) => otel.find((span) => span.path === path)?.traceId,
+    agentLines: child.stderr.split('\n').filter((line) => line.includes('[phargus]')),
   };
 }
 
@@ -171,8 +176,9 @@ describe('the agent beside an OpenTelemetry SDK (CORE-1133)', () => {
       expect(errorOf('/crash')).toMatchObject({ origin: 'uncaught' });
     }, 60_000);
 
-    it(`AC2: requests are not traced twice (${order})`, () => {
-      const { spans, dropped, otel } = defaultRun(order, preloads);
+    it(`AC2: requests are not traced twice, and the agent says so once (${order})`, () => {
+      const { spans, dropped, otel, agentLines } = defaultRun(order, preloads);
+      expect(agentLines).toEqual([expect.stringMatching(SPANS_SKIPPED)]);
       expect(otel.map((span) => span.path)).toEqual(PATHS);
       expect(spans).toEqual([]);
       expect(dropped).toEqual({ samples: 0, spans: 0 });
@@ -180,9 +186,10 @@ describe('the agent beside an OpenTelemetry SDK (CORE-1133)', () => {
   }
 
   it('PHARGUS_SPANS_WITH_OTEL=1 keeps the spans of Phargus, and a span shares its error’s id', () => {
-    const { errorOf, spans, otelIdOf } = run('both', [AGENT, OTEL_SDK], {
+    const { errorOf, spans, otelIdOf, agentLines } = run('both', [AGENT, OTEL_SDK], {
       PHARGUS_SPANS_WITH_OTEL: '1',
     });
+    expect(agentLines).toEqual([]);
     const idOf = (path: string): unknown =>
       spans.find((span) => span['path'] === path)?.['traceId'];
     // The request that crashed the process never finished, so it has no span.

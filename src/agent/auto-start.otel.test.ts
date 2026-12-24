@@ -18,6 +18,7 @@ const original = Object.getOwnPropertyDescriptor(globalThis, API_KEY);
 const dir = mkdtempSync(join(tmpdir(), 'phargus-auto-start-otel-'));
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   disable();
   stopRequestCounter();
@@ -78,8 +79,19 @@ async function serve(paths: readonly string[]): Promise<void> {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 }
 
+const WARNING =
+  '[phargus] warning: an OpenTelemetry tracer provider is registered, so Phargus writes no request ' +
+  'spans; set PHARGUS_SPANS_WITH_OTEL=1 to write them\n';
+
+// One test, because it starts one agent. That agent keeps ticking until this file's process ends and
+// drains the one span buffer, so it would take the spans of a second agent started here.
 describe('startAgentOnce beside an OpenTelemetry tracer provider (CORE-1133)', () => {
-  it('writes no spans while one is registered, counts none as dropped, and resumes without it', async () => {
+  it('writes no spans while one is registered, says so once, counts none as dropped, and resumes without it', async () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const agentLines = (): string[] =>
+      stderr.mock.calls
+        .map(([chunk]) => String(chunk))
+        .filter((line) => line.startsWith('[phargus]'));
     const output = join(dir, 'late.ndjson');
     vi.stubEnv('PHARGUS_OUTPUT', output);
     vi.stubEnv('PHARGUS_INTERVAL_MS', '20');
@@ -91,9 +103,18 @@ describe('startAgentOnce beside an OpenTelemetry tracer provider (CORE-1133)', (
     expect(spanPaths(output)).toEqual(['/before']);
 
     globals[API_KEY] = { trace: {} };
+    // Ticks with nothing to skip, as in a process that serves no HTTP, say nothing.
+    await nextSamples(output, 2);
+    expect(agentLines()).toEqual([]);
+
     // More than the buffer of 1 holds, so the tracer itself drops some.
     await serve(['/during', '/during', '/during', '/during', '/during']);
     await nextSamples(output, 2);
+    expect(agentLines()).toEqual([WARNING]);
+    // A later tick that skips spans too does not repeat it.
+    await serve(['/during']);
+    await nextSamples(output, 2);
+    expect(agentLines()).toEqual([WARNING]);
     expect(spanPaths(output)).toEqual(['/before']);
     expect(linesOf(output).filter(isSample).at(-1)?.['dropped']).toEqual({ samples: 0, spans: 0 });
 

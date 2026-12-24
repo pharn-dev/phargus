@@ -7,6 +7,22 @@ All notable changes to Phargus are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `PHARGUS_SPANS_WITH_OTEL=1` (config key `spansWithOtel`, off by default) keeps Phargus's request
+  spans next to an OpenTelemetry SDK (CORE-1133); see the change below.
+
+### Changed
+
+- Next to an OpenTelemetry SDK, detected by its registered tracer provider, error lines and
+  `currentTraceId()` carry the active OpenTelemetry span's trace id, and the agent writes no request
+  spans, so requests are not traced twice (CORE-1133). The first time it skips any, it prints one
+  `[phargus] warning:` line on stderr. The dashboard's request waterfall and the request time per route
+  are empty then, and no traces are exported by `phargus serve --otlp-endpoint`, `--otlp-observatory` or
+  `createOtlpTraceExporter`; in 0.7.0 a backend that also gets the SDK's traces had each request twice.
+  A provider that does not trace HTTP, such as one registered by an error tracker, has the same effect:
+  set `PHARGUS_SPANS_WITH_OTEL=1` to keep Phargus's spans. Nothing changes without a registered provider.
+
 ## [0.7.0] - 2026-12-24
 
 Versions 0.5.0 and 0.6.0 were not published to npm. Upgrading from 0.4.0 also brings the changes

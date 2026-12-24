@@ -33,8 +33,8 @@ Status legend:
   tracing off once the file is read. Measured costs: `docs/LIMITS.md` §1.
 - ✅ Runs next to an OpenTelemetry SDK in the same process (CORE-1133), detected through the global of
   `@opentelemetry/api`, with no import: errors and `currentTraceId()` use the active OpenTelemetry
-  span's trace id, and Phargus writes no request spans while a tracer provider is registered.
-  `PHARGUS_SPANS_WITH_OTEL=1` (config key `spansWithOtel`) writes them anyway.
+  span's trace id, and Phargus writes no request spans while a tracer provider is registered, which one
+  warning on stderr says. `PHARGUS_SPANS_WITH_OTEL=1` (config key `spansWithOtel`) writes them anyway.
 - ✅ Each process names the commit it runs: the agent reads `PHARGUS_COMMIT` once at start, or
   else the revision in `OTEL_RESOURCE_ATTRIBUTES` (`vcs.ref.head.revision`) when it is a commit, or
   else the first of `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`, `RAILWAY_GIT_COMMIT_SHA`,

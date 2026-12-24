@@ -102,7 +102,8 @@ with an alert rule.
    the request's span and errors (see "Framework integrations" below).
 2. **Transport out of the agent.** Each tick drains the span buffer (`spanBuffer`, default 1024 spans) into the span
    lane (or discards those spans, uncounted, while an OpenTelemetry tracer provider is registered and
-   `spansWithOtel` is off), then queues one sample line in the sample lane. Both lanes are bounded by
+   `spansWithOtel` is off; the first time, one warning on stderr says so), then queues one sample line in
+   the sample lane. Both lanes are bounded by
    `queueBound` and drop their oldest line when full; sample lines are always written before span
    lines, so
    spans cannot evict samples. One header line with the process's Node.js version and, when a commit

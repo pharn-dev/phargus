@@ -298,11 +298,13 @@ phargus serve [options] [file|-]
   `OTEL_EXPORTER_OTLP_HEADERS`, and with request paths, the host name and the pid unless a key is set or
   the endpoint is on pharn.dev. A value that is not an `http:` or `https:` URL, such as
   `collector:4317`, or a header list that cannot be parsed stops `phargus serve` with exit code 2. If the
-  app runs an OpenTelemetry SDK that traces its HTTP server, the backend gets each of those requests
-  twice: the SDK's server span and Phargus's, under the same `service.name` when `OTEL_SERVICE_NAME` is
-  set for both. Phargus takes the trace id from the request's `traceparent` header; without one it makes
-  its own, and the two spans are in different traces. The `phargus.*` metrics come on top of the SDK's.
-  To keep the old behaviour, give `phargus serve` an empty variable, which counts as unset:
+  app runs an OpenTelemetry SDK, the agent writes no request spans
+  ([details](#next-to-an-opentelemetry-sdk)), so `phargus serve` exports no traces, only the `phargus.*`
+  metrics, on top of the SDK's. With `PHARGUS_SPANS_WITH_OTEL=1` set for the app, the backend gets each
+  request the SDK traces twice: the SDK's server span and Phargus's, under the same `service.name` when
+  `OTEL_SERVICE_NAME` is set for both. The two share a trace id only when the request came with a
+  `traceparent` header, or when an error was reported or `currentTraceId()` was called while it ran.
+  To keep the export off, as in 0.6.0, give `phargus serve` an empty variable, which counts as unset:
 
   ```bash
   node --import @pharn-dev/phargus/agent app.mjs | OTEL_EXPORTER_OTLP_ENDPOINT= npx phargus serve
@@ -537,17 +539,19 @@ Phargus works alone or in a process that also runs an OpenTelemetry SDK for Node
   after the agent starts, Phargus uses its trace ids and leaves request tracing to it. There is
   nothing to import or configure. An error line, and `currentTraceId()`, carry the trace id of the
   active OpenTelemetry span, so you can look the error up in your tracing backend. Phargus writes no
-  request spans, so no request is traced twice.
+  request spans, so no request is traced twice. The first time it skips any, it prints one
+  `[phargus] warning:` line on stderr.
 
 Next to an SDK you keep the samples, the alerts, the errors with their `route`, and the request
 counts sent to pharn.dev (`traffic`). You lose what Phargus builds from its own spans: the
 dashboard's request waterfall, the request time per route (so the route part of the
-[commit comparison](./docs/LIMITS.md#10-a-regression-tied-to-a-commit)), and the spans
-`createOtlpTraceExporter` sends.
+[commit comparison](./docs/LIMITS.md#10-a-regression-tied-to-a-commit)), and the traces that
+`phargus serve --otlp-endpoint`, `--otlp-observatory` and `createOtlpTraceExporter` export.
 
-`PHARGUS_SPANS_WITH_OTEL=1` (`spansWithOtel` in the config file) writes Phargus's spans as well. Both
-tracers then record each request, so if `createOtlpTraceExporter` sends to the same backend as the
-SDK, that backend gets every request twice. A Phargus span has the OpenTelemetry trace id only when
+`PHARGUS_SPANS_WITH_OTEL=1` (`spansWithOtel` in the config file) writes Phargus's spans as well. Set it
+when the registered provider does not trace your HTTP server: an SDK with manual spans only, or an error
+tracker built on OpenTelemetry. When both tracers record a request and Phargus exports to the same
+backend as the SDK, that backend gets it twice. A Phargus span has the OpenTelemetry trace id only when
 the request came with a `traceparent`, or when an error was reported or `currentTraceId()` was called
 while it ran. What Phargus cannot detect is in [`docs/LIMITS.md`](./docs/LIMITS.md) §3.
 
