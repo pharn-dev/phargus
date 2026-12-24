@@ -21,10 +21,11 @@ describe('docs/API.md — captureError', () => {
       `${String(HANDLED_ERRORS_PER_SECOND)} handled error lines per second`,
     );
     expect(section).toContain('dropped.errors');
-    // Express error middleware, Fastify onError hook, Next.js instrumentation onRequestError.
+    // Express error middleware, Fastify plugin, Next.js instrumentation onRequestError.
     expect(section).toMatch(/\(err, req, res, next\)/);
     expect(section).toContain('@pharn-dev/phargus/express');
-    expect(section).toMatch(/addHook\('onError', async \(request, reply, error\)/);
+    expect(section).toContain("import { phargusPlugin } from '@pharn-dev/phargus/fastify'");
+    expect(section).toContain('app.register(phargusPlugin)');
     expect(section).toContain('instrumentation.ts');
     expect(section).toContain('onRequestError');
     expect(section).toContain("process.env.NEXT_RUNTIME === 'nodejs'");

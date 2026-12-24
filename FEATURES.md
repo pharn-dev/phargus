@@ -18,7 +18,7 @@ Status legend:
 - ✅ Preload via `node --require @pharn-dev/phargus/agent app.js` or `node --import @pharn-dev/phargus/agent app.mjs` (no
   source edit needed).
 - ✅ Zero external dependencies in the agent (Node core only; enforced by ESLint).
-- ✅ Dual package: ESM + CJS, eight subpath exports.
+- ✅ Dual package: ESM + CJS, nine subpath exports.
 - ✅ Config via env vars (`PHARGUS_OUTPUT`, `PHARGUS_OUTPUT_MAX_BYTES`, `PHARGUS_INTERVAL_MS`,
   `PHARGUS_QUEUE_BOUND`, `PHARGUS_SPAN_BUFFER`, `PHARGUS_ERROR_MESSAGES`, `PHARGUS_SPANS_WITH_OTEL`, `PHARGUS_ENABLED`) + `phargus.config.json`, or one explicit `.json` file pinned with `PHARGUS_CONFIG`. A config file is parsed, never executed: a `phargus.config.js` is not read and gets one warning. Unknown `PHARGUS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR` and `PHARGUS_DEBUG` are ignored silently).
 - ✅ A file output has a size bound (`PHARGUS_OUTPUT_MAX_BYTES`, default 64 MiB, `0` = none): at
@@ -83,11 +83,11 @@ Status legend:
   an incoming W3C `traceparent`. A request aborted by the client or destroyed (a timeout) leaves a
   span marked `aborted: true`, shown as an error in the waterfall and in OTLP. Outgoing requests
   and other entry points get no span. Next to an OpenTelemetry SDK no request spans are written (§1).
-- 🟡 Route templates: with the middlewares of `@pharn-dev/phargus/express`, a request's span and error
-  lines carry `route` when a route had matched by the time the line is written: its pattern as the app
-  declares it (`/users/:id`), not the path of the request. The commit comparison (§4), the
-  dashboard and the OTLP `metadata` profile use it. Missing: the mount path of a mounted router and
-  other frameworks.
+- 🟡 Route templates: with the middlewares of `@pharn-dev/phargus/express` or the plugin of
+  `@pharn-dev/phargus/fastify`, a request's span and error lines carry `route` when a route had
+  matched by the time the line is written: its pattern as the app declares it (`/users/:id`), not the
+  path of the request. The commit comparison (§4), the dashboard and the OTLP `metadata` profile use it. Missing: the mount path of a mounted Express
+  router and other frameworks.
 - ✅ Request counter: every sample line carries `requests`, the HTTP requests received since the
   agent started, counted with or without tracing (CORE-1147).
 - ✅ Loss accounting: bounded output lanes with `dropped: { samples, spans }` on every sample line,
@@ -120,8 +120,8 @@ Status legend:
   value, never throws, is a no-op while the agent is not running, queues the line without waiting on
   the output, writes the same error object once per request or `runWithTrace` call, and
   writes at most 10 lines a second (the rest counted in `dropped.errors`). For Express,
-  `@pharn-dev/phargus/express` ships the error middleware; `docs/API.md` has recipes for a
-  Fastify `onError` hook and a Next.js `onRequestError`. Each has a dependency-free example under
+  `@pharn-dev/phargus/express` ships the error middleware; for Fastify, `@pharn-dev/phargus/fastify`
+  ships a plugin; `docs/API.md` has a recipe for a Next.js `onRequestError`. Each has an example under
   `examples/`. The dashboard lists handled errors with their origin.
 
 ## 3. V8 / memory deep-dive
@@ -294,6 +294,7 @@ Status legend:
 ## 10. Examples (ship with the repo)
 
 - ✅ `examples/express-app` — agent in the app, collector and dashboard in a second process.
+- ✅ `examples/fastify-app` — a Fastify app with the plugin of `@pharn-dev/phargus/fastify`.
 - ✅ `examples/worker-pool` — Worker Threads, a heap snapshot and analysis on the analyzer pool.
 
 ## 11. Measurement

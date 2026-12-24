@@ -20,9 +20,10 @@ import {
 import type { ErrorRecord } from './error-record.js';
 import type { SpanRecord } from './span-record.js';
 
-// The Fastify and Next.js recipes for `captureError` (CORE-521), each run as its example app: a
-// route throws, the framework-shaped hook hands the error to `captureError`, the app answers 500, and
-// the agent's output holds one handled error line with the trace id of that request's span.
+// The Fastify plugin (CORE-1149) and the Next.js recipe for `captureError` (CORE-521), each run as its
+// example app: a route throws, the plugin or the framework-shaped hook hands the error to the agent,
+// the app answers 500, and the agent's output holds one handled error line with the trace id of that
+// request's span. With the plugin, both also carry the route's template.
 
 afterAll(cleanup, 60_000);
 
@@ -61,13 +62,21 @@ function linesOf(file: string): Record<string, unknown>[] {
     .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
-type Recipe = { name: string; entry: string; route: string; listening: RegExp };
+type Recipe = {
+  name: string;
+  entry: string;
+  route: string;
+  /** The route template the error and the span carry, when the recipe records one. */
+  template?: string;
+  listening: RegExp;
+};
 
 const RECIPES: Recipe[] = [
   {
-    name: 'Fastify onError hook',
+    name: 'Fastify phargusPlugin',
     entry: 'examples/fastify-app/app.mjs',
     route: '/orders/42',
+    template: '/orders/:id',
     listening: /\[fastify-app\] listening on http:\/\/127\.0\.0\.1:(\d+)/,
   },
   {
@@ -121,6 +130,8 @@ describe('examples: captureError recipes', () => {
         expect(spans[0]?.statusCode).toBe(500);
         expect(errors[0]).toMatchObject({ origin: 'handled', class: 'Error' });
         expect(errors[0]?.traceId).toBe(spans[0]?.traceId);
+        expect(errors[0]?.route).toBe(recipe.template);
+        expect(spans[0]?.route).toBe(recipe.template);
         expect(errors[0]?.frames[0]?.file).toContain(recipe.entry.split('/')[1]);
       } finally {
         await stopCli(run);

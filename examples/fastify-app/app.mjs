@@ -1,13 +1,6 @@
-import { captureError } from '@pharn-dev/phargus/agent';
-import { createServer } from 'node:http';
-
-// The captureError recipe for Fastify, without Fastify: the hook below has the exact signature of a
-// Fastify `onError` hook, and the server around it runs it the way Fastify does, when a route
-// handler throws and before the 500 is sent. In a Fastify app the recipe is:
-//
-//   fastify.addHook('onError', async (request, reply, error) => {
-//     captureError(error);
-//   });
+import '@pharn-dev/phargus/agent'; // first, so the agent is running
+import { phargusPlugin } from '@pharn-dev/phargus/fastify';
+import fastify from 'fastify';
 
 const HOST = '127.0.0.1';
 const PREFIX = '[fastify-app] ';
@@ -16,53 +9,17 @@ function log(line) {
   process.stderr.write(`${PREFIX}${line}\n`);
 }
 
-// The recipe's hook.
-async function onError(request, reply, error) {
-  captureError(error);
-}
+// No Fastify logger: it writes to stdout, which carries the agent's NDJSON.
+const app = fastify({ forceCloseConnections: true });
 
-const hooks = { onError: [onError] };
+// Before the routes: reports the errors they throw, and names each request's route.
+app.register(phargusPlugin);
 
-const routes = {
-  'GET /orders/42': () => {
-    throw new Error('order 42 could not be saved');
-  },
-  'GET /health': () => ({ ok: true }),
-};
+app.get('/orders/:id', async (request) => {
+  throw new Error(`order ${request.params.id} could not be saved`);
+});
 
-function send(res, statusCode, payload) {
-  const body = JSON.stringify(payload);
-  res.writeHead(statusCode, {
-    'content-type': 'application/json; charset=utf-8',
-    'content-length': String(Buffer.byteLength(body)),
-  });
-  res.end(body);
-}
-
-// A sliver of Fastify's request lifecycle: run the route, and on a throw run every onError hook
-// with (request, reply, error), then answer 500 the way Fastify's default error handler does.
-async function lifecycle(req, res) {
-  const { pathname } = new URL(req.url ?? '/', `http://${HOST}`);
-  const route = routes[`${req.method} ${pathname}`];
-  const request = { method: req.method, url: req.url, raw: req };
-  const reply = { raw: res, statusCode: 500 };
-  if (route === undefined) {
-    send(res, 404, { statusCode: 404, error: 'Not Found' });
-    return;
-  }
-  try {
-    send(res, 200, await route(request, reply));
-  } catch (error) {
-    for (const hook of hooks.onError) {
-      try {
-        await hook(request, reply, error);
-      } catch (hookError) {
-        log(`onError hook failed: ${String(hookError)}`);
-      }
-    }
-    send(res, 500, { statusCode: 500, error: 'Internal Server Error' });
-  }
-}
+app.get('/health', async () => ({ ok: true }));
 
 const raw = process.env.APP_PORT;
 const port = raw !== undefined && /^[0-9]{1,5}$/.test(raw) ? Number(raw) : undefined;
@@ -70,23 +27,19 @@ if (port === undefined || port > 65535) {
   log('APP_PORT must be an integer from 0 to 65535');
   process.exitCode = 1;
 } else {
-  const server = createServer((req, res) => {
-    lifecycle(req, res).catch((err) => {
-      log(`request failed: ${String(err)}`);
-      res.destroy();
-    });
-  });
-  server.on('error', (err) => {
-    log(`server error: ${err.message}`);
-    process.exitCode = 1;
-  });
   const shutdown = () => {
-    server.close();
-    server.closeAllConnections();
+    app.close().catch((err) => {
+      log(`close failed: ${String(err)}`);
+      process.exitCode = 1;
+    });
   };
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
-  server.listen(port, HOST, () => {
-    log(`listening on http://${HOST}:${server.address().port}`);
-  });
+  try {
+    await app.listen({ host: HOST, port });
+    log(`listening on http://${HOST}:${app.server.address().port}`);
+  } catch (err) {
+    log(`server error: ${String(err)}`);
+    process.exitCode = 1;
+  }
 }

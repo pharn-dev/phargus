@@ -11,6 +11,11 @@ All notable changes to Phargus are recorded here. The format follows
 
 - `PHARGUS_SPANS_WITH_OTEL=1` (config key `spansWithOtel`, off by default) keeps Phargus's request
   spans next to an OpenTelemetry SDK (CORE-1133); see the change below.
+- `@pharn-dev/phargus/fastify`: one Fastify plugin, `phargusPlugin` (CORE-1149). Registered on the root
+  instance, it reports each error Fastify passes to `onError` hooks as `captureError` does, and records
+  the matched route's template, plugin prefixes included (`/users/:id`), as `route` on the request's
+  span and errors. Fastify is not a dependency. CI tests Fastify 5; Fastify 4 was checked by hand, on
+  4.10.0 and 4.29.1. `examples/fastify-app` is now a Fastify app that uses it.
 
 ### Changed
 

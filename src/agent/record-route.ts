@@ -1,5 +1,5 @@
-// `recordRoute`: how a framework integration (`src/express`) tells the agent which route template
-// answered a request. Internal to this package. The agent itself knows no framework.
+// `recordRoute`: how a framework integration (`src/express`, `src/fastify`) tells the agent which
+// route template answered a request. Internal to this package. The agent itself knows no framework.
 import type { RouteSource } from './context.js';
 
 // On globalThis, so an integration loaded through the other module format (`require` next to an
@@ -12,7 +12,7 @@ type SinkGlobal = { [SINK_KEY]?: Sink };
 /**
  * Tell the agent how to read a request's route template. The contract for an integration:
  *
- * - Call it early: a middleware that runs before the routes.
+ * - Call it early: a middleware or hook that runs before the route's handler.
  * - `request` is the object the HTTP server emitted; any async context works.
  * - `source` runs later, when the request's span or an error line is written, so it may read
  *   something the router has not set yet. It returns undefined when no route matched.
