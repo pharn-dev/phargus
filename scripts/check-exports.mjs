@@ -94,10 +94,14 @@ const EXPECTED_EXPORTS = {
     'countRequest',
     'createPharnExporter',
     'createPharnSender',
+    'reportError',
     'reportNextError',
+    'wrapHandler',
   ],
   './express': ['errorMiddleware', 'requestMiddleware'],
   './fastify': ['phargusPlugin'],
+  './observatory': ['close'],
+  './hono': ['errorHandler'],
 };
 
 const exportedSubpaths = Object.keys(pkg.exports).filter((subpath) => subpath !== './package.json');

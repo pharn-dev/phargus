@@ -8,10 +8,11 @@ implemented. These are the design's inherent limits and the known gaps in what i
 - **Overhead is measured, never zero.** `bench/overhead.mjs` compares agent-off with the agent
   loaded but disabled, the full agent, the agent with tracing off (`notrace`), the full agent
   writing into a pipe (`pipe`), tracing only and samplers only, on HTTP workloads
-  (`trivial`, `promise`, `cpu`, `stream`, `large`). A nightly workflow runs it against one soft
-  budget, in `bench/lib/budget.mjs`: the full agent may cost at most 25% more CPU per request than
-  agent-off on `trivial`. A run fails the nightly workflow (exit 2) only when at least two rounds
-  ran and every round of the full agent is over every agent-off round by more than the budget. The
+  (`trivial`, `promise`, `cpu`, `stream`, `large`). A nightly workflow runs it against two soft
+  budgets, in `bench/lib/budget.mjs`: the full agent, and the `observatory` variant (below), may each
+  cost at most 25% more CPU per request than agent-off on `trivial`. A run fails the nightly workflow
+  (exit 2) only when at least two rounds ran and every round of one of them is over every agent-off
+  round by more than the budget. The
   workflow is not a required check, so an exceeded budget alerts and blocks no merge or release (see
   "Budget" in [`bench/README.md`](../bench/README.md)). Numbers depend on the workload and the
   machine: run it on yours.
@@ -50,6 +51,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   0.048 µs. End to end (21 rounds of 30 720 requests, about 23 to 26 µs of CPU per request), the plugin,
   an empty `onRequest` hook and no hook differ by less than the spread between rounds, about ±1 µs, so
   the whole cost is below what that run can resolve.
+- **The Hono integration adds nothing to a request that succeeds.** Its handler runs only when Hono
+  calls `app.onError`.
 - **What a stalled response costs, measured.** On `large` (one 256 KiB `res.write()` per request,
   so nearly every response stalls), the nightly benchmark (`gh workflow run nightly.yml`, which
   runs `node bench/overhead.mjs` with its defaults: 3 rounds of 5 s) on a GitHub `ubuntu-latest`
@@ -126,6 +129,17 @@ implemented. These are the design's inherent limits and the known gaps in what i
 - **Analysis in Worker Threads is isolated from the event loop, not free.** Workers use CPU and memory
   of the same machine and can still slow the host through contention. Each analyzer worker may use
   up to its `resourceLimits` (default 512 MiB old generation, 64 MiB young generation).
+- **The observatory entry keeps one worker thread for the life of the process.** It has the same
+  `resourceLimits`, takes memory of its own (about 25 MiB of RSS more than the agent alone in an
+  idle app and about 35 MiB more under load, on Node 24 and macOS) and shares the
+  machine's CPU. Your app's event loop pays for the agent, as in every mode, and for handing over a
+  batch of lines, usually one a second. The benchmark's `observatory` variant measures it
+  ([`bench/README.md`](../bench/README.md)).
+  On an Apple M2 with Node 24.13.1, in the rounds no other work disturbed, it cost between 3% less and
+  22% more CPU per request than agent-off (median +3% over 15-second cells, each with one send), against
+  +2% to +20% for the full agent: within the budget, and not told apart from the full agent there.
+  The thread reads a built file or source map of at most 8 MiB (`DEFAULT_MAX_IN_PROCESS_MAP_BYTES`;
+  `phargus serve` reads up to 32 MiB); a larger one leaves its frames unmapped.
 
 ## 2. In-process, so shared fate
 
@@ -154,6 +168,17 @@ implemented. These are the design's inherent limits and the known gaps in what i
   failures is reported as one `PhargusPersistenceWarning` process warning, and the windows, alerts
   and `consume()` carry on. When compaction keeps failing, nothing more is appended, so the file
   stays within `maxBytes`.
+- **With the observatory entry, how the process ends decides what is still sent.** After an uncaught
+  error, on `process.exit()` and when nothing is left to do, the exit waits up to 2 seconds for the
+  errors and request counts of the last 10-second interval; what cannot be sent by then is lost, and
+  one line on stderr says so. A crash while the app starts can miss that limit on a very slow machine.
+  - `SIGKILL`, running out of memory, and `SIGTERM` or `SIGINT` without a handler end the process at
+    once: that interval is lost. Handle the signal and await `close()`.
+  - An error passed to `captureError` in the same tick as `process.exit()` is lost, without a line.
+    Await `close()` first.
+  - Requests after the last sample (one a second by default) are not counted.
+  - `[phargus]` lines go to `process.stderr`, like the agent's own. When stderr is a pipe whose reader
+    is gone, such a line fails as the app's own writes there do: an uncaught `EPIPE` ends the process.
 - **Data is dropped, not queued without limit.** The agent's sample and span output lanes each
   hold `queueBound` lines (default 1024) and drop the oldest; the span buffer holds `spanBuffer`
   spans between ticks (`PHARGUS_SPAN_BUFFER`, default 1024; `0` records none). Above that many
@@ -171,11 +196,13 @@ implemented. These are the design's inherent limits and the known gaps in what i
   disk that never completes an append stalls it.
 - **The OTLP `metadata` profile is forced only by what the exporter can see.** That is an endpoint on
   `pharn.dev`, `PHARGUS_PHARN_KEY` or `PHARGUS_PHARN_PREVIEW_KEY` in its process's environment, or a key
-  passed to `createPharnExporter`, `createPharnSender` or `reportNextError` in that process. It looks
+  passed to `createPharnExporter`, `createPharnSender`, `reportNextError`, `reportError` or
+  `wrapHandler` in that process. It looks
   when it is created and each time it encodes a batch, and a key once seen counts until the process
   ends. A pharn.dev key passed only in `headers`, with a proxy or a custom domain as the endpoint, is
-  not recognized: set `profile: 'metadata'`. Set it too when only `reportNextError`'s options hold the
-  key, which are seen from the first error it sends, or when the key is in another thread: a worker
+  not recognized: set `profile: 'metadata'`. Set it too when only the options of
+  `reportNextError`, `reportError` or `wrapHandler` hold the key, which are seen from the first request
+  they start, or when the key is in another thread: a worker
   thread does not see a key the main thread's code was given, nor the reverse. A batch encoded before
   the key was seen keeps its profile, its retries included. A key applies to every OTLP exporter in the
   process, so one that sends to another backend also loses `url.path`, `host.name` and `process.pid`.
@@ -546,15 +573,17 @@ implemented. These are the design's inherent limits and the known gaps in what i
   whose async context the call runs: a call outside it (a framework hook that runs after the
   request's context ended) carries none. `errorMiddleware` of `@pharn-dev/phargus/express` and
   `phargusPlugin` of `@pharn-dev/phargus/fastify` go by the request they are given instead (see "Route
-  templates" below). The plugin sees only what Fastify passes to `onError` hooks: not an error your own
+  templates" below), and `errorHandler` of `@pharn-dev/phargus/hono` by the request `@hono/node-server`
+  hands to Hono. The plugin sees only what Fastify passes to `onError` hooks: not an error your own
   error handler throws, nor one thrown after the response was sent or in an `onResponse` hook, nor a
   stream that fails after its first bytes went out (its span is marked `aborted`). The Next.js recipe is
   for a long-lived server; on a serverless function nothing reads the agent's output.
-- **The Express and Fastify integrations leave out client errors.** An error whose `statusCode` or
+- **The Express, Fastify and Hono integrations leave out client errors.** An error whose `statusCode` or
   `status` is an integer from 400 to 499 gives no line and is not counted in `dropped.errors`; the
   request's span keeps its status code. The rule reads the error, not the response: an error that carries
   a 4xx status from an upstream call is left out even when the app answers 500, and an error with no
-  status is reported even when the app answers 400. Your own `captureError` call always reports.
+  status is reported even when the app answers 400. Hono's `HTTPException` carries its
+  `status`, so one with a 4xx status is left out. Your own `captureError` call always reports.
 - **The same handled error is written once per trace, by object.** A trace is one request or one
   `runWithTrace` call, so in a long `runWithTrace` later repeats of one error object are neither
   written nor counted. An error object shared between requests is written once for each. These repeats
@@ -566,9 +595,10 @@ implemented. These are the design's inherent limits and the known gaps in what i
   - a thrown primitive (`throw 'text'`);
   - an error wrapped in a new one.
 - **Route templates: what `route` can and cannot say.** Only an app that uses a framework integration
-  has them; today those are `@pharn-dev/phargus/express` and `@pharn-dev/phargus/fastify`
-  (`API.md` has the rule for each kind of route: [Express](./API.md#pharn-devphargusexpress),
-  [Fastify](./API.md#pharn-devphargusfastify)).
+  has them; today those are `@pharn-dev/phargus/express`, `@pharn-dev/phargus/fastify` and
+  `@pharn-dev/phargus/hono` (`API.md` has the rule for each kind of route:
+  [Express](./API.md#pharn-devphargusexpress), [Fastify](./API.md#pharn-devphargusfastify),
+  [Hono](./API.md#pharn-devphargushono)).
   - **In Express, the mount path of a mounted router is left out of `route`.** `router.get('/:id')`
     mounted at `/users` and at `/orders` reads `/:id` in both, so `route` alone does not tell them
     apart; the span's raw `path` does. `req.baseUrl` gives the mount path only as request text, which
@@ -594,6 +624,18 @@ implemented. These are the design's inherent limits and the known gaps in what i
     [what differs](./API.md#pharn-devphargusfastify)), so another 4.x release could differ unseen. On
     Fastify 4 the root route of a plugin with the prefix `/v1` reads `/v1/` for a request to `/v1/`.
     Before 4.10 Fastify gives the plugin no route.
+  - **With Hono, only failed requests have a `route`.** The integration is an `app.onError` handler,
+    with no middleware, so the spans of other requests carry none, and request times per route
+    (`routes`) and the commit comparison cover failed requests only.
+  - **With Hono, a pattern that ends in `*` is never the `route`**, because middleware is registered
+    with one. When middleware on `/api/*` throws, `route` is the first route after it that matches the
+    request (middleware on a pattern without `*` counts as one), which need not be the one that would
+    have answered. An error of a real wildcard route (`app.get('/files/*')`) has none, unless a route
+    registered after it matches the request too: then it has that one's.
+  - The Hono integration works where Phargus runs: Node.js 22.18 or later, with `@hono/node-server`.
+    Bun, Deno and Cloudflare Workers are not covered. CI tests Hono 5. Hono 4.13.28 and 4.9.9 were
+    checked by hand, so a later 4.x release could change it unseen. From 4.8.0 to 4.9.8 an error that
+    middleware on `/api/*` throws before the handler runs has no `route`.
 - **An error's signature groups by function, not by line, and can merge or split bugs.** Each error
   a window lists carries a `signature` (`errorSignature`, docs/API.md "Error signature"): the
   class plus the source file and function name of its 3 innermost in-app frames. An edit that moves
@@ -658,14 +700,17 @@ implemented. These are the design's inherent limits and the known gaps in what i
   collector's windows follow one process per stream (see "Windows and spans are for one process per
   stream" in section 2). An error that ends a worker thread is recorded by the main thread (see "Errors
   of worker threads" in section 3).
+- **The observatory entry follows the same rule.** It starts on the main thread only. Each cluster
+  process, the primary too, has its own worker thread and sends its own errors and counts. Do not
+  bundle the entry: its worker is a file of its own, found next to the installed module.
 - **ESM and CJS can both be loaded.** The package ships both formats. If an application loads
   `@pharn-dev/phargus/agent` once through `import` and once through `require`, it gets two copies of the module
   (the "dual package hazard"). The agent itself starts only once per process, and only the copy
   that started it patches `write` and `emit`, once. The patches are never removed and are inert
   when disabled: they pass every call straight through, so `write` and `emit` keep working. Each
-  copy still keeps its own trace context. `captureError`, the Express middlewares and the Fastify
-  plugin reach the running agent from either copy, so the two formats can be mixed there. Pick one
-  format per process otherwise.
+  copy still keeps its own trace context. `captureError`, the Express middlewares, the Fastify plugin
+  and the Hono handler reach the running agent from either copy, so the two formats can be mixed
+  there. Pick one format per process otherwise.
 - **Platform.** Phargus is developed on Linux and macOS. The required CI checks run on Linux; a
   non-required smoke job runs the build, the exports check and the test suite on Windows and macOS.
   The packed-package install check runs on Linux only, the release-workflow check is skipped only on
@@ -703,7 +748,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
 
 ## 6. The pharn.dev link
 
-The link to pharn.dev (`@pharn-dev/phargus/pharn`, or `phargus serve` with `PHARGUS_PHARN_KEY`) is
+The link to pharn.dev (`@pharn-dev/phargus/pharn`, or `phargus serve` or
+`@pharn-dev/phargus/observatory` with `PHARGUS_PHARN_KEY`) is
 decided in [`decisions/0001-PHARN-DEV-LINK.md`](./decisions/0001-PHARN-DEV-LINK.md). It is off
 until a key is set, and it sends error locations and request counts only. Metrics and traces go to
 pharn.dev only over OTLP (section 2): with `phargus serve --otlp-observatory` or
@@ -766,7 +812,8 @@ some things:
   - An older agent writes no counter. Its spans are counted instead, and the spans it dropped are
     sent as `dropped` and mark the count as a lower bound (`lowerBound: true`). A collector that joins
     late counts all the spans dropped until then in its first interval.
-  - On a serverless function the count is one of `countRequest` calls instead (section 7).
+  - On a serverless function the count is one of `countRequest` calls, or of invocations of a handler
+    in `wrapHandler`, instead (section 7).
 - **Without `--repo-root`, no frame has a location.** A frame is sent with a path only when the
   collector marked it in-app; without a repository root every frame is sent with its function name
   alone, and the signature falls back to file basenames (section 3). `phargus serve` warns about it
@@ -774,6 +821,11 @@ some things:
   without a root; an error raised wholly in a dependency or in Node's own code also has none, so the
   count alone does not prove the root is wrong. Requests sent while `phargus serve` shuts down are
   not shown: the dashboard has closed by then.
+- **Do not combine the observatory entry with `countRequest` or `reportNextError`.** Each sends on its
+  own, so the same requests would be counted twice, and an error passed to `captureError` too. Unlike
+  them, the observatory reads only `PHARGUS_PHARN_KEY`: on a Vercel preview it uses that key as well.
+- **The observatory entry has no dashboard.** It writes nothing to stdout, so a `phargus serve` at the
+  end of a pipe gets no agent lines.
 - **Delivery is best-effort and bounded.** The exporter keeps at most 100 groups per interval and
   10 requests; past that, errors are dropped and counted in `pharn.dropped`, as are errors still
   failing after 3 retries, refused by the intake, or waiting when `phargus serve` stops (it tries
@@ -793,7 +845,7 @@ Only the frame mapping in section 8 was checked on Vercel itself.
   `server.js`, the agent loads from `instrumentation.ts` `register()` (dynamic import, guarded by
   `NEXT_RUNTIME === 'nodejs'`), samples, and traces requests like any `node:http` server.
 - **On a serverless function (Vercel, AWS Lambda and the like) only errors, and request counts where
-  the code calls `countRequest`, are supported.** There is
+  the code calls `countRequest` or wraps its handler with `wrapHandler`, are supported.** There is
   no pipe into `phargus serve`: sample and span lines go to the function's log. A suspended instance
   runs no timer; the first sample after it resumes reports the suspension as `suspendedMs`, not as
   event-loop delay, when it lasted longer than the bound in section 9 (5 s at the default
@@ -829,9 +881,10 @@ Only the frame mapping in section 8 was checked on Vercel itself.
   - **A request that timed out can be counted twice.** The instance cannot tell whether the intake
     took it first, so its errors and counts are sent again, in a new body.
 - **Which deploys have an error rate.** One whose request counts are sent: a server piped into
-  `phargus serve` with a key (section 6), and a Next.js app on a function whose code calls
-  `countRequest` (`@pharn-dev/phargus/pharn`, CORE-1140). With `reportNextError` alone, in the Edge
-  runtime, or on a function without Next.js, no count is sent and there is no error rate. On a
+  `phargus serve` with a key (section 6), a Next.js app on a function whose code calls
+  `countRequest` (`@pharn-dev/phargus/pharn`, CORE-1140), and a function without Next.js whose handler
+  is in `wrapHandler` (CORE-1152). With `reportNextError` or `reportError` alone, or in the Edge
+  runtime, no count is sent and there is no error rate. On a
   function the rate is approximate:
   - **The last counts of an instance are lost.** There is no timer to rely on, so counts wait for the
     next error, or for a request counted a minute or more after the first unsent one. An instance
@@ -851,6 +904,30 @@ Only the frame mapping in section 8 was checked on Vercel itself.
     5xx, a 408 or a 429 go with a later one, and are counted twice when the intake had stored them
     before the timeout. Counts of a refused send (a 401, another 4xx) are lost with it.
   - The counts are tested against a local intake and were checked under `next start`, not on Vercel.
+- **AWS Lambda: `wrapHandler` and `reportError` (CORE-1152).** Tested with Lambda-style handlers against
+  a local intake, not measured on AWS itself.
+  - **The last minute's counts are lost when the instance is retired.** Nothing is sent then: there is
+    no Lambda extension and no SIGTERM handler.
+  - **Each failing invocation sends its own request.** The instance is frozen after it, so the second
+    that groups repeats ends early. In `wrapHandler` it sends two when something was already due: errors
+    held through a pause, or counts that have waited a minute. Those leave when the invocation is
+    counted, before its own error.
+  - **An intake that is slow or down delays an invocation that sends**, by up to `timeoutMs` (default
+    5 s). `wrapHandler` stops waiting 500 ms before the time the context says is left, also for an
+    error reported with `reportError` inside it. A request cut off then goes on when the instance runs
+    again, and the next invocation waits for it within the same limits; it is lost if the instance is
+    retired first. `reportError` without the wrapper has no such limit: set `timeoutMs` below the
+    function's timeout, which is 3 s by default. Where one process runs several invocations at once,
+    `reportError` in an unwrapped handler also resolves at once while a wrapped one is running.
+  - **Only what the handler throws, or the code reports, is sent.** An error while the module loads, a
+    timeout and a crash of the process are not.
+  - **An invocation that Lambda retries is counted again**, and so is its error.
+  - **Async handlers only.** One that answers through a callback is not supported.
+  - **Source maps.** Frames are mapped through the `.map` next to the bundle, as in section 8. A map
+    whose sources lie outside the root (`process.cwd()`) is refused and the frame stays `unmapped`: a
+    bundle built from `src/` into `dist/` and deployed without its `dist/` folder names `../src/`. Under
+    `node --enable-source-maps` the stack names source files, which have no map, so every frame is sent
+    `unmapped`.
 - **Frames point into bundled chunks.** They map back to the source file and line only through the
   chunk's `.map` file. Next.js writes server maps by default, but the standalone output and a Vercel
   function leave the chunk maps out unless a build step adds them (section 8).
@@ -897,7 +974,7 @@ a Vercel preview deployment; the evidence is in
   needs `repoRoot` set.
 - **In a monorepo, name the app's folder.** Paths are relative to the root, so for an app in
   `apps/web` they lack that folder. `PHARGUS_REPO_SUBDIR=apps/web` puts it before every in-app path
-  that `reportNextError` sends, and that `phargus serve` keeps and sends (there also
+  that `reportNextError`, `reportError` and `wrapHandler` send, and that `phargus serve` keeps and sends (there also
   `--repo-subdir`). Phargus does not check that the folder exists or that it is the right one.
   - The folder is always added, also when a path already starts with it. When the root is already
     the root of the repository, leave the setting unset, or the folder appears twice.

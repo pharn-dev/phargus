@@ -9,6 +9,15 @@ All notable changes to Phargus are recorded here. The format follows
 
 ### Added
 
+- `@pharn-dev/phargus/observatory`, an opt-in entry that sends production errors to pharn.dev from inside
+  the app's process (CORE-1126), with no pipe and no second process:
+  `PHARGUS_PHARN_KEY=<key> node --import @pharn-dev/phargus/observatory dist/server.js`. It runs the agent, and the collector and the
+  exporter in one worker thread; frames are mapped with the source maps next to the built files,
+  relative to the working directory or `PHARGUS_REPO_ROOT`. It sends the same error groups and request
+  counts as `phargus serve` and writes nothing to stdout. The process's exit, also after a crash, waits
+  up to 2 seconds for the last ones, and `close()` sends them from a shutdown handler. When the
+  worker thread falls more than 256 lines behind, the oldest are dropped, with one warning, and their
+  number is printed at the end. Without a key it starts nothing. `bench/overhead.mjs` measures it as the `observatory` variant.
 - `PHARGUS_SPANS_WITH_OTEL=1` (config key `spansWithOtel`, off by default) keeps Phargus's request
   spans next to an OpenTelemetry SDK (CORE-1133); see the change below.
 - `PharnSendResult.retryAfterMs`: a 429's `retry-after` in ms, when the intake sent a usable one
@@ -26,6 +35,16 @@ All notable changes to Phargus are recorded here. The format follows
   validation, is left out. Fastify is not a dependency. CI tests Fastify 5 (5.12.10); the plugin's tests
   were run once by hand on Fastify 4.29.1, 4.10.0 and 4.9.2, and `docs/API.md` says what differs there.
   `examples/fastify-app` is now a Fastify app that uses it.
+- `@pharn-dev/phargus/hono`: `errorHandler(routePath, handler?)` for Hono's `app.onError`, on Node.js with
+  `@hono/node-server` (CORE-1578). It reports each error as `captureError` does, records the matched
+  route's template (`/users/:id`) as `route` on the failed request's span and error, then answers with
+  your handler or as Hono does by default. You pass it `routePath` from `hono/route`. Hono is not a
+  dependency. CI tests Hono 5; Hono 4.13.28 and 4.9.9 were checked by hand.
+- `wrapHandler(handler)` and `reportError(error)` in `@pharn-dev/phargus/pharn`, for a serverless
+  function without Next.js, AWS Lambda first. The wrapper counts each invocation, so the commit has an
+  error rate, reports an error the handler throws, and waits for the request to end before it returns;
+  the handler's result or error stays the same. `reportError` is for a handler that catches its errors
+  itself. Nothing is sent without a key, and nothing of the event or the context ever (CORE-1152).
 
 ### Changed
 

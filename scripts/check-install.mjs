@@ -104,7 +104,8 @@ import type { DashboardServerOptions } from '${expected.name}/dashboard';
 import type { PluginRunnerOptions } from '${expected.name}/plugin-runner';
 import type * as Otel from '${expected.name}/otel';
 import type { PharnPayload } from '${expected.name}/pharn';
-export type ConsumerTypes = [AgentSample, AggregatedWindow, HeapSnapshotSummary, DashboardServerOptions, PluginRunnerOptions, typeof Otel, PharnPayload];\n`;
+import type * as Observatory from '${expected.name}/observatory';
+export type ConsumerTypes = [AgentSample, AggregatedWindow, HeapSnapshotSummary, DashboardServerOptions, PluginRunnerOptions, typeof Otel, PharnPayload, typeof Observatory];\n`;
   for (const extension of ['mts', 'cts'])
     await writeFile(join(consumer, `consumer.${extension}`), types);
   await run(process.execPath, [

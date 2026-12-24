@@ -18,4 +18,9 @@ export {
   type PharnTrafficInput,
 } from './payload.js';
 export { countRequest } from './in-process.js';
-export { reportNextError, type NextErrorReporterOptions } from './next.js';
+export {
+  reportNextError,
+  type ErrorReporterOptions,
+  type NextErrorReporterOptions,
+} from './next.js';
+export { reportError, wrapHandler } from './serverless.js';

@@ -62,8 +62,9 @@ import: then nothing is patched and no config file is read. A worker thread neve
   first of an `AggregateError`'s `errors`. It is absent without one, and never holds a message.
   `route` is the
   request's route template, present only when an integration recorded one (see
-  [`@pharn-dev/phargus/express`](#pharn-devphargusexpress) and
-  [`@pharn-dev/phargus/fastify`](#pharn-devphargusfastify))
+  [`@pharn-dev/phargus/express`](#pharn-devphargusexpress),
+  [`@pharn-dev/phargus/fastify`](#pharn-devphargusfastify) and
+  [`@pharn-dev/phargus/hono`](#pharn-devphargushono))
 - `EventLoopSample` — one event loop delay reading
 - `GcSample` — one garbage collection reading
 - `HeaderRecord` — the NDJSON header line (`type: "header"`): the process's `pid`, its Node.js
@@ -122,7 +123,7 @@ that request's span. While an OpenTelemetry span is active, `traceId` is that sp
 
 The message is left out unless `errorMessages` is on, as for uncaught errors.
 
-The Express and Fastify integrations below report errors for you, except an error whose `statusCode` or
+The Express, Fastify and Hono integrations below report errors for you, except an error whose `statusCode` or
 `status` is 400 to 499. Your own `captureError` call always reports.
 
 **Express** — two middlewares from `@pharn-dev/phargus/express`, which also record the route
@@ -156,6 +157,20 @@ It reports each error Fastify passes to `onError` hooks as `captureError` does, 
 handler or Fastify's default one answers. See
 [`@pharn-dev/phargus/fastify`](#pharn-devphargusfastify).
 [`examples/fastify-app`](../examples/fastify-app/) is a Fastify app that uses it.
+
+**Hono** on Node.js, with `@hono/node-server` — a handler for `app.onError` from
+`@pharn-dev/phargus/hono`, which also records the route template of the request that failed:
+
+```js
+import '@pharn-dev/phargus/agent'; // first, so the agent is running
+import { errorHandler } from '@pharn-dev/phargus/hono';
+import { routePath } from 'hono/route';
+
+app.onError(errorHandler(routePath)); // or errorHandler(routePath, yourHandler)
+```
+
+The response stays your handler's, or Hono's default one. See
+[`@pharn-dev/phargus/hono`](#pharn-devphargushono).
 
 **Next.js** (15 and later) — `onRequestError` in `instrumentation.ts` at the project root, or in
 `src/` when the app uses a `src/app` or `src/pages` layout. Next passes
@@ -507,8 +522,9 @@ value per window is the template's `medianNs` in the window's `routes`, over the
 then by route; `notEnoughData` is how many templates had fewer on either, and `dropped` how many
 requests the windows of both commits left out because they already listed 64 templates. Only a span's
 `route` is read, which an app with a framework integration records (`@pharn-dev/phargus/express`,
-`@pharn-dev/phargus/fastify`), never its `path`, which holds ids: requests without a template are not
-compared, and `routes` is absent when no window of either commit saw one.
+`@pharn-dev/phargus/fastify`; `@pharn-dev/phargus/hono` for failed requests only), never its `path`,
+which holds ids: requests without a template are not compared, and `routes` is absent when no window
+of either commit saw one.
 
 `phargus serve` reads one process, so it has a previous commit to compare with only with
 `--persist <file>` (or `PHARGUS_PERSIST`), which keeps the windows across a restart. A collector of
@@ -895,8 +911,8 @@ and of a key repeated in one `.json` file only the last counts.
 Both exporters use `'metadata'` whatever `profile` says for an endpoint on `pharn.dev` or a subdomain,
 and for any endpoint once the process has a pharn.dev key: `PHARGUS_PHARN_KEY` or
 `PHARGUS_PHARN_PREVIEW_KEY` set (not empty), or a key passed to `createPharnExporter`,
-`createPharnSender` or `reportNextError` (from the first error it sends). They look for a key when they
-are created and again for each batch, and a key once seen counts until the process ends.
+`createPharnSender`, `reportNextError`, `reportError` or `wrapHandler` (the last three from the first
+request they start). They look for a key when they are created and again for each batch, and a key once seen counts until the process ends.
 `toOtlpMetrics` and `toOtlpTraces` do not look for one: if you send their result to pharn.dev yourself,
 pass `profile: 'metadata'`.
 
@@ -981,8 +997,8 @@ sent unless you create it with a key. The rules (off by default, what may and ma
 [`schema/production-errors.v1.json`](./schema/production-errors.v1.json) or, with schema version 2,
 [`schema/production-errors.v2.json`](./schema/production-errors.v2.json). This entry point is
 separate from the agent's: `@pharn-dev/phargus/agent` holds no code that opens a connection (a test
-reads the built agent files to prove it). A key passed to `createPharnExporter`, `createPharnSender`
-or `reportNextError` also makes every OTLP exporter in the process use its
+reads the built agent files to prove it). A key passed to `createPharnExporter`, `createPharnSender`,
+`reportNextError`, `reportError` or `wrapHandler` also makes every OTLP exporter in the process use its
 [`metadata` profile](#pharn-devphargusotel).
 
 **Runtime exports**
@@ -993,17 +1009,22 @@ or `reportNextError` also makes every OTLP exporter in the process use its
   error rate; sent with the next error, or on its own at most once a minute
 - `createPharnExporter` — creates the collector listener that sends each interval's error groups
 - `createPharnSender` — creates a sender that POSTs one body, for use inside the app's own process
+- `reportError` — reports one error from any serverless function (AWS Lambda first); its promise
+  resolves once the request has ended, or at once inside a handler in `wrapHandler`, which then waits
 - `reportNextError` — reports one error from Next.js `onRequestError` in the app's own process (a
   serverless function): starts one request, handed to `waitUntil`; its repeats within a second go in
   one more, with their count
+- `wrapHandler` — wraps an async serverless handler: counts each invocation, reports the error it
+  throws, and waits for the request before it returns
 
 **Types**
 
+- `ErrorReporterOptions` — options for `reportError` and `wrapHandler`
 - `PharnError` — what a group sends from an error: `class`, `code`, `origin`, `frames`, `commit`
 - `PharnExporter` — the exporter: `listener`, `origin`, `sent`, `dropped`, `noInAppFrames`,
   `flush()`, `close()`
 - `PharnExporterOptions` — options for `createPharnExporter`
-- `NextErrorReporterOptions` — options for `reportNextError`
+- `NextErrorReporterOptions` — options for `reportNextError`, the same as `ErrorReporterOptions`
 - `PharnGroupInput` — one group for `buildPharnPayload`: `{ error, count, firstSeen, lastSeen }`
 - `PharnPayload` — the version 1 body: `{ schemaVersion: 1, runtime, groups, traffic? }`
 - `PharnPayloadV2` — the version 2 body: `{ schemaVersion: 2, batchId, sdk, runtime, groups, traffic? }`
@@ -1019,7 +1040,7 @@ or `reportNextError` also makes every OTLP exporter in the process use its
 **With `phargus serve`.** Set `PHARGUS_PHARN_KEY` (a non-empty key turns the link on) and, for a
 test intake, `PHARGUS_PHARN_URL`. `PHARGUS_PHARN_SCHEMA_VERSION` picks the version of the body: `1`,
 the default, or `2`. All three are read from the environment only, never a flag, so the key does not
-show in the process list; the agent ignores them, so an environment shared with the app is fine, though only `phargus serve` needs the key. With a key, `phargus serve` prints the intake's
+show in the process list; the agent ignores them, so an environment shared with the app is fine, though only `phargus serve` needs the key (the observatory entry reads the same variables in the app's own process). With a key, `phargus serve` prints the intake's
 origin once, adds `pharn.dropped` to its `counts:` line, reports the first failure of a streak on
 stderr, and sends what is left when it shuts down. Without `--repo-root` (or `PHARGUS_REPO_ROOT`) it
 prints one warning at start, because no frame can then be sent with a file or line. The key alone starts
@@ -1148,20 +1169,21 @@ object:
   `requests` requests). No path, method or status is sent. A commit with no request data in the
   interval has no entry, and a payload with none has no `traffic` field: absent means "no request
   data" (a worker or queue consumer that serves no HTTP, or an idle interval), never 0 requests.
-  From a serverless function `requests` is the number of `countRequest` calls and `dropped` is 0. An
+  From a serverless function `requests` is the number of `countRequest` calls and of
+  invocations `wrapHandler` counted, and `dropped` is 0. An
   entry whose commit is outside the commit grammar, or whose counts are not safe integers, is not
   sent; `commit` is absent for a process that named none.
 
-**Version 2.** The body `createPharnExporter`, `reportNextError` and `countRequest` send with schema
-version 2. `groups` and `traffic` are those of version 1; three things differ:
+**Version 2.** The body `createPharnExporter` and the in-process reporters (`reportNextError`,
+`countRequest`, `reportError`, `wrapHandler`) send with schema version 2. `groups` and `traffic` are those of version 1; three things differ:
 
 - `batchId` — 32 random hex characters, made with the body and derived from nothing. Every attempt to
   send that body carries the same one, so a receiver drops a second body with a `batchId` it already
-  has. Errors and counts that `reportNextError` or `countRequest` puts back after a failed send leave
+  has. Errors and counts that an in-process reporter puts back after a failed send leave
   later in a new body, with a new `batchId`.
 - `sdk` — what built the body: `{ "name": "phargus", "version": "…" }`, this package's version.
 - `runtime.version` — the app's Node.js version: from the agent's header line in a collector, the
-  process's own in `reportNextError` and `countRequest`. It is absent when the sender does not know it
+  process's own in an in-process reporter. It is absent when the sender does not know it
   (an older agent, an error written before the header line) or when it is not three numbers (a nightly
   build), never replaced by the sender's. An exporter that reads a header line with another version
   sends what it holds first, so no body mixes two.
@@ -1291,6 +1313,62 @@ export async function GET(): Promise<Response> {
 - Node.js runtime only. Do not use it in an app whose output goes to `phargus serve` with a key: its
   requests would be counted twice.
 
+**`wrapHandler(handler, options?)`** is for a serverless function without Next.js, AWS Lambda first. It
+returns a handler that takes the same arguments, counts each invocation and reports an error the
+handler throws:
+
+```ts
+import { wrapHandler } from '@pharn-dev/phargus/pharn';
+
+export const handler = wrapHandler(async (event: { orderId: string }) => {
+  return await loadOrder(event.orderId);
+});
+```
+
+- **The outcome is the handler's.** Its result is returned and its error thrown again, the same value,
+  whatever happens to the request.
+- **It waits.** Lambda freezes the instance once the handler has returned and has no `waitUntil`, so an
+  invocation that starts a request waits for its end: at most `timeoutMs`, and at most the time the
+  context's `getRemainingTimeInMillis()` says is left less 500 ms. One that starts none waits only
+  for a request an earlier invocation left unfinished, within the same limits. A repeat within a second
+  does not wait for that second: it leaves when the handler ends.
+- **Counts** follow `countRequest`'s rule: they leave with the next error, or on their own with an
+  invocation a minute or more after the first unsent one. Do not call `countRequest()` in a wrapped
+  handler, or the invocation is counted twice.
+- **Payload**: what `reportNextError` sends, origin `handled`. Nothing of the event or the context is
+  sent. Without a key nothing is counted and `fetch` is never called.
+- **Options** are those of `reportNextError` above, in `ErrorReporterOptions`. Set the commit in
+  `PHARGUS_COMMIT`: none of the platform variables Phargus reads is Lambda's.
+- **Async handlers only.** A handler that answers through a callback is refused by the types. With
+  `Handler` from `@types/aws-lambda`, annotate the wrapped export
+  (`export const handler: Handler<E, R> = wrapHandler(async (event) => { ... })`), not the inner
+  function: that type also allows a callback, so `wrapHandler` refuses it. For a streaming handler wrap
+  the function first: `awslambda.streamifyResponse(wrapHandler(fn))`.
+
+**`reportError(error, options?)`** reports one error in the same way, for a handler that catches its
+errors itself. It never rejects. Await it before the handler returns; where the platform has a
+`waitUntil` the request is also handed to it:
+
+```ts
+import { reportError } from '@pharn-dev/phargus/pharn';
+
+export const handler = async (event: { orderId: string }) => {
+  try {
+    return { statusCode: 200, body: await loadOrder(event.orderId) };
+  } catch (error) {
+    await reportError(error);
+    return { statusCode: 500 };
+  }
+};
+```
+
+Outside a wrapped handler it waits for the request to end. It does not see the context, so only
+`timeoutMs`, which bounds each request, limits that wait: set it below the function's own timeout (Lambda's default is 3 s). Inside
+a handler wrapped with `wrapHandler` its promise resolves at once, and the wrapper waits for the request
+when the handler ends, within the limits above. Report an error there or throw it, not both: that counts
+it twice. `reportError` counts no invocation. "Bursts" above applies to both functions, except that no
+repeat waits past the end of the handler.
+
 What the count misses or counts twice is in [`LIMITS.md`](./LIMITS.md) section 7.
 
 **The schemas.** [`schema/production-errors.v1.json`](./schema/production-errors.v1.json) and
@@ -1304,6 +1382,48 @@ field, and the receiver accepts the previous version for at least one minor rele
 and its builder, then copy each file to pharn-app. The `traffic` list (CORE-527) was added to
 version 1 as an optional field before this rule, with `groups` allowed to be empty, so every earlier
 body still validates.
+
+## `@pharn-dev/phargus/observatory`
+
+The pharn.dev link inside a server's own process
+([`decisions/0003-OBSERVATORY-CLIENT.md`](./decisions/0003-OBSERVATORY-CLIENT.md)). Importing it, or
+preloading it with `--import` or `--require`, starts the agent with an output in memory, and one worker
+thread that runs the collector and the exporter of `@pharn-dev/phargus/pharn` until the process ends.
+Load it instead of `@pharn-dev/phargus/agent`, on its own: an app that also imports the agent entry, for
+`captureError`, still gets one agent, and it writes nothing to stdout. When the agent entry was loaded
+first, this one prints a warning and does nothing.
+
+```bash
+PHARGUS_PHARN_KEY=<key> node --import @pharn-dev/phargus/observatory dist/server.js
+```
+
+**Runtime exports**
+
+- `close` — `() => Promise<void>`: sends the errors and request counts seen so far, ends the worker
+  thread and stops the agent; it takes about 5 seconds at most. It never rejects, and does nothing
+  when the observatory is not running. Await it before `process.exit()` in a shutdown handler, and after
+  a `captureError` in the same tick as the exit: that error has not reached the thread yet. Requests after
+  the agent's last sample (one a second by default) are not counted, also when `close()` is awaited
+
+It exports no types.
+
+| Variable                       | Meaning                                                                                          |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `PHARGUS_PHARN_KEY`            | The key. Without it nothing starts: no worker thread, no connection, one line on stderr          |
+| `PHARGUS_PHARN_URL`            | The intake's address, for tests (default `DEFAULT_PHARN_URL`)                                    |
+| `PHARGUS_PHARN_SCHEMA_VERSION` | The version of the body, 1 (default) or 2                                                        |
+| `PHARGUS_REPO_ROOT`            | The repository root as deployed (default the working directory); in-app paths are relative to it |
+| `PHARGUS_REPO_SUBDIR`          | The app's folder in a monorepo, put before every in-app path                                     |
+
+The commit comes from the variables the agent reads. The agent's own settings apply too, with three
+differences: `output` is ignored, except that `none` turns everything off; error messages are never
+recorded; and no span is written. Error frames are mapped in the worker thread, as
+`mapErrorFramesInProcess` does.
+
+On the process's exit, also after an uncaught error, it blocks for at most 2 seconds while the thread
+sends what is left. When that fails, one line on stderr says so. The exit code does not change. If the
+thread fails to start or dies, one `[phargus] agent disabled` line says why and the app runs on without
+Phargus. What this mode does not see is in [`LIMITS.md`](./LIMITS.md) sections 2 and 6.
 
 ## `@pharn-dev/phargus/express`
 
@@ -1480,3 +1600,85 @@ releases of Fastify 4, whose types accept the plugin too (checked on 4.29.1 and 
   `request.routeOptions` came with 4.10
 
 [`LIMITS.md`](./LIMITS.md) section 3 says what a route template cannot tell you.
+
+## `@pharn-dev/phargus/hono`
+
+One handler for Hono's `app.onError`: it reports the error, with the route that served the request, then
+answers. It works where Phargus runs: Node.js 22.18 or later, with `@hono/node-server`. Bun, Deno and
+Cloudflare Workers are not covered. Hono is not a dependency: this module never imports it, so you pass it
+`routePath` from `hono/route`. Importing it does not start the agent, so load `@pharn-dev/phargus/agent`
+too; while the agent is not running, the handler only answers.
+
+**Runtime exports**
+
+- `errorHandler` — `errorHandler(routePath, handler?)`: returns a handler for `app.onError` that puts the
+  matched route's template on the request's span and on the error, as `route`, reports the error as
+  `captureError` does, then answers with `handler(error, c)`, or as Hono's default handler does when you
+  pass none
+
+It exports no types. In `app.onError`, `error` and `c` of your handler have the types Hono gives them.
+
+```js
+import '@pharn-dev/phargus/agent';
+import { serve } from '@hono/node-server';
+import { errorHandler } from '@pharn-dev/phargus/hono';
+import { Hono } from 'hono';
+import { routePath } from 'hono/route';
+
+const app = new Hono();
+app.get('/users/:id', async (c) => c.json(await loadUser(c.req.param('id'))));
+
+app.onError(errorHandler(routePath));
+// With a handler of your own:
+// app.onError(errorHandler(routePath, (error, c) => c.json({ error: 'failed' }, 500)));
+
+serve(app);
+```
+
+**Placement.** Call `app.onError` once, on the app you serve; Hono keeps only the last handler. It also
+gets the errors of the apps mounted with `app.route()`, except of one that has an `onError` of its own:
+Hono answers that app's errors there. Wrap that handler too:
+`sub.onError(errorHandler(routePath, itsHandler))`. Do not add one to a mounted app that has none: Hono
+would then answer its errors there, with its default answer, and no longer in the handler of the app you
+serve.
+
+**Errors.** Each error Hono passes to `onError`, from a handler or from middleware, gives one `error` line
+with origin `handled`, the request's `traceId` and its `route`. The response does not change: an
+`HTTPException` still answers with its own response, and any other error with your handler's or Hono's 500,
+which also prints the error on stderr as before. The rules of
+[`captureError`](#reporting-handled-errors-captureerror) apply: at most 10 handled error lines per second,
+and the same error object once per request or `runWithTrace` call. An error whose `status` or `statusCode` is an
+integer from 400 to 499 is left out, so an `HTTPException` with a 4xx status gives no line: any client
+can cause those, and they would use up the 10 lines a second that your 500s need. The span of such a request keeps its `route` and status code. An error that carries a 4xx status from an upstream call is left out too, even
+if your handler answers 500: call `captureError(error)` yourself for one you want reported.
+
+The request is found in `c.env.incoming`, where `@hono/node-server` puts it. Without it (`app.request()` in
+a test, or a `fetch` of your own that does not pass `env` on) the error is reported without a `route`,
+whatever its status.
+
+**The route template.** `route` is the pattern of the route that threw, as your code declares it, with the
+paths of `app.route()` and `basePath()` before it, cut to 256 characters. Only a request that fails gets
+one: the spans of other requests have no `route`, so request times per route cover failed requests only.
+
+| Case                                                                           | `route`                                                   |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `app.get('/users/:id')`                                                        | `/users/:id`                                              |
+| `app.route('/users/:userId', orders)` with `orders.get('/orders/:orderId')`    | `/users/:userId/orders/:orderId`                          |
+| `app.get('/posts/:id?')`, `app.get('/posts/:id{[0-9]+}')`                      | as declared                                               |
+| The handler throws, with middleware on `/api/*` around it                      | the handler's                                             |
+| Middleware on `/api/*` throws                                                  | that of the first route after it that matches the request |
+| No route matched, or only patterns that end in `*` (`app.get('/files/*')` too) | absent                                                    |
+
+A pattern that ends in `*` is never the `route`, because middleware is registered with one. When
+middleware on such a pattern throws, the next matching route in the order your code registers them is
+taken: an error thrown by middleware on `GET /users/me` has `/users/me`, even when `/users/:id` is
+registered after it and matches too. The handler never reads the request's URL, path or parameters, so
+`route` holds no value from the request, unless your code declares a route from request text. The span
+still has the raw `path`.
+
+**Where it goes.** As with [the Express middlewares](#pharn-devphargusexpress).
+
+CI tests Hono 5. Hono 4.13.28 and 4.9.9 were checked by hand, with the same results. From 4.8.0 to 4.9.8
+`routePath` ignores the index this handler passes: an error that middleware on `/api/*` throws before the
+handler runs has no `route`, and a handler's error has its own as above. Before 4.8.0 there is no
+`hono/route`. [`LIMITS.md`](./LIMITS.md) section 3 says what a route template cannot tell you.

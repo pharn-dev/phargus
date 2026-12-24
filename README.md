@@ -524,6 +524,10 @@ mount path is left out of `route`; in Fastify a plugin's prefix is included. The
 `docs/API.md`, for [Express](./docs/API.md#pharn-devphargusexpress) and
 [Fastify](./docs/API.md#pharn-devphargusfastify).
 
+For Hono on Node.js, `app.onError(errorHandler(routePath))`, with `errorHandler` from
+`@pharn-dev/phargus/hono` and `routePath` from `hono/route`, reports each error and adds `route` to the
+requests that fail; see [`docs/API.md`](./docs/API.md#pharn-devphargushono).
+
 For Next.js (15 and later), call `captureError` from `onRequestError` in `instrumentation.ts`. It
 accepts any value, never throws, and does nothing while the agent is not running. It never waits on
 the output, and it writes at most 10 lines a second: the rest are counted in the sample line's
@@ -565,9 +569,9 @@ while it ran. What Phargus cannot detect is in [`docs/LIMITS.md`](./docs/LIMITS.
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
 | **Runtime samples** | Event loop delay beyond the 10 ms timer interval (min, max, mean, p50, p99; an idle loop reads close to 0); memory (`heapUsed`, `heapTotal`, `rss`, `external`, `arrayBuffers`); GC count, total and max pause and counts by kind (V8 heap space statistics: `sampleHeapSpaces()`, not on the line)                                                                                                                                                                                                                                                                                                                                                                                        | `@pharn-dev/phargus/agent`         |
 | **Backpressure**    | How often and how long writes stalled, grouped by the call site that wrote. Covers `Writable` subclasses, `fs.WriteStream`, `Duplex`, `Transform`, `PassThrough`, `net.Socket`, `tls.TLSSocket`, `http.ServerResponse` and `http.ClientRequest`                                                                                                                                                                                                                                                                                                                                                                                                                                            | `@pharn-dev/phargus/agent`         |
-| **Request tracing** | Each request to a `node:http` or `node:https` server gets a trace id, carried by `AsyncLocalStorage` with no code change; an inbound `traceparent` sets its trace id and parent span id. Spans record method, the first 256 characters of the requested path (no query), status and duration, plus the route's pattern as `route` with `@pharn-dev/phargus/express` or `@pharn-dev/phargus/fastify`. `currentTraceId()` reads the id                                                                                                                                                                                                                                                       | `@pharn-dev/phargus/agent`         |
+| **Request tracing** | Each request to a `node:http` or `node:https` server gets a trace id, carried by `AsyncLocalStorage` with no code change; an inbound `traceparent` sets its trace id and parent span id. Spans record method, the first 256 characters of the requested path (no query), status and duration, plus the route's pattern as `route` with the middlewares of `@pharn-dev/phargus/express`, the plugin of `@pharn-dev/phargus/fastify` or, for requests that fail, the handler of `@pharn-dev/phargus/hono`. `currentTraceId()` reads the id                                                                                                                                                   | `@pharn-dev/phargus/agent`         |
 | **Uncaught errors** | An uncaught exception, an unhandled rejection or an error that ends a worker thread becomes one `error` line, written synchronously before the process exits: `class`, `causes` (the class names of up to 3 errors behind it), `code` (letters, digits and `_` only), `origin` (`uncaught` or `rejection`), up to 32 `frames` (`file`, `line`, `column`, `function`) parsed from the stack, the `traceId` of the request in progress and a `timestamp`; the `message` only with `PHARGUS_ERROR_MESSAGES=1`. The agent listens on `uncaughtExceptionMonitor` and, on each worker, `events.errorMonitor` only, so the process exits, or keeps running, exactly as it would without the agent | `@pharn-dev/phargus/agent`         |
-| **Handled errors**  | `captureError(error)` from your framework's error handler (`errorMiddleware` from `@pharn-dev/phargus/express`, `phargusPlugin` from `@pharn-dev/phargus/fastify`, Next.js `onRequestError`) writes the same `error` line with origin `handled` and the request's `traceId`; the same error object once per request or `runWithTrace` call, at most 10 a second, the rest counted in `dropped.errors`                                                                                                                                                                                                                                                                                      | `@pharn-dev/phargus/agent`         |
+| **Handled errors**  | `captureError(error)` from your framework's error handler (`errorMiddleware` from `@pharn-dev/phargus/express`, `errorHandler` from `@pharn-dev/phargus/hono`, `phargusPlugin` from `@pharn-dev/phargus/fastify`, Next.js `onRequestError`) writes the same `error` line with origin `handled` and the request's `traceId`; the same error object once per request or `runWithTrace` call, at most 10 a second, the rest counted in `dropped.errors`                                                                                                                                                                                                                                       | `@pharn-dev/phargus/agent`         |
 | **Loss accounting** | Output queues are bounded and drop the oldest lines; every sample line carries cumulative `dropped: { samples, spans }` counters (plus `errors` once handled errors went over the cap)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `@pharn-dev/phargus/agent`         |
 | **V8 and memory**   | On-demand heap snapshots (`takeHeapSnapshot`), allocation sampling (`sampleAllocations`) and a `node --trace-deopt` output parser (`createDeoptParser`; `phargus serve` uses it for the lines on its input); snapshot summaries, diffs and stack-trace symbolization in a Worker Thread pool come from `@pharn-dev/phargus/analyzer`                                                                                                                                                                                                                                                                                                                                                       | `@pharn-dev/phargus/agent`         |
 | **Collector**       | Fixed time windows with integer math, threshold alerts, alert sinks (stdout, file, webhook), opt-in persistence of recent windows to an append-only file                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `@pharn-dev/phargus/collector`     |
@@ -674,7 +678,8 @@ does not turn the profile off again. That covers every OTLP exporter in the proc
 another backend included. An endpoint on `pharn.dev` forces it too.
 
 Phargus cannot see a pharn.dev key that you pass only in `headers` and send through a proxy, nor one
-in `reportNextError`'s options before the first error it sends: set `profile: 'metadata'` yourself.
+in the options of `reportNextError`, `reportError` or `wrapHandler` before the first request they start:
+set `profile: 'metadata'` yourself.
 
 ---
 
@@ -698,7 +703,7 @@ lines and counts them, so a slow consumer cannot slow your app. On Windows, wher
 stdout pipe synchronously, the agent writes that pipe itself from libuv's thread pool, so a stalled
 reader holds one pool thread until it reads again (see [`docs/LIMITS.md`](./docs/LIMITS.md)).
 
-Phargus is one npm package: the nine modules are subpath exports, shipped as both ESM and
+Phargus is one npm package: the eleven modules are subpath exports, shipped as both ESM and
 CommonJS. `analyzer` runs its CPU-heavy work in Worker Threads. See
 [`ARCHITECTURE.md`](./ARCHITECTURE.md) for the data flow and module boundaries.
 
@@ -706,29 +711,73 @@ CommonJS. `analyzer` runs its CPU-heavy work in Worker Threads. See
 
 Nothing above needs an account, and nothing leaves your machine unless an endpoint is named, by you or
 by an `OTEL_EXPORTER_OTLP_ENDPOINT` already in the environment of `phargus serve`. If you have a
-pharn.dev workspace, `phargus serve` can send it your errors, grouped by
+pharn.dev workspace, Phargus can send it your errors, grouped by
 [signature](./docs/API.md#pharn-devpharguscollector), so it can point at the line and the commit.
-It is off until you set a key, and only `phargus serve` sends with it (the agent ignores it, and
-the OTLP exporters you create read it only to force their [`metadata` profile](#what-each-profile-sends)):
+It is off until you set a key. Two entry points send with it: `@pharn-dev/phargus/observatory` inside
+your app's process, and `phargus serve` as a second process. The agent ignores the key, and the OTLP
+exporters you create read it only to force their [`metadata` profile](#what-each-profile-sends).
+
+**In production: inside your app's process.** Load the observatory entry instead of the agent's:
+
+```bash
+PHARGUS_PHARN_KEY=<key> node --import @pharn-dev/phargus/observatory dist/server.js
+```
+
+It runs the agent as usual, and the collector and the sender in one worker thread, so there is no pipe
+and no second process. Nothing is written to stdout. Without a key it starts nothing and prints one line
+on stderr. What it needs:
+
+- **Source maps next to the built files,** as your build writes them (`dist/server.js.map`), so that
+  frames name your source files. A built file or source map over 8 MiB leaves its frames unmapped
+  (`phargus serve` reads up to 32 MiB).
+- **The working directory at the root of the repository.** Frame paths are relative to it. Set
+  `PHARGUS_REPO_ROOT` when the app starts elsewhere, and `PHARGUS_REPO_SUBDIR` in a monorepo (below).
+- **The commit,** from `PHARGUS_COMMIT` or a variable your platform sets
+  ([Configuration](#configuration)).
+
+Load it with the `node` flag, not through `NODE_OPTIONS`, which would start it in `npm` too. When the
+process exits, also by a crash, the last errors are sent first, for at most 2 seconds, with the request
+counts up to the last sample (one a second).
+
+A container stop sends `SIGTERM`. Without a handler for it in your app, or for `SIGINT`, nothing more
+is sent: the handled errors and request counts of the last 10 seconds at most are lost. An uncaught
+error that ends the process is still sent, because the process then goes through its normal exit. In
+your own shutdown handler, stop accepting requests first, then wait for `close()`:
+
+```js
+import { close } from '@pharn-dev/phargus/observatory';
+
+// `server` is your app's HTTP server.
+process.on('SIGTERM', () => {
+  server.close(async () => {
+    await close();
+    process.exit(0);
+  });
+});
+```
+
+`server.close()` waits for every open connection: end long-lived ones, such as WebSockets, yourself.
+
+**As a second process.** `phargus serve` sends the same, next to the live dashboard:
 
 ```bash
 node --import @pharn-dev/phargus/agent app.mjs | PHARGUS_PHARN_KEY=<key> npx phargus serve --repo-root .
 ```
 
-The key alone sends errors and request counts. `--otlp-observatory` also sends metrics and traces with
+The key alone sends errors and request counts. With `phargus serve`, `--otlp-observatory` also sends metrics and traces with
 it, in the `metadata` profile ([`phargus serve`](#phargus-serve), "OpenTelemetry export").
 
-Keep `--repo-root` (or `PHARGUS_REPO_ROOT`) next to the key, pointing at the checkout of the commit
+With `phargus serve`, keep `--repo-root` (or `PHARGUS_REPO_ROOT`) next to the key, pointing at the checkout of the commit
 the app runs. Without it every frame is sent with its function name only, no file or line, so
 pharn.dev cannot match an error to the commit or pull request that caused it, or to a fix run.
 `phargus serve` warns about this once at start, and the dashboard's header counts the requests
 pharn.dev accepted whose errors were all sent without a frame in your own code.
 
-Every 10 seconds it sends one request with the errors seen since the last one: per group the
+Every 10 seconds either one sends one request with the errors seen since the last one: per group the
 class, code, origin (`uncaught`, `rejection`, `handled`), frames (repository-relative path, line,
 column, function name), commit, count, first and last seen, per commit the number of requests it
 served (a count only; from an older agent, a lower bound when it dropped spans), and once the Node.js
-version of `phargus serve`. The request's `user-agent` names the Phargus and Node.js versions. Never the
+version of the process that sends. The request's `user-agent` names the Phargus and Node.js versions. Never the
 message, the stack text, variable values, request paths, headers, host names or absolute paths, nor
 a class name, code or function name that looks like a random token. The payload is built from an allow-list and checked against
 [`docs/schema/production-errors.v1.json`](./docs/schema/production-errors.v1.json). With
@@ -736,8 +785,9 @@ a class name, code or function name that looks like a random token. The payload 
 [`production-errors.v2.json`](./docs/schema/production-errors.v2.json) instead: a random batch id, so
 a request sent twice can be told from two, the Phargus version, and the Node.js version of your app.
 Version 1 is the default. The link speaks HTTPS
-only, follows no redirect, and a slow or failing pharn.dev costs `phargus serve` a counter
-(`pharn.dropped` on its `counts:` line), never your app's requests. The rules are in
+only, follows no redirect, and a slow or failing pharn.dev never delays your app's requests: it costs
+`phargus serve` a counter (`pharn.dropped` on its `counts:` line), and your app at most 2 seconds when
+it exits under the observatory entry. The rules are in
 [`docs/decisions/0001-PHARN-DEV-LINK.md`](./docs/decisions/0001-PHARN-DEV-LINK.md) (Phargus as the
 Node.js client of pharn-observatory:
 [`0003-OBSERVATORY-CLIENT.md`](./docs/decisions/0003-OBSERVATORY-CLIENT.md)), the in-process
@@ -752,7 +802,8 @@ From the app's folder:
 node --import @pharn-dev/phargus/agent app.mjs | PHARGUS_PHARN_KEY=<key> npx phargus serve --repo-root . --repo-subdir apps/web
 ```
 
-`PHARGUS_REPO_SUBDIR` does the same, for `phargus serve` and for `reportNextError` (below). On Vercel,
+`PHARGUS_REPO_SUBDIR` does the same, for `phargus serve`, the observatory entry and `reportNextError`
+(below). On Vercel,
 set it to the project's Root Directory, then look at the paths of the first error: this was not yet
 checked on a real deployment ([`docs/LIMITS.md`](./docs/LIMITS.md) section 8). Leave it unset when the root (`--repo-root`, or
 `reportNextError`'s `root`) is already the root of the repository: the folder is always added, so it
@@ -773,12 +824,35 @@ counter: the count goes with the next error, or on its own at most once a minute
 request count it twice: a Server Action that calls `revalidatePath` or sets a cookie renders its
 page again in the same request, so leave the call out of that action when the page has it.
 
+On a function without Next.js, such as AWS Lambda, wrap the handler:
+
+```ts
+import { wrapHandler } from '@pharn-dev/phargus/pharn';
+
+export const handler = wrapHandler(async (event) => {
+  // your code
+});
+```
+
+Set `PHARGUS_PHARN_KEY` and `PHARGUS_COMMIT` in the function's environment. Phargus reads no commit
+from a variable that Lambda sets, so without `PHARGUS_COMMIT` the errors name none. The wrapper counts
+each invocation, reports an error the handler throws, and waits for the request to end before it
+returns, because Lambda freezes the instance then; it stops waiting 500 ms before the function's
+timeout. The handler's result or error stays the same,
+whatever happens to the request. The handler must be async: one that answers through a callback is not
+supported. A handler that catches its errors itself calls `await reportError(error)` before it returns.
+Nothing of the event or the context is sent. This was not yet checked on AWS itself
+([`docs/LIMITS.md`](./docs/LIMITS.md) section 7).
+
 | Deploy                                                      | Request counts sent, so an error rate is possible    |
 | ----------------------------------------------------------- | ---------------------------------------------------- |
+| A server with `@pharn-dev/phargus/observatory` and a key    | Yes, from the agent's request counter                |
 | A server piped into `phargus serve` with a key              | Yes, from the agent's request counter                |
 | Next.js on a serverless function, code calls `countRequest` | Yes, approximate: the rate can read high or read low |
 | Next.js on a serverless function, `reportNextError` only    | No, errors only                                      |
-| Edge runtime code, or a function without Next.js            | No                                                   |
+| A function without Next.js, handler in `wrapHandler`        | Yes, approximate: the rate can read high or read low |
+| A function without Next.js, `reportError` only              | No, errors only                                      |
+| Edge runtime code, or a function that calls none of these   | No                                                   |
 
 What the count misses or counts twice is in [`docs/LIMITS.md`](./docs/LIMITS.md) section 7.
 

@@ -15,6 +15,8 @@ sends **error locations only**.
    proves it.
    Amended (CORE-1128): the key alone starts no OTLP export; `phargus serve --otlp-observatory` (or
    `PHARGUS_OBSERVATORY=1`) with the key does.
+   Amended (CORE-1126): the entry `@pharn-dev/phargus/observatory` is on with the same setting. Without
+   a key it starts no worker thread and opens no connection.
 2. **No telemetry of any kind.** Phargus never reports its own usage or installs to anyone.
    The link carries the user's errors and counts to the user's own workspace, and nothing else.
    Amended (CORE-1129): a version 2 body names the client and version that built it (`sdk`), so the
@@ -32,6 +34,8 @@ sends **error locations only**.
    allow-list. Which one serverless needs is answered by spike CORE-525: the in-process one,
    built as `reportNextError` (CORE-548) for Next.js `onRequestError`, which hands its request to
    the platform's `waitUntil`.
+   Amended (CORE-1126): a server needs no pipe either. `@pharn-dev/phargus/observatory` runs the
+   collector and the same listener in a worker thread of the application's process.
 6. **The README's first screen does not change.** No account is needed, and none is used unless you
    add a key. The README says nothing about the link until it exists.
 
@@ -121,7 +125,8 @@ added to version 1 before this rule.
   - no key, no connection: `src/pharn/pharn-exporter.integration.test.ts` ("without a key"),
     `src/pharn/next-reporter.integration.test.ts` ("with no key configured"),
     `src/pharn/count-request.integration.test.ts` ("counts nothing and never calls fetch"),
-    `src/cli/serve-pharn.integration.test.ts` and `src/cli/serve-pharn-e2e.integration.test.ts`;
+    `src/cli/serve-pharn.integration.test.ts`, `src/cli/serve-pharn-e2e.integration.test.ts` and
+    `src/observatory/observatory-no-key.integration.test.ts`;
   - the agent entry holds no connection code: `src/release/agent-no-connection.integration.test.ts`;
   - the allow-list, and a message, request path and local variable never sent:
     `src/pharn/pharn-payload.test.ts` and `src/cli/serve-pharn-e2e.integration.test.ts`;

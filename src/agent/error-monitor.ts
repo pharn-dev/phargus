@@ -4,7 +4,7 @@ import { appendFileSync, writeSync } from 'node:fs';
 import type { Writable } from 'node:stream';
 import type { Worker } from 'node:worker_threads';
 import { currentRoute, currentTraceId } from './context.js';
-import { buildErrorRecord, type ErrorOrigin } from './error-record.js';
+import { buildErrorRecord, type ErrorOrigin, type ErrorRecord } from './error-record.js';
 import { encodeNdjsonLine } from './ndjson-exporter.js';
 
 /**
@@ -16,13 +16,21 @@ import { encodeNdjsonLine } from './ndjson-exporter.js';
 export type StdoutWriter = Writable & { writeNow?: (data: Buffer) => boolean };
 
 /** Where an error line goes, and whether it carries the message. */
-export type ErrorTarget = {
+export type LineTarget = {
   /** 'stdout' or an absolute file path, as in the agent config's `output`. */
   output: string;
   /** For 'stdout': the agent's writer on stdout, whose queued bytes a line must not cut into. */
   stdout: StdoutWriter;
   includeMessage: boolean;
 };
+
+/** The in-process mode: takes the record itself, before returning, instead of a line. */
+export type RecordTarget = {
+  record: (record: ErrorRecord) => void;
+  includeMessage: boolean;
+};
+
+export type ErrorTarget = LineTarget | RecordTarget;
 
 /** Times a write that stdout refuses with EAGAIN (a full pipe) is tried again, 1 ms apart. */
 export const STDOUT_RETRIES = 100;
@@ -58,7 +66,7 @@ export function writeFdSync(fd: number, data: Buffer): void {
  * Otherwise (`process.stdout`, whose queued bytes Node holds, or a line part-written) a direct
  * write could land inside a half-written line, so the line is queued behind them instead.
  */
-export function writeLineSync(target: ErrorTarget, line: string): void {
+export function writeLineSync(target: LineTarget, line: string): void {
   if (target.output !== 'stdout') {
     appendFileSync(target.output, line, { mode: 0o600 });
     return;
@@ -73,6 +81,14 @@ export function writeLineSync(target: ErrorTarget, line: string): void {
     return;
   }
   stdout.write(data);
+}
+
+function deliver(target: ErrorTarget, record: ErrorRecord): void {
+  if ('record' in target) {
+    target.record(record);
+  } else {
+    writeLineSync(target, encodeNdjsonLine(record));
+  }
 }
 
 /** Node's `origin` argument of `uncaughtExceptionMonitor`, as an error line's `origin`. */
@@ -127,7 +143,7 @@ export function createErrorMonitor(onFailure: (err: unknown) => void): ErrorMoni
       route: currentRoute(),
       includeMessage: to.includeMessage,
     });
-    writeLineSync(to, encodeNdjsonLine(record));
+    deliver(to, record);
   };
   const onUncaught = (error: unknown, origin: string): void => {
     contain(() => {

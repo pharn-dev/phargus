@@ -62,7 +62,7 @@ the agent" constraint is the killer adoption feature — never compromise it.**
 
 ## Architecture
 
-One npm package (`@pharn-dev/phargus`) with nine modules under `src/`, each exposed as a subpath
+One npm package (`@pharn-dev/phargus`) with eleven modules under `src/`, each exposed as a subpath
 export (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`, …), plus the CLI (`src/cli`, the
 `phargus` executable via `package.json` `bin`, ESM-only and not an `exports` subpath):
 
@@ -78,6 +78,8 @@ phargus/
 │   ├── pharn/          # @pharn-dev/phargus/pharn — opt-in link sending error groups to pharn.dev
 │   ├── express/        # @pharn-dev/phargus/express — opt-in Express middlewares: route template, handled errors
 │   ├── fastify/        # @pharn-dev/phargus/fastify — opt-in Fastify plugin: route template, handled errors
+│   ├── observatory/    # @pharn-dev/phargus/observatory — opt-in: agent, collector and pharn link in one process
+│   ├── hono/           # @pharn-dev/phargus/hono — opt-in Hono error handler (Node.js): handled errors, route template
 │   ├── cli/            # `phargus serve`: collector + dashboard (+ rules, OTLP, pharn link) on the agent's stdout
 │   ├── shared/         # Node-core helpers for more than one module (not an exports subpath)
 │   └── release/        # release-pipeline tests (public API surface, publish workflow)
@@ -117,7 +119,8 @@ phargus/
   (`docs/schema/production-errors.v1.json`), plus the payload builder and sender for in-process use,
   and `reportNextError`, the in-process reporter for Next.js `onRequestError` on a serverless function
   (an error at once and its repeats within a second as one count, handed to `waitUntil`; importing it
-  starts no sampler or tracing). Node core only, outside the agent.
+  starts no sampler or tracing), and `reportError` and `wrapHandler`, the same for any other function
+  (AWS Lambda first), awaited before the handler returns. Node core only, outside the agent.
 - **express** — optional. Two Express middlewares that run in the monitored process: `requestMiddleware`
   records the matched route's pattern on the request's span and errors (`route`), `errorMiddleware`
   passes errors to `captureError`. The contract for further framework integrations is in
@@ -125,6 +128,14 @@ phargus/
 - **fastify** — optional. One Fastify plugin that runs in the monitored process, `phargusPlugin`: it
   records the matched route's template on the request's span and errors (`route`) and reports each
   error Fastify passes to `onError` hooks as `captureError` does. Same contract as `express`.
+- **hono** — optional. `errorHandler(routePath, handler?)` for Hono's `app.onError`, in the monitored
+  process, on Node.js with `@hono/node-server`: it reports the error as `captureError` does, records the
+  matched route's template on the failed request's span and error (`route`), then answers as the app
+  would without it. Same contract as `express`.
+
+- **observatory** — optional. The pharn.dev link inside a server's process, off until
+  `PHARGUS_PHARN_KEY` is set: starts the agent with an output in memory instead of stdout, and runs the
+  collector and the pharn exporter in one worker thread for the life of the process.
 
 ### Dependency boundaries
 
@@ -137,12 +148,16 @@ phargus/
   output. `src/plugin-runner` reads aggregated data only.
 - `src/analyzer` is pure CPU work in Worker Threads with no app coupling. The one in-process
   exception is `mapErrorFramesInProcess` (CORE-550), which maps Next.js frames in a serverless
-  function's own process, as `ARCHITECTURE.md` says.
+  function's own process, as `ARCHITECTURE.md` says; `src/observatory` calls it in its worker thread.
 - OTel export lives in an opt-in adapter outside the agent core; so does the pharn.dev link
   (`src/pharn`). The built agent holds no code that opens a connection (a test reads it).
 - `src/express` and `src/fastify` import agent files only, never their framework or its types (an ESLint
   rule enforces this). Express and Fastify are dev dependencies, for the tests and
   `examples/fastify-app`.
+- `src/observatory` imports Node core, agent files (never `agent/auto.js`), the collector, analyzer,
+  pharn and `src/shared` only (an ESLint rule enforces this); nothing imports it.
+- `src/hono` follows the same rule: never Hono or its types. The app passes in `routePath`. Hono and
+  `@hono/node-server` are dev dependencies, for its tests.
 - `src/cli` imports Node core, the collector, dashboard, analyzer, otel, pharn and plugin-runner
   entrypoints, and `src/shared` only (the analyzer for error frame symbolization, which the
   collector takes as a function; otel for the opt-in OTLP export, created only with an endpoint or the
@@ -201,7 +216,7 @@ These aren't bolted on — each is load-bearing in the design:
 - `node:async_hooks` is imported in exactly one file, `src/agent/context.ts`, and only for
   `AsyncLocalStorage`. **Nowhere else imports from `async_hooks` directly.**
 - Every Worker Thread or sandbox child file under `src/` lives in a `src/<module>/workers/`
-  subdirectory (`src/analyzer/workers/`, `src/plugin-runner/workers/`). Never inline,
+  subdirectory (`src/analyzer/workers/`, `src/plugin-runner/workers/`, `src/observatory/workers/`). Never inline,
   `eval`-based workers.
 - A test-only worker lives in `src/<module>/fixtures/`, which the build excludes.
 - Stream pipelines always use `stream/promises` `pipeline()` — **never `.pipe()`**.
