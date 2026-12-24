@@ -758,8 +758,9 @@ Only the frame mapping in section 8 was checked on Vercel itself.
     a process warning, once per failure streak) and not sent. Its count is not sent either: the
     payload schema has no field for it, so pharn.dev cannot tell that errors are missing.
   - **Some failures lose the errors.** After a network error, a timeout, a 5xx, a 408 or a 429 the
-    errors of that request are held and sent again. After any other failure (a redirect, a 400, a 401
-    or another 4xx) they are lost.
+    errors of that request are held and sent again, unless 50 other errors are waiting by then: those
+    that no longer fit are lost, and the report of the failure says how many. After any other failure
+    (a redirect, a 400, a 401 or another 4xx) they are lost.
   - **A request that timed out can be counted twice.** The instance cannot tell whether the intake
     took it first, so its errors and counts are sent again, in a new body.
 - **Which deploys have an error rate.** One whose request counts are sent: a server piped into

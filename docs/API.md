@@ -1221,9 +1221,11 @@ payload's `traffic`.
 
 **Bursts.** Each instance limits what it sends:
 
-- The first error of a kind (one class, code and stack) leaves at once. Its repeats within the
-  next second leave together when that second ends, as one group with their `count`, `firstSeen` and
-  `lastSeen`. The promise handed to `waitUntil` for a repeat lasts until then.
+- The first error of a kind (one class, code and stack) leaves at once. Its repeats leave together
+  when the running second ends, as one group with their `count`, `firstSeen` and `lastSeen`. The
+  promise handed to `waitUntil` for a repeat lasts until then. The second is one per instance and
+  starts with the first error after the last one ended, so an error first seen late in it has a
+  shorter one. A request that leaves earlier, for another error, takes the repeats counted so far.
 - At most 10 requests are in flight. An error past that is held and counted, and leaves with the next
   request.
 - After a network error, a timeout, a 5xx, a 408 or a 429 the errors of that request are held again,
