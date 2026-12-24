@@ -73,7 +73,8 @@ The `user-agent` header of each request names the Phargus and Node.js versions a
 
 - The error message. Amended (CORE-1136): never in the `production-errors` body. A redacted message
   leaves only on the content path, to an address the operator names, and only with
-  `PHARGUS_PHARN_MESSAGES` on ([`0003`](./0003-OBSERVATORY-CLIENT.md), item 5).
+  `PHARGUS_PHARN_MESSAGES` on under `phargus serve`, or from a `createPharnContentExporter` created in
+  code, which does not read that switch ([`0003`](./0003-OBSERVATORY-CLIENT.md), item 5).
 - The raw stack text.
 - Variable values.
 - The request path or query (spans keep the path raw, `src/agent/http-tracing.ts`).

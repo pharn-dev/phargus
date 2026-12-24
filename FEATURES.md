@@ -224,9 +224,11 @@ Status legend:
   waited for before the handler returns, by the wrapper where there is one, since the instance is
   frozen then (CORE-1152).
 - ✅ Redacted error messages, off by default: with `PHARGUS_PHARN_MESSAGES=1`, a key and
-  `PHARGUS_PHARN_CONTENT_URL`, `phargus serve` sends at most one message per error group every 10 s to
-  that address, as OTLP log records with the group's signature and commit. Known secrets and long
-  numbers are masked, other identifiers become HMAC ids (CORE-1136).
+  `PHARGUS_PHARN_CONTENT_URL`, and the app run with `PHARGUS_ERROR_MESSAGES=1`, `phargus serve` sends
+  the first message of each error group in each 10 s window to that address, as OTLP log records with
+  the group's signature and commit. Known secrets, labelled values and long numbers are masked, and most
+  other identifiers become HMAC ids. Some stay readable, such as a user name of plain letters:
+  [`docs/LIMITS.md`](./docs/LIMITS.md) §6 (CORE-1136).
 
 ## 5. Dashboard
 

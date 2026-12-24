@@ -313,7 +313,7 @@ export async function runServe(
   }
   if (messages !== undefined) {
     write(
-      `sending redacted error messages to ${messages.origin} (PHARGUS_PHARN_MESSAGES is on): at most one per error group every 10 s, from an app run with PHARGUS_ERROR_MESSAGES=1`,
+      `sending redacted error messages to ${messages.origin} (PHARGUS_PHARN_MESSAGES is on): the first of each error group in each 10 s window, from an app run with PHARGUS_ERROR_MESSAGES=1`,
     );
   }
   if (options.otlp !== undefined) {

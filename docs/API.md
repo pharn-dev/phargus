@@ -1199,22 +1199,32 @@ object:
 `PharnContentExporter`; subscribe and close it like `createPharnExporter`'s. It sends the messages the
 collector has, so the app must run with `PHARGUS_ERROR_MESSAGES=1`. `phargus serve` creates one only with
 `PHARGUS_PHARN_MESSAGES=1` (or `true`), `PHARGUS_PHARN_KEY` and `PHARGUS_PHARN_CONTENT_URL` all set. The
-switch without a key or a usable address exits 2; the address alone does nothing. It then prints one
-line at start and adds `pharn.messagesSent` and `pharn.messagesDropped` to the `counts:` line.
+switch without a key or a usable address exits 2. So does an address equal to `PHARGUS_PHARN_URL` or its
+default. The address alone does nothing. With all three set, `phargus serve` prints one line at start
+and adds `pharn.messagesSent` and `pharn.messagesDropped` to the `counts:` line. An exporter you create
+in code does not read the switch.
 
-- `key` (required) — sent as `Authorization: Bearer <key>`, and the key of the ids below.
+- `key` (required) — sent as `Authorization: Bearer <key>`, and the key of the ids below. The endpoint
+  therefore holds both the ids and the key that makes them. Whoever runs it can recover any value from a
+  small set by trying them all: an IPv4 address, a numeric id or a short phone number, an email from a
+  list.
 - `url` (required) — the full address to post to; there is no default. `https:`, or `http:` to a
-  loopback host, without a username or password.
+  loopback host, without a username or password. `DEFAULT_PHARN_URL` is refused: it takes error groups
+  only.
 - `timeoutMs` — per-request timeout (default 10000).
 - `onError(error)` — as for `createPharnExporter`.
 
-The first message of each group (signature and commit) in 10 s is redacted and queued; its repeats are
-skipped and not counted. At most 100 groups are taken per 10 s. What is queued leaves every 10 s, up to
-100 messages in one request, one request at a time, with 2 more attempts after a network error, a
-timeout, a 429, 502, 503 or 504. The queue holds 1000 messages and drops the oldest; `close()` waits at
-most 2 s. `sent` counts the messages of requests the endpoint accepted whole. `dropped` counts those not
-delivered: past the 100 groups, of an error the payload above cannot carry, dropped from the queue, in a
-failed request, or rejected by the endpoint in a partial success.
+The first message of each group (signature and commit) in each 10 s window is redacted and queued; its
+repeats in that window are skipped and not counted. There is one window for all groups, and it starts
+with the first message after the last one ended. So a group seen at the end of a window and at the start
+of the next sends two messages. At most 100 groups are taken per window. What is queued leaves after
+10 s, or as soon as 100 messages wait, up to 100 in one request, one request at a time. A network error,
+a timeout, a 429, 502, 503 or 504 gets up to 2 more attempts. They stop early when the answer's
+`Retry-After` is longer than `timeoutMs`, and when `close()` is called. The queue holds 1000 messages
+and drops the oldest; `close()` waits at most 2 s. `sent` counts the messages of requests the endpoint
+accepted whole. `dropped` counts those not delivered: past the 100 groups, of an error the payload above
+cannot carry, dropped from the queue, in a failed request, or rejected by the endpoint in a partial
+success.
 
 The body is OTLP/HTTP JSON logs, not compressed, with these fields only and one `resourceLogs` entry per
 message. `phargus.error.signature`, `exception.type` and the commit are the `signature`, `class` and
@@ -1260,20 +1270,29 @@ message. `phargus.error.signature`, `exception.type` and the commit are the `sig
 }
 ```
 
-Redaction reads the first 512 characters of a message (its last word is left out when the message is
-that long) and applies these rules in order:
+Redaction reads the first 512 characters of a message. It removes characters that do not show, such as
+zero-width ones and soft hyphens, and writes the rest in their plain form (Unicode NFKC: a full-width
+`ｐ` becomes `p`). When the message is that long, its last word is left out, with the groups of digits
+before it. These rules then apply in order:
 
-1. A PEM private key, the rest of the line after `authorization:` or `cookie:` (also `set-cookie`,
-   `proxy-authorization`), the word after `Bearer` or `Basic`, and a URL with a username or password
-   become `[secret]`.
-2. So does the value after a label such as `password`, `secret`, `token`, `api key`, `credentials`,
-   `session`, `signature`, `pin` or `otp` and a `:`, `=` or `=>`: a quoted value whole, any other up to
-   the next space.
-3. Nine or more digits, in a row or in groups, become `[number]`.
-4. A word that starts like a known key (`sk-`, `ghp_`, `AKIA`, `eyJ` and others) or looks like a random
+1. These become `[secret]`: a PEM private key; what follows `authorization` or `cookie` (also
+   `proxy-authorization`, `set-cookie`) and a sign, to the end of the line and over the indented lines
+   after it; the word after `Bearer` or `Basic`, also in quotes or after a `:`; a URL with a username or password.
+2. So does the value after a label and a sign. A label is a word that holds `pass`, `pwd`, `secret`,
+   `token`, `key`, `user`, `login`, `email`, `e-mail`, `credential`, `session` or `signature`, or that
+   has `auth`, `sid`, `pin`, `otp`, `cvv`, `cvc` or `pw` with no letter or digit before it. The words `id` or
+   `name` may follow it. A sign is `:`, `=`, `=>` or `->`, after the label or its closing quote or
+   bracket. A quoted value is masked up to its closing quote, any other to the end of the line and over
+   the indented lines after it.
+3. Nine or more digits become `[number]`: in a row, in groups with up to 6 spaces, dashes or parentheses
+   between them, or with a comma between them.
+4. What is left is read word by word. A URL is one word, up to a space, a quote or an angle bracket. A
+   word that starts like a known key (`sk-`, `ghp_`, `AKIA`, `eyJ` and others) or looks like a random
    token becomes `[secret]`.
-5. A word of letters (with `_ $ # . -`, up to 40 characters) and a number of up to 5 digits, also with a
-   fraction, `%` or a unit such as `ms` or `MB`, stay.
+5. A word of letters stays, also with `_ $ # -` in it, up to 40 characters. It does not stay with a dot
+   inside, or when a run of the letters A to Z in it looks random: 20 or more with no capital or only a
+   first one, 16 or more capitals and nothing else, or 12 or more of which over a quarter are capitals.
+   A number of up to 5 digits stays, also with a fraction, `%` or a unit such as `ms` or `MB`.
 6. Every other word becomes `[id:…]`: the first 12 hex digits of its HMAC-SHA256 with `key`. The same
    value has the same id under one key, so an email address, an IP address or a UUID can be followed
    from one error to another without being shown.
@@ -1304,7 +1323,8 @@ so the function is not frozen mid-send; where there is none, it runs on its own,
 `fetch` call runs inside the hook. Importing `@pharn-dev/phargus/pharn` starts no sampler and no
 request tracing (only `@pharn-dev/phargus/agent` does), so on a function the reporter costs nothing
 until a request fails. `request` and `context` are accepted so the hook's arguments pass straight
-through; nothing of them is sent (no path, header or route). Covered by
+through; nothing of them is sent (no path, header or route). `reportNextError` never sends the
+error's message, redacted or not: `PHARGUS_PHARN_MESSAGES` does nothing here. Covered by
 [`examples/nextjs-app`](../examples/nextjs-app/README.md#on-a-serverless-function):
 
 ```ts
@@ -1429,7 +1449,8 @@ export const handler = wrapHandler(async (event: { orderId: string }) => {
   invocation a minute or more after the first unsent one. Do not call `countRequest()` in a wrapped
   handler, or the invocation is counted twice.
 - **Payload**: what `reportNextError` sends, origin `handled`. Nothing of the event or the context is
-  sent. Without a key nothing is counted and `fetch` is never called.
+  sent. It never sends a message, redacted or not: `PHARGUS_PHARN_MESSAGES` does nothing here. Without a
+  key nothing is counted and `fetch` is never called.
 - **Options** are those of `reportNextError` above, in `ErrorReporterOptions`. Set the commit in
   `PHARGUS_COMMIT`: none of the platform variables Phargus reads is Lambda's.
 - **Async handlers only.** A handler that answers through a callback is refused by the types. With
@@ -1460,7 +1481,8 @@ Outside a wrapped handler it waits for the request to end. It does not see the c
 a handler wrapped with `wrapHandler` its promise resolves at once, and the wrapper waits for the request
 when the handler ends, within the limits above. Report an error there or throw it, not both: that counts
 it twice. `reportError` counts no invocation. "Bursts" above applies to both functions, except that no
-repeat waits past the end of the handler.
+repeat waits past the end of the handler. `reportError` never sends a message, redacted or not:
+`PHARGUS_PHARN_MESSAGES` does nothing here.
 
 What the count misses or counts twice is in [`LIMITS.md`](./LIMITS.md) section 7.
 
@@ -1510,7 +1532,8 @@ It exports no types.
 
 The commit comes from the variables the agent reads. The agent's own settings apply too, with three
 differences: `output` is ignored, except that `none` turns everything off; error messages are never
-recorded; and no span is written. Error frames are mapped in the worker thread, as
+recorded; and no span is written. This mode never sends a message, redacted or not:
+`PHARGUS_PHARN_MESSAGES` does nothing here. Error frames are mapped in the worker thread, as
 `mapErrorFramesInProcess` does.
 
 On the process's exit, also after an uncaught error, it blocks for at most 2 seconds while the thread

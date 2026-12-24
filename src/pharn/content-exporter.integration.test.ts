@@ -8,6 +8,7 @@ import { MESSAGE_MARKERS } from './fixtures/message-markers.js';
 import {
   createPharnContentExporter,
   createPharnExporter,
+  DEFAULT_PHARN_URL,
   type PharnContentExporter,
   type PharnPayload,
 } from './index.js';
@@ -331,6 +332,38 @@ describe('createPharnContentExporter: failures', () => {
     expect([link.sent, link.dropped]).toEqual([0, 2]);
     expect(errors[0]?.message).toMatch(/rejected 2 span\(s\), data point\(s\) or log record\(s\)$/);
   });
+
+  it('follows no redirect: the other origin gets no request', async () => {
+    const other = await startIntake();
+    exporters.push(other);
+    intake.respond((res) => res.writeHead(307, { location: other.url }).end());
+    const link = exporter();
+    link.listener.error?.(errorOf('load', 'failed'));
+    await link.flush();
+    expect([intake.requests.length, other.requests.length]).toEqual([1, 0]);
+    expect([link.sent, link.dropped]).toEqual([0, 1]);
+    expect(errors.map(({ message }) => message)).toEqual([
+      `pharn.dev messages: OTLP export to ${link.origin} failed: redirect (status 307) not followed`,
+    ]);
+  });
+
+  it('counts every message of a long burst and holds at most 1000', async () => {
+    intake.respond(() => undefined);
+    const advance = movableClock();
+    const link = exporter();
+    const windows = 15;
+    for (let w = 0; w < windows; w += 1) {
+      for (let n = 0; n < 100; n += 1) {
+        link.listener.error?.(errorOf(`fn${String(w)}_${String(n)}`, 'failed'));
+      }
+      // 100 are in the request that gets no answer, at most 1000 wait, the oldest of the rest are gone.
+      expect(link.dropped).toBe(Math.max(0, w * 100 - 1000));
+      advance(10_000);
+    }
+    await link.close();
+    expect(intake.requests).toHaveLength(1);
+    expect([link.sent, link.dropped]).toEqual([0, windows * 100]);
+  }, 15_000);
 });
 
 describe('createPharnContentExporter: options', () => {
@@ -345,6 +378,9 @@ describe('createPharnContentExporter: options', () => {
     expect(create(KEY, undefined)).toThrow(/url/);
     for (const url of ['http://content.example/v1/logs', 'https://user:pw@content.example/']) {
       expect(create(KEY, url)).toThrow(/^pharn: url must (?!.*content\.example)/);
+    }
+    for (const url of [DEFAULT_PHARN_URL, `${DEFAULT_PHARN_URL}/`, `${DEFAULT_PHARN_URL}?x=1`]) {
+      expect(create(KEY, url)).toThrow(/^pharn: url must not be DEFAULT_PHARN_URL/);
     }
     expect(fetchSpy).not.toHaveBeenCalled();
   });

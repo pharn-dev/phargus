@@ -103,13 +103,15 @@ Environment:
                          batch id and the Phargus version and names the app's Node.js version
                          instead of this process's.
   PHARGUS_PHARN_MESSAGES 1 or true also sends error messages, redacted in this process, to
-                         PHARGUS_PHARN_CONTENT_URL: at most one per error group every 10 s, as
-                         OTLP log records with the key. Off by default. Needs PHARGUS_PHARN_KEY,
-                         and an app run with PHARGUS_ERROR_MESSAGES=1. Redaction is best effort:
-                         names, and secrets of letters only with no label, stay.
+                         PHARGUS_PHARN_CONTENT_URL: the first of each error group in each 10 s
+                         window, as OTLP log records with the key. Off by default. Needs
+                         PHARGUS_PHARN_KEY, and an app run with PHARGUS_ERROR_MESSAGES=1.
+                         Redaction is best effort: names, and secrets of plain letters with no
+                         label such as "password:", stay (docs/LIMITS.md section 6).
   PHARGUS_PHARN_CONTENT_URL
                          The full address for them, with no default; https:, or http: to a
-                         loopback host. Alone it does nothing.
+                         loopback host, and not the address in PHARGUS_PHARN_URL or its default.
+                         Alone it does nothing.
   PHARGUS_OBSERVATORY    1 or true does what --otlp-observatory does; 0 or false turns it off.
   PHARGUS_OBSERVATORY_URL
                          Base address for it (default ${DEFAULT_OBSERVATORY_URL});

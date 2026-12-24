@@ -36,8 +36,9 @@ Phargus is the Node.js client of pharn-observatory, and it stays **one package**
    when the project has opted in for that signal on pharn.dev, redacted in the process first.
    Phargus reads the opt-in from pharn.dev and fails closed: unknown means tier M only
    (CORE-1137). Partly built (CORE-1136): `phargus serve` sends redacted error messages with
-   `PHARGUS_PHARN_MESSAGES` on, the key, and an address in `PHARGUS_PHARN_CONTENT_URL`. Until CORE-1137
-   that local switch alone decides, and the address has no default.
+   `PHARGUS_PHARN_MESSAGES` on, the key, and an address in `PHARGUS_PHARN_CONTENT_URL`. In code,
+   `createPharnContentExporter` sends them too; creating it is the opt-in, and it does not read the
+   switch. Until CORE-1137 these local choices alone decide, and the address has no default.
 6. **The error contract stays here.** `docs/schema/` is the source of the closed error shape; the
    observatory's other clients produce the same shape, and pharn-app vendors a byte-equal copy. A
    closed schema changes only by a new version, and the receiver accepts the previous version for at

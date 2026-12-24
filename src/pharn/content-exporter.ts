@@ -5,10 +5,11 @@ import { createOtlpBatchQueue } from '../otel/otlp-batch-queue.js';
 import { msToUnixNano } from '../otel/otlp-metrics.js';
 import { revisionAttributes } from '../otel/otlp-resource.js';
 import type { OtlpKeyValue } from '../otel/otlp-types.js';
+import { isSameEndpoint } from '../shared/same-endpoint.js';
 import { USER_AGENT } from '../shared/sdk.js';
 import { toPayloadGroup } from './payload.js';
 import { redactMessage } from './redact-message.js';
-import { checkSenderOptions, type PharnSenderOptions } from './sender.js';
+import { checkSenderOptions, DEFAULT_PHARN_URL, type PharnSenderOptions } from './sender.js';
 
 // Redacted error messages, apart from the pharn.dev payload, which never carries one (CORE-1136,
 // decisions 0001 and 0003). Off unless the caller creates this exporter.
@@ -16,7 +17,7 @@ import { checkSenderOptions, type PharnSenderOptions } from './sender.js';
 export type PharnContentExporterOptions = PharnSenderOptions & {
   /**
    * The full address the log records are posted to; there is no default. `https:`, or `http:` to a
-   * loopback host, without a username or password.
+   * loopback host, without a username or password. Not DEFAULT_PHARN_URL.
    */
   url: string;
   /**
@@ -46,7 +47,10 @@ export type PharnContentExporter = {
   close(): Promise<void>;
 };
 
-/** One message per group in this long, and how often what is waiting is sent. */
+/**
+ * The length of a window, one for all groups: the first message of each group in it is sent. Also how
+ * long a message waits at most for a full request.
+ */
 const WINDOW_MS = 10_000;
 const MAX_WINDOW_GROUPS = 100;
 const MAX_QUEUE = 1000;
@@ -115,15 +119,19 @@ function toContentRecord(
 
 /**
  * A collector listener that sends redacted error messages as OTLP/HTTP JSON log records: the first of
- * each group (signature and commit) every WINDOW_MS, at most MAX_WINDOW_GROUPS groups. A message is
- * redacted before it is queued, so none waits in memory as it was. The queue is bounded and drops its
- * oldest; `listener.error` is synchronous and never waits on the network. Throws a TypeError or
- * RangeError for a bad option, also for a missing key or address, naming it but never its value.
+ * each group (signature and commit) in each WINDOW_MS window, for at most MAX_WINDOW_GROUPS groups in
+ * one. A message is redacted before it is queued, so none waits in memory as it was. The queue is
+ * bounded and drops its oldest; `listener.error` is synchronous and never waits on the network. Throws
+ * a TypeError or RangeError for a bad option, also for a missing key or address, naming it but never
+ * its value.
  */
 export function createPharnContentExporter(
   options: PharnContentExporterOptions,
 ): PharnContentExporter {
   const { key, url, origin, timeoutMs } = checkSenderOptions(options, options.url);
+  if (isSameEndpoint(new URL(url), new URL(DEFAULT_PHARN_URL))) {
+    throw new TypeError('pharn: url must not be DEFAULT_PHARN_URL, which takes error groups only');
+  }
   const { onError } = options;
   let dropped = 0;
   /** The groups seen since `windowStart`. */

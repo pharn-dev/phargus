@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_PHARN_URL } from '../pharn/index.js';
 import { parseServeArgs, UsageError, type ServeOptions } from './args.js';
 import { USAGE } from './usage.js';
 
@@ -58,6 +59,15 @@ describe('phargus serve: the switch for redacted error messages (CORE-1136)', ()
   const ALL = { PHARGUS_PHARN_KEY: 'test-key', ...URL_SET };
   const contentUrl = (env: NodeJS.ProcessEnv): string | undefined =>
     serveOptions(['serve'], env).pharnContentUrl;
+  const refusal = (env: NodeJS.ProcessEnv): string => {
+    try {
+      contentUrl(env);
+    } catch (error) {
+      expect(error).toBeInstanceOf(UsageError);
+      return (error as Error).message;
+    }
+    throw new Error('expected a usage error');
+  };
 
   it('is off without the switch, and an address alone does nothing, not even a bad one', () => {
     expect(contentUrl(ALL)).toBeUndefined();
@@ -80,15 +90,6 @@ describe('phargus serve: the switch for redacted error messages (CORE-1136)', ()
   });
 
   it('refuses any other switch value, a missing key and a missing or bad address, never quoting it', () => {
-    const refusal = (env: NodeJS.ProcessEnv): string => {
-      try {
-        contentUrl(env);
-      } catch (error) {
-        expect(error).toBeInstanceOf(UsageError);
-        return (error as Error).message;
-      }
-      throw new Error('expected a usage error');
-    };
     expect(refusal({ ...ALL, PHARGUS_PHARN_MESSAGES: 'yes' })).toBe(
       'PHARGUS_PHARN_MESSAGES must be 1, true, 0 or false',
     );
@@ -109,6 +110,32 @@ describe('phargus serve: the switch for redacted error messages (CORE-1136)', ()
         'PHARGUS_PHARN_MESSAGES needs an address: set PHARGUS_PHARN_CONTENT_URL to an https: URL, or http: to a loopback host, without a username or password',
       );
     }
+  });
+
+  it('refuses the address error groups go to, configured or default, never quoting it', () => {
+    const errors = 'https://errors.example/intake';
+    for (const [pharnUrl, url] of [
+      [undefined, DEFAULT_PHARN_URL],
+      ['', `${DEFAULT_PHARN_URL}/`],
+      [errors, errors],
+      [errors, `${errors}/?x=1`],
+      [errors, DEFAULT_PHARN_URL],
+    ]) {
+      const env = { ...ALL, PHARGUS_PHARN_URL: pharnUrl, PHARGUS_PHARN_CONTENT_URL: url };
+      expect(refusal({ ...env, PHARGUS_PHARN_MESSAGES: '1' })).toBe(
+        'PHARGUS_PHARN_CONTENT_URL must not be the address error groups go to (PHARGUS_PHARN_URL or its default)',
+      );
+      expect(contentUrl(env)).toBeUndefined();
+    }
+    const other = 'https://errors.example/messages';
+    expect(
+      contentUrl({
+        ...ALL,
+        PHARGUS_PHARN_MESSAGES: '1',
+        PHARGUS_PHARN_URL: errors,
+        PHARGUS_PHARN_CONTENT_URL: other,
+      }),
+    ).toBe(other);
   });
 
   it('takes no flag for it', () => {

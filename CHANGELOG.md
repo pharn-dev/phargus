@@ -48,11 +48,12 @@ All notable changes to Phargus are recorded here. The format follows
 - `phargus serve` can send redacted error messages to an address you name, as OTLP log records linked
   to the error group's signature and commit. It is off until `PHARGUS_PHARN_MESSAGES=1`,
   `PHARGUS_PHARN_KEY` and `PHARGUS_PHARN_CONTENT_URL` are all set, and the app must run with
-  `PHARGUS_ERROR_MESSAGES=1`. Words and short numbers stay; known secrets and long numbers are masked;
-  everything else becomes an id, an HMAC with your key. Redaction is best effort: `docs/LIMITS.md` §6
-  lists what it lets through. At most one message per error group leaves every 10 s, and the
-  `production-errors` payload is unchanged. In code: `createPharnContentExporter` in
-  `@pharn-dev/phargus/pharn` (CORE-1136).
+  `PHARGUS_ERROR_MESSAGES=1`. Words and short numbers stay; known secrets, labelled values and long
+  numbers are masked; everything else becomes an id, an HMAC with your key, which the endpoint also
+  gets. Redaction is best effort: `docs/LIMITS.md` §6 lists what it lets through. The first message of
+  each error group in each 10 s window leaves, and the `production-errors` payload is unchanged. In
+  code: `createPharnContentExporter` in `@pharn-dev/phargus/pharn`, which does not read the switch
+  (CORE-1136).
 
 ### Changed
 

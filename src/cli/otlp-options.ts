@@ -1,5 +1,7 @@
+import { DEFAULT_PHARN_URL } from '../pharn/index.js';
 import { isHttpsOrLoopback } from '../shared/https-or-loopback.js';
 import { PHARN_KEY_VARIABLE } from '../shared/pharn-key.js';
+import { isSameEndpoint } from '../shared/same-endpoint.js';
 import { UsageError } from './usage-error.js';
 
 /**
@@ -16,6 +18,7 @@ const OBSERVATORY_VARIABLE = 'PHARGUS_OBSERVATORY';
 const OBSERVATORY_URL_VARIABLE = 'PHARGUS_OBSERVATORY_URL';
 const MESSAGES_VARIABLE = 'PHARGUS_PHARN_MESSAGES';
 const CONTENT_URL_VARIABLE = 'PHARGUS_PHARN_CONTENT_URL';
+const PHARN_URL_VARIABLE = 'PHARGUS_PHARN_URL';
 
 /** The one place `phargus serve` sends OTLP to. */
 export type OtlpDestination = {
@@ -87,7 +90,8 @@ function parseSwitch(name: string, value: string | undefined): boolean {
 /**
  * Where `phargus serve` posts redacted error messages (CORE-1136), or undefined (nowhere) unless
  * `PHARGUS_PHARN_MESSAGES` is on: an address alone turns nothing on. The switch needs a pharn.dev key
- * and an address, which has no default. Throws a UsageError that names the setting, never its value.
+ * and an address, which has no default. It must not be the address error groups go to. Throws a
+ * UsageError that names the setting, never its value.
  */
 export function resolveContentUrl(env: NodeJS.ProcessEnv): string | undefined {
   if (!parseSwitch(MESSAGES_VARIABLE, env[MESSAGES_VARIABLE])) return undefined;
@@ -99,6 +103,15 @@ export function resolveContentUrl(env: NodeJS.ProcessEnv): string | undefined {
     throw new UsageError(
       `${MESSAGES_VARIABLE} needs an address: set ${CONTENT_URL_VARIABLE} to an https: URL, or http: to a loopback host, without a username or password`,
     );
+  }
+  for (const address of [DEFAULT_PHARN_URL, env[PHARN_URL_VARIABLE] ?? '']) {
+    // A bad PHARGUS_PHARN_URL is refused later, by the link itself.
+    const errors = parseUrl(address);
+    if (errors !== undefined && isSameEndpoint(url, errors)) {
+      throw new UsageError(
+        `${CONTENT_URL_VARIABLE} must not be the address error groups go to (${PHARN_URL_VARIABLE} or its default)`,
+      );
+    }
   }
   return url.href;
 }

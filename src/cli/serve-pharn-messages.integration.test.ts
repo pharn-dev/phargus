@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, tempDir, waitFor } from '../../test/support.js';
+import { cleanup, makeSample, tempDir, waitFor } from '../../test/support.js';
 import { encodeNdjsonLine } from '../agent/ndjson-exporter.js';
 import { schemaErrors, startIntake, type Intake } from '../pharn/fixtures/intake.js';
 import type { PharnPayload } from '../pharn/index.js';
@@ -31,8 +31,11 @@ afterEach(async () => {
   await Promise.all(intakes.splice(0).map((started) => started.close()));
 });
 
-/** What an app run with PHARGUS_ERROR_MESSAGES=1 writes: 3 errors in 2 groups, with their messages. */
-function writeCapture(): string {
+/**
+ * What an app run with PHARGUS_ERROR_MESSAGES=1 writes: 3 errors in 2 groups, with their messages.
+ * `extra` lines go right after the header.
+ */
+function writeCapture(extra: object[] = []): string {
   const path = join(tempDir('phargus-serve-messages-'), 'capture.ndjson');
   const now = Date.now();
   const error = (n: number, fn: string, message: string): object => ({
@@ -46,6 +49,7 @@ function writeCapture(): string {
   });
   const lines = [
     { type: 'header', pid: 7, nodeVersion: '22.18.0', commit: COMMIT },
+    ...extra,
     error(0, 'load', 'marker words for alice@example.com'),
     error(1, 'load', 'marker words for bob@example.com'),
     error(2, 'save', 'marker failure, password: hunter'),
@@ -122,6 +126,15 @@ describe('phargus serve and redacted error messages', () => {
       { PHARGUS_PHARN_KEY: KEY },
       /PHARGUS_PHARN_MESSAGES needs an address: set PHARGUS_PHARN_CONTENT_URL/,
     ],
+    [
+      'the address of the error groups',
+      {
+        PHARGUS_PHARN_KEY: KEY,
+        PHARGUS_PHARN_URL: 'http://127.0.0.1:9/intake',
+        PHARGUS_PHARN_CONTENT_URL: 'http://127.0.0.1:9/intake',
+      },
+      /PHARGUS_PHARN_CONTENT_URL must not be the address error groups go to/,
+    ],
   ])('AC-1: with the switch on and %s, exits with 2 and sends nothing', async (_what, env, why) => {
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
@@ -159,7 +172,7 @@ describe('phargus serve and redacted error messages', () => {
       `sending error groups to ${originOf(errors)} (PHARGUS_PHARN_KEY is set): class, code, origin, frames, commit and counts, never messages`,
     );
     expect(lines).toContain(
-      `sending redacted error messages to ${originOf(content)} (PHARGUS_PHARN_MESSAGES is on): at most one per error group every 10 s, from an app run with PHARGUS_ERROR_MESSAGES=1`,
+      `sending redacted error messages to ${originOf(content)} (PHARGUS_PHARN_MESSAGES is on): the first of each error group in each 10 s window, from an app run with PHARGUS_ERROR_MESSAGES=1`,
     );
     expect(lines.at(-1)).toMatch(
       / pharn\.dropped=0 pharn\.messagesSent=2 pharn\.messagesDropped=0$/,
@@ -211,6 +224,42 @@ describe('phargus serve and redacted error messages', () => {
       expect(on).toBe(off);
       expect(schemaErrors(JSON.parse(bodies[1] ?? ''), version)).toEqual([]);
       expect(on).not.toMatch(MESSAGE_TEXT);
+    },
+    30_000,
+  );
+
+  it.each(['0', '1'])(
+    'with an OTLP endpoint too and the switch %s, no OTLP body holds any message text',
+    async (value) => {
+      const [errors, content, otlp] = [await intake(), await intake(), await intake()];
+      const at = Date.now() - 1000;
+      const span = {
+        type: 'span',
+        pid: 7,
+        traceId: 'a'.repeat(32),
+        spanId: 'b'.repeat(16),
+        name: 'GET /',
+        method: 'GET',
+        path: '/',
+        startTimeMs: at,
+        durationNs: 5_000_000,
+        statusCode: 500,
+      };
+      const { code } = await serve(
+        {
+          PHARGUS_PHARN_KEY: KEY,
+          PHARGUS_PHARN_URL: errors.url,
+          PHARGUS_PHARN_MESSAGES: value,
+          PHARGUS_PHARN_CONTENT_URL: content.url,
+          OTEL_EXPORTER_OTLP_ENDPOINT: originOf(otlp),
+        },
+        writeCapture([{ ...makeSample(at), pid: 7 }, span]),
+      );
+      expect(code).toBe(0);
+      // Without both requests the check below would prove nothing.
+      expect(otlp.requests.map(({ url }) => url).sort()).toEqual(['/v1/metrics', '/v1/traces']);
+      expect(otlp.requests.map(({ body }) => body).join('\n')).not.toMatch(MESSAGE_TEXT);
+      expect(content.requests).toHaveLength(Number(value));
     },
     30_000,
   );

@@ -800,13 +800,15 @@ the error groups, to an address you name. Run the app with `PHARGUS_ERROR_MESSAG
 
 - `PHARGUS_PHARN_MESSAGES=1` turns it on.
 - `PHARGUS_PHARN_CONTENT_URL` is the full address the messages are posted to, as OTLP log records with
-  the key. There is no default. `https:`, or `http:` to a loopback host.
+  the key. There is no default. `https:`, or `http:` to a loopback host. It must not be the address the
+  error groups go to.
 
 Each message is redacted in the `phargus serve` process first: plain words and short numbers stay, known
-secrets and long numbers are masked, and anything else, such as an email or IP address, becomes an id. At
-most one message per error group leaves every 10 seconds. Redaction is best effort: a name, or a password
-of letters only with no label, is sent. Read [`docs/LIMITS.md`](./docs/LIMITS.md) section 6 before you
-turn it on; the rules are in [`docs/API.md`](./docs/API.md#pharn-devpharguspharn).
+secrets, labelled values and long numbers are masked, and anything else, such as an email or IP address,
+becomes an id. The first message of each error group in each 10 s window is sent. Redaction is best
+effort: a name, or a password of letters only with no label, is sent, and whoever runs the endpoint can
+work out ids of guessable values, because it gets your key. Read [`docs/LIMITS.md`](./docs/LIMITS.md)
+section 6 before you turn it on; the rules are in [`docs/API.md`](./docs/API.md#pharn-devpharguspharn).
 
 **An app in a monorepo.** pharn.dev looks a frame's path up from the root of the repository. When the
 app lives in a folder of it, name that folder, so `app/page.tsx` is sent as `apps/web/app/page.tsx`.
