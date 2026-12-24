@@ -7,6 +7,11 @@ All notable changes to Phargus are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
+Version 0.5.0 was not published to npm. Upgrading from 0.4.0 also brings the changes listed under
+0.5.0 in `CHANGELOG.md`, which include one breaking TypeScript change (`Alert`) and one security fix.
+
 ### Added
 
 - `@pharn-dev/phargus/express`: two Express middlewares (CORE-1135). `errorMiddleware`, after your
@@ -47,10 +52,11 @@ All notable changes to Phargus are recorded here. The format follows
   lists what each profile sends.
 - `PHARGUS_REPO_SUBDIR`, and `phargus serve --repo-subdir <dir>`, for an app in a folder of a
   monorepo (CORE-1148): with `apps/web`, every in-app frame `path` starts with `apps/web/`, so it
-  names the file from the root of the repository. `phargus serve` and `reportNextError` both apply
-  it. A bad value (a leading `/`, a `..`, over 200 characters, a character pharn.dev does not accept
-  in a path) gives one warning, and the paths stay as they were. Turning it on changes the signature
-  of every error with an in-app frame, so those errors are regrouped once.
+  names the file from the root of the repository. `phargus serve` (with `--repo-root`) and
+  `reportNextError` both apply it. A bad value (a leading `/`, a `..`, over 200 characters, a
+  character pharn.dev does not accept in a path) gives one warning, and the paths stay as they were.
+  Turning it on changes the signature of every error with an in-app frame, so those errors are
+  regrouped once.
 
 ### Changed
 
