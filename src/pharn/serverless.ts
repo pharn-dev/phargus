@@ -34,8 +34,10 @@ function isTimedContext(arg: unknown): arg is TimedContext {
 function timeLeft(args: readonly unknown[]): number | undefined {
   try {
     const remaining = args.find(isTimedContext)?.getRemainingTimeInMillis();
-    // `Infinity`, `NaN` or more than a timer can take: no limit, the send's own timeout is the bound.
-    return typeof remaining === 'number' && remaining <= MAX_TIMER_DELAY_MS
+    // Not finite, or more than a timer can take: no limit, the send's own timeout is the bound.
+    return typeof remaining === 'number' &&
+      Number.isFinite(remaining) &&
+      remaining <= MAX_TIMER_DELAY_MS
       ? Math.max(0, remaining - RESERVE_MS)
       : undefined;
   } catch {

@@ -890,7 +890,8 @@ Only the frame mapping in section 8 was checked on Vercel itself.
     error reported with `reportError` inside it. A request cut off then goes on when the instance runs
     again, and the next invocation waits for it within the same limits; it is lost if the instance is
     retired first. `reportError` without the wrapper has no such limit: set `timeoutMs` below the
-    function's timeout, which is 3 s by default.
+    function's timeout, which is 3 s by default. Where one process runs several invocations at once,
+    `reportError` in an unwrapped handler also resolves at once while a wrapped one is running.
   - **Only what the handler throws, or the code reports, is sent.** An error while the module loads, a
     timeout and a crash of the process are not.
   - **An invocation that Lambda retries is counted again**, and so is its error.

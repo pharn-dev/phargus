@@ -212,6 +212,7 @@ describe('wrapHandler', () => {
       () => undefined,
       () => Number.NaN,
       () => Infinity,
+      () => -Infinity,
       () => 2 ** 32,
     ];
     for (const [index, getRemainingTimeInMillis] of broken.entries()) {
@@ -239,12 +240,15 @@ describe('wrapHandler', () => {
     'waits for a hung intake no longer than the time left less 500 ms, called as %s',
     async (_name, argsOf) => {
       const release = holdAnswers();
+      const timers = vi.spyOn(globalThis, 'setTimeout');
       const args = argsOf({ getRemainingTimeInMillis: () => 700 });
       const started = Date.now();
       await expect(invokeWithCountsDue({}, ...args)).resolves.toBe('ok');
       const waited = Date.now() - started;
       expect(waited).toBeGreaterThanOrEqual(150);
       expect(waited).toBeLessThan(2500);
+      // The wait itself: 700 ms left less the 500 ms kept back.
+      expect(timers).toHaveBeenCalledWith(expect.any(Function), 200);
       release();
     },
   );
@@ -317,6 +321,7 @@ describe('reportError', () => {
 
   it('inside a wrapped handler a hung intake holds the invocation no longer than the time left less 500 ms', async () => {
     const release = holdAnswers();
+    const timers = vi.spyOn(globalThis, 'setTimeout');
     const started = Date.now();
     await expect(
       wrapHandler(catching)({}, { getRemainingTimeInMillis: () => 700 }),
@@ -324,6 +329,7 @@ describe('reportError', () => {
     const waited = Date.now() - started;
     expect(waited).toBeGreaterThanOrEqual(150);
     expect(waited).toBeLessThan(2500);
+    expect(timers).toHaveBeenCalledWith(expect.any(Function), 200);
     release();
   });
 

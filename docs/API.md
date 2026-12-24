@@ -1353,7 +1353,7 @@ export const handler = async (event: { orderId: string }) => {
 ```
 
 Outside a wrapped handler it waits for the request to end. It does not see the context, so only
-`timeoutMs` bounds that wait: set it below the function's own timeout (Lambda's default is 3 s). Inside
+`timeoutMs`, which bounds each request, limits that wait: set it below the function's own timeout (Lambda's default is 3 s). Inside
 a handler wrapped with `wrapHandler` its promise resolves at once, and the wrapper waits for the request
 when the handler ends, within the limits above. Report an error there or throw it, not both: that counts
 it twice. `reportError` counts no invocation. "Bursts" above applies to both functions, except that no

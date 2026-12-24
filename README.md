@@ -835,7 +835,8 @@ export const handler = wrapHandler(async (event) => {
 Set `PHARGUS_PHARN_KEY` and `PHARGUS_COMMIT` in the function's environment. Phargus reads no commit
 from a variable that Lambda sets, so without `PHARGUS_COMMIT` the errors name none. The wrapper counts
 each invocation, reports an error the handler throws, and waits for the request to end before it
-returns, because Lambda freezes the instance then. The handler's result or error stays the same,
+returns, because Lambda freezes the instance then; it stops waiting 500 ms before the function's
+timeout. The handler's result or error stays the same,
 whatever happens to the request. The handler must be async: one that answers through a callback is not
 supported. A handler that catches its errors itself calls `await reportError(error)` before it returns.
 Nothing of the event or the context is sent. This was not yet checked on AWS itself
