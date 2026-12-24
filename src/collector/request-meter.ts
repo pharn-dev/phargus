@@ -1,6 +1,6 @@
 import { nonNegativeInt } from './record-guard.js';
 
-// CORE-1147: how many requests the followed process served. A separate file from
+// CORE-1147: how many requests one process served. A separate file from
 // commit-requests.ts, which the pharn entry imports without the record guard.
 
 export type RequestMeter = {
@@ -13,7 +13,7 @@ export type RequestMeter = {
 };
 
 /**
- * One run's requests, fed in stream order: what the agent's cumulative `requests` grows by. After a
+ * One process's requests in one run, fed in stream order: what the agent's cumulative `requests` grows by. After a
  * header line it grows from 0. A run without one may have joined a running process: its first
  * sample's counter is the starting point, and before it only the spans read count.
  *

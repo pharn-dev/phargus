@@ -128,8 +128,11 @@ describe('collector follows one process per consume() run', () => {
     expect(collector.ignored).toBe(200);
     expect(warn).toHaveBeenCalledTimes(1);
     const [message, type] = warn.mock.calls[0] ?? [];
-    expect(String(message)).toContain('2 other processes');
-    expect(String(message)).toContain(`pid ${String(PID_A)}`);
+    expect(message).toBe(
+      'phargus collector: skipped samples and spans from 2 other processes on this stream; windows ' +
+        `follow pid ${String(PID_A)} only (counted in collector.ignored as other-process; see ` +
+        'docs/LIMITS.md)',
+    );
     expect(type).toBe('PhargusCollectorWarning');
 
     // A second run warns again, once, and follows its own first pid.
@@ -185,6 +188,37 @@ describe('collector follows one process per consume() run', () => {
     expect(String(warn.mock.calls[0]?.[0])).toContain(
       'skipped samples and spans from 1 other process on',
     );
+  });
+
+  it('errors and headers of other pids change no window figure, and warn about nothing', async () => {
+    const warn = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
+    const own = interleaved.filter((line) => line['pid'] !== PID_B);
+    const other = [
+      { type: 'header', pid: PID_B, commit: 'abcdef1' },
+      {
+        type: 'error',
+        pid: PID_B,
+        // Later than every window: an error of another process opens and closes none.
+        timestamp: 60_000,
+        origin: 'uncaught',
+        class: 'TypeError',
+        frames: [],
+      },
+    ];
+    const windowsOf = async (records: readonly unknown[]) => {
+      const collector = createCollector({ windowMs: WINDOW_MS, capacity: 10 });
+      await collector.consume(Readable.from(records));
+      expect(collector.ignored).toBe(0);
+      return collector.windows.snapshot();
+    };
+
+    const alone = await windowsOf(own);
+    const mixed = await windowsOf([own[0], ...other, ...own.slice(1)]);
+    expect(mixed[0]?.errors?.count).toBe(1);
+    expect(mixed.map((window) => ({ ...window, errors: undefined }))).toEqual(
+      alone.map((window) => ({ ...window, errors: undefined })),
+    );
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('follows the pid of a span that comes first', async () => {

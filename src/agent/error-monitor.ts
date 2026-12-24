@@ -1,5 +1,8 @@
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
+import { errorMonitor } from 'node:events';
 import { appendFileSync, writeSync } from 'node:fs';
 import type { Writable } from 'node:stream';
+import type { Worker } from 'node:worker_threads';
 import { currentRoute, currentTraceId } from './context.js';
 import { buildErrorRecord, type ErrorOrigin } from './error-record.js';
 import { encodeNdjsonLine } from './ndjson-exporter.js';
@@ -80,49 +83,87 @@ export function errorOrigin(nodeOrigin: string): ErrorOrigin {
 export type ErrorMonitor = {
   /** Where the next error line goes; undefined records nothing. */
   setTarget(target: ErrorTarget | undefined): void;
-  /** Remove the listener. */
+  /** Remove the listeners; the ones on workers already created stay and do nothing. */
   remove(): void;
 };
 
+/** Node publishes `{ worker }` here from the `Worker` constructor, before the app has the worker. */
+const WORKER_CHANNEL = 'worker_threads';
+
 /**
- * Listen on `uncaughtExceptionMonitor`, and only there: it runs before Node decides whether the
+ * Listen on `uncaughtExceptionMonitor`: it runs before Node decides whether the
  * process dies, and a listener on it changes nothing about that decision, the exit code or what
  * Node prints. `uncaughtException` and `unhandledRejection` listeners would. Each call writes one
  * error line synchronously. A failure to build or write it goes to `onFailure` and never throws.
+ *
+ * An error that ends a worker thread arrives there too when the worker has no `error` listener. With
+ * one, Node hands the error to the app alone, so each new worker also gets an `events.errorMonitor`
+ * listener, which runs before the app's and changes nothing about how the error is handled. When the
+ * app's listener throws the error on, the same object reaches both: only the first writes a line.
  */
 export function createErrorMonitor(onFailure: (err: unknown) => void): ErrorMonitor {
   let target: ErrorTarget | undefined;
-  const listener = (error: unknown, origin: string): void => {
-    const current = target;
-    if (current === undefined) {
-      return;
-    }
+  /** The errors written from a worker's own event. */
+  const fromWorkers = new WeakSet<object>();
+
+  /** A throw here would reach Node's fatal-exception path or the app's `new Worker()`. */
+  const contain = (work: () => void): void => {
     try {
-      const record = buildErrorRecord(error, {
-        origin: errorOrigin(origin),
-        pid: process.pid,
-        timestamp: Date.now(),
-        traceId: currentTraceId(),
-        route: currentRoute(),
-        includeMessage: current.includeMessage,
-      });
-      writeLineSync(current, encodeNdjsonLine(record));
+      work();
     } catch (err) {
       try {
         onFailure(err);
       } catch {
-        // A failure report must never throw into Node's fatal-exception path.
+        // A failure report must never throw there either.
       }
     }
   };
-  process.on('uncaughtExceptionMonitor', listener);
+  const write = (to: ErrorTarget, error: unknown, origin: ErrorOrigin): void => {
+    const record = buildErrorRecord(error, {
+      origin,
+      pid: process.pid,
+      timestamp: Date.now(),
+      traceId: currentTraceId(),
+      route: currentRoute(),
+      includeMessage: to.includeMessage,
+    });
+    writeLineSync(to, encodeNdjsonLine(record));
+  };
+  const onUncaught = (error: unknown, origin: string): void => {
+    contain(() => {
+      // `has` is false for a thrown value that is not an object.
+      if (target !== undefined && !fromWorkers.has(error as object)) {
+        write(target, error, errorOrigin(origin));
+      }
+    });
+  };
+  const onWorker = (message: unknown): void => {
+    contain(() => {
+      const { worker } = message as { worker: Worker };
+      worker.on(errorMonitor, (error: unknown) => {
+        contain(() => {
+          // Without an `error` listener Node throws the error on the main thread: `onUncaught` has it.
+          if (target === undefined || worker.listenerCount('error') === 0) {
+            return;
+          }
+          if (typeof error === 'object' && error !== null) {
+            fromWorkers.add(error);
+          }
+          write(target, error, 'uncaught');
+        });
+      });
+    });
+  };
+  process.on('uncaughtExceptionMonitor', onUncaught);
+  subscribe(WORKER_CHANNEL, onWorker);
   return {
     setTarget(next: ErrorTarget | undefined): void {
       target = next;
     },
     remove(): void {
       target = undefined;
-      process.off('uncaughtExceptionMonitor', listener);
+      process.off('uncaughtExceptionMonitor', onUncaught);
+      unsubscribe(WORKER_CHANNEL, onWorker);
     },
   };
 }
