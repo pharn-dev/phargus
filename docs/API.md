@@ -27,8 +27,10 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `captureError` — records an error your application handled as an `error` line with origin
   `handled` (see [Reporting handled errors](#reporting-handled-errors-captureerror) below)
 - `createDeoptParser` — creates a parser for `--trace-deopt` output
-- `currentTraceId` — returns the trace id of the current async context, if any
-- `runWithTrace` — runs a function inside a fresh trace context with a new trace id (it takes no id)
+- `currentTraceId` — returns the trace id of the current async context, if any. Next to an
+  OpenTelemetry SDK it is the active OpenTelemetry span's trace id, even inside `runWithTrace`
+- `runWithTrace` — runs a function inside a fresh trace context with a new trace id (it takes no id).
+  While an OpenTelemetry span is active, that span's trace id is reported instead of the new one
 - `sampleAllocations` — takes an allocation profile and returns the top allocation sites. Defaults:
   `samplingInterval` 32768 bytes (V8's own), `durationMs` 1000 ms, `limit` 20 sites
 - `sampleHeapSpaces` — samples `v8.getHeapSpaceStatistics()`
@@ -89,7 +91,8 @@ captureError(error);
 
 `captureError(error)` writes the same `error` line as an uncaught exception, with origin `handled`
 and the `traceId` of the request in progress, so the collector and the dashboard tie the error to
-that request's span. It:
+that request's span. While an OpenTelemetry span is active, `traceId` is that span's trace id
+(README "Next to an OpenTelemetry SDK"). It:
 
 - accepts any value and never throws. A value that is not an `Error` is recorded by its type:
   `captureError('text')` has class `string`, `captureError(undefined)` class `undefined`, a plain

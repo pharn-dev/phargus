@@ -154,6 +154,8 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@opentelemetry/instrumentation-http": "^0.303.0",
+    "@opentelemetry/sdk-node": "^0.303.0",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",

@@ -183,7 +183,9 @@ async function runCell(opts, agent, workload, variant, round) {
       problems.push(`${server.errors} server errors (first: ${server.firstError})`);
     }
     if (client.requests === 0) problems.push('no request completed in the measured window');
-    if (target.stderr().includes('[phargus]')) {
+    // Only this line means the agent stopped. A warning, such as the one next to an OpenTelemetry SDK,
+    // is kept in the cell's `stderr`.
+    if (target.stderr().includes('[phargus] agent disabled')) {
       problems.push(`agent reported on stderr: ${target.stderr().trim()}`);
     }
     if (problems.length > 0) throw new Error(problems.join('; '));

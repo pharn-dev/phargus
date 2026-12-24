@@ -2,7 +2,7 @@
 // handed to the agent, which writes it as an `error` line with origin `handled`. The call costs
 // nothing until it is made: no request path is patched for it.
 import { performance } from 'node:perf_hooks';
-import { currentTrace, routeOf, type TraceStore } from './context.js';
+import { currentTrace, routeOf, traceIdOf, type TraceStore } from './context.js';
 import { buildErrorRecord, type ErrorRecord } from './error-record.js';
 
 /**
@@ -130,7 +130,7 @@ export function createHandledErrorRecorder(
           origin: 'handled',
           pid: process.pid,
           timestamp: Date.now(),
-          traceId: trace?.traceId,
+          traceId: traceIdOf(trace),
           route: routeOf(trace),
           includeMessage: options.includeMessage,
         }),

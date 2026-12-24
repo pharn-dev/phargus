@@ -21,6 +21,7 @@ import {
   setSpanBufferSize,
 } from './http-tracing.js';
 import { createNdjsonExporter } from './ndjson-exporter.js';
+import { otelTracerRegistered } from './otel-api.js';
 import { assertPermission } from './permission.js';
 import { setRecordRouteSink } from './record-route.js';
 import { requestCount, startRequestCounter, stopRequestCounter } from './request-counter.js';
@@ -435,6 +436,30 @@ export function earlyErrorTarget(
   return { output, stdout: process.stdout, includeMessage: fromEnv.errorMessages ?? false };
 }
 
+/**
+ * A drain that returns the tracer's spans, or none while an OpenTelemetry tracer provider is
+ * registered: it traces the same requests (CORE-1133). The skipped spans are not a loss, so they are
+ * not counted as dropped. The first time there are any, one line on stderr says so, because a
+ * provider does not prove that HTTP is traced.
+ */
+function createDrainUnlessOtel(): () => SpanDrain {
+  let warned = false;
+  return () => {
+    const drained = drainSpans();
+    if (!otelTracerRegistered()) {
+      return drained;
+    }
+    if (!warned && drained.spans.length > 0) {
+      warned = true;
+      warnOnStderr(
+        'an OpenTelemetry tracer provider is registered, so Phargus writes no request spans; ' +
+          'set PHARGUS_SPANS_WITH_OTEL=1 to write them',
+      );
+    }
+    return { spans: [], dropped: 0 };
+  };
+}
+
 async function start(errors: ErrorMonitor): Promise<void> {
   const config = await loadAgentConfig(process.cwd(), process.env);
   if (!config.enabled || config.output === 'none') {
@@ -454,7 +479,7 @@ async function start(errors: ErrorMonitor): Promise<void> {
   const output = createAgentExport(
     destination,
     { queueBound: config.queueBound, includeMessage: config.errorMessages },
-    drainSpans,
+    config.spansWithOtel ? drainSpans : createDrainUnlessOtel(),
   );
   const commit = readCommit(process.env);
   if (commit.problem !== undefined) {

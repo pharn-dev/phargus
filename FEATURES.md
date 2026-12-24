@@ -20,17 +20,21 @@ Status legend:
 - ✅ Zero external dependencies in the agent (Node core only; enforced by ESLint).
 - ✅ Dual package: ESM + CJS, eight subpath exports.
 - ✅ Config via env vars (`PHARGUS_OUTPUT`, `PHARGUS_OUTPUT_MAX_BYTES`, `PHARGUS_INTERVAL_MS`,
-  `PHARGUS_QUEUE_BOUND`, `PHARGUS_SPAN_BUFFER`, `PHARGUS_ERROR_MESSAGES`, `PHARGUS_ENABLED`) + `phargus.config.json`, or one explicit `.json` file pinned with `PHARGUS_CONFIG`. A config file is parsed, never executed: a `phargus.config.js` is not read and gets one warning. Unknown `PHARGUS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR` and `PHARGUS_DEBUG` are ignored silently).
+  `PHARGUS_QUEUE_BOUND`, `PHARGUS_SPAN_BUFFER`, `PHARGUS_ERROR_MESSAGES`, `PHARGUS_SPANS_WITH_OTEL`, `PHARGUS_ENABLED`) + `phargus.config.json`, or one explicit `.json` file pinned with `PHARGUS_CONFIG`. A config file is parsed, never executed: a `phargus.config.js` is not read and gets one warning. Unknown `PHARGUS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR` and `PHARGUS_DEBUG` are ignored silently).
 - ✅ A file output has a size bound (`PHARGUS_OUTPUT_MAX_BYTES`, default 64 MiB, `0` = none): at
   the bound it is renamed to `<file>.1` and a new `0600` file is started, so at most twice the
   bound is on disk.
 - ✅ Tracing can be reduced or switched off without switching the samplers off:
   `PHARGUS_SPAN_BUFFER` (config key `spanBuffer`, 0 to 65536, default 1024) is the number of spans
   kept per sampling interval, and `PHARGUS_SPAN_BUFFER=0` turns HTTP tracing off (no `emit` wrap,
-  no `AsyncLocalStorage`; `currentTraceId()` is `undefined`; only the request counter stays
-  subscribed).
+  no `AsyncLocalStorage`; `currentTraceId()` is `undefined` unless an OpenTelemetry span is active;
+  only the request counter stays subscribed).
   The variable is read before anything is patched; `spanBuffer: 0` in a config file switches
   tracing off once the file is read. Measured costs: `docs/LIMITS.md` §1.
+- ✅ Runs next to an OpenTelemetry SDK in the same process (CORE-1133), detected through the global of
+  `@opentelemetry/api`, with no import: errors and `currentTraceId()` use the active OpenTelemetry
+  span's trace id, and Phargus writes no request spans while a tracer provider is registered, which one
+  warning on stderr says. `PHARGUS_SPANS_WITH_OTEL=1` (config key `spansWithOtel`) writes them anyway.
 - ✅ Each process names the commit it runs: the agent reads `PHARGUS_COMMIT` once at start, or
   else the revision in `OTEL_RESOURCE_ATTRIBUTES` (`vcs.ref.head.revision`) when it is a commit, or
   else the first of `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`, `RAILWAY_GIT_COMMIT_SHA`,
@@ -78,7 +82,7 @@ Status legend:
   AsyncLocalStorage. Covers incoming requests to `node:http` and `node:https` servers, honouring
   an incoming W3C `traceparent`. A request aborted by the client or destroyed (a timeout) leaves a
   span marked `aborted: true`, shown as an error in the waterfall and in OTLP. Outgoing requests
-  and other entry points get no span.
+  and other entry points get no span. Next to an OpenTelemetry SDK no request spans are written (§1).
 - 🟡 Route templates: with the middlewares of `@pharn-dev/phargus/express`, a request's span and error
   lines carry `route` when a route had matched by the time the line is written: its pattern as the app
   declares it (`/users/:id`), not the path of the request. The commit comparison (§4), the

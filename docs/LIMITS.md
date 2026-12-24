@@ -67,6 +67,18 @@ implemented. These are the design's inherent limits and the known gaps in what i
   median of 5 rounds, 2026-11-24), the full agent cost 18% more CPU per
   request on `trivial` and 30% on `promise`, and the agent with `PHARGUS_SPAN_BUFFER=0` was within
   noise of agent-off (−5% and +4%).
+- **Next to an OpenTelemetry SDK both tracers still cost.** Phargus writes no request spans then, but
+  it still opens its trace context for each request, records the span and drops it at the next tick,
+  because a provider can be registered at any time. Only the serializing and writing of the spans is
+  saved: 3 KiB of output per benchmark cell instead of 1,356 KiB without an SDK. Measured on `bench/overhead.mjs` with
+  an OpenTelemetry SDK and its HTTP instrumentation in every target (Node 24.13, an 8-core Apple M2
+  laptop shared with other work, rps CV 2–11%, median of 3 rounds, 2026-12-24), the agent cost 10% more
+  CPU per request than the SDK alone on `trivial` (19.8 against 18.0 µs) and 18% more on `promise` (21.4
+  against 18.2 µs). That is within the budget (first item, 25% on `trivial`), so the spans are still
+  recorded and dropped rather than not created. `PHARGUS_SPAN_BUFFER=0` removes Phargus's own tracing
+  cost: −5% on `trivial`, within noise, and +8% on `promise`. Errors then still carry the OpenTelemetry
+  trace id, but lose `route`, and an error reported twice in one request is written twice. To repeat it:
+  `node bench/overhead.mjs --workloads trivial,promise --variants none,full,notrace --node-arg=--require=$PWD/src/agent/fixtures/otel-sdk.cjs`.
 - **Each tick serializes the interval's spans in one burst.** With at least `spanBuffer` requests
   per interval, every tick drains a full span buffer and turns each span into a JSON line on the
   event loop. Measured on the same laptop (Node 24.13, median of 200 drains, draining and
@@ -188,12 +200,13 @@ implemented. These are the design's inherent limits and the known gaps in what i
   `phargus serve` export too, with request paths, the host name and the pid unless a pharn.dev key is set
   or the endpoint is on pharn.dev. A value there that is not an `http:` or `https:` URL
   (`collector:4317`), or a header list in `OTEL_EXPORTER_OTLP_HEADERS` that cannot be parsed, stops it
-  with exit code 2. A request that the app's own OpenTelemetry SDK traces is then in the backend twice, as
-  two server spans, under the same `service.name` when `OTEL_SERVICE_NAME` is set for both. Phargus does
-  not read the SDK's context: it takes the trace id from the request's `traceparent` header or makes its
-  own, so without that header the two spans are in different traces. The `phargus.*` metrics come on top
-  of the SDK's. An empty `OTEL_EXPORTER_OTLP_ENDPOINT=` for `phargus serve` keeps the export off. The
-  headers go to whichever endpoint is used, also one given with `--otlp-endpoint`.
+  with exit code 2. When the app runs an OpenTelemetry SDK, the agent writes no request spans (section 3),
+  so no traces are exported, only the `phargus.*` metrics, on top of the SDK's. With
+  `PHARGUS_SPANS_WITH_OTEL=1` a request that the SDK traces is in the backend twice, as two server spans,
+  under the same `service.name` when `OTEL_SERVICE_NAME` is set for both. They share a trace id only when
+  the request came with a `traceparent` header, or when an error was reported or `currentTraceId()` was
+  called while it ran. An empty `OTEL_EXPORTER_OTLP_ENDPOINT=` for `phargus serve` keeps the export off.
+  The headers go to whichever endpoint is used, also one given with `--otlp-endpoint`.
   A replayed capture is sent with its old timestamps, and again on each replay; one with more windows or
   spans than the queue holds (2048 of each) can lose the oldest ones. At shutdown `phargus serve` tries
   for 2 seconds to send what is left. `otlp.dropped` adds up windows and spans that were not delivered
@@ -268,6 +281,26 @@ implemented. These are the design's inherent limits and the known gaps in what i
   export sends that parent. Its trace-flags and any `tracestate` are not kept. A request with no
   valid header starts a fresh trace and its span has no `parentSpanId`. Phargus does not add a
   `traceparent` to outgoing requests, so it does not follow a request across services.
+- **An OpenTelemetry SDK is detected by its registered tracer provider, nothing more** (CORE-1133).
+  Phargus looks for the global that `@opentelemetry/api` 1.x sets when a tracer provider is
+  registered. Then it writes no request spans, whatever that provider does with requests, and prints one
+  `[phargus] warning:` line on stderr the first time it skips any. `PHARGUS_SPANS_WITH_OTEL=1` keeps
+  Phargus's spans.
+  - A provider does not prove that HTTP is traced. When another tool registered it (an error tracker
+    built on OpenTelemetry, for example), when the SDK has only manual spans, and for requests that the
+    HTTP instrumentation is told to ignore or the SDK's sampler drops, you get no request span from
+    either side. An error outside any OpenTelemetry span carries Phargus's own trace id.
+  - An SDK that was shut down still counts, because its provider stays registered.
+  - The id of a span the SDK did not sample is a valid trace id that your backend does not have.
+  - When the SDK registers while the app is serving, the requests in flight, and those that finished
+    since the last tick, get no span from either side. An error of a request in flight keeps Phargus's
+    own trace id.
+  - An error that a framework integration reports from another request's async context keeps Phargus's
+    own trace id, because the active span there is the other request's.
+  - An error passed to `next(err)` by work that runs outside any request, in an OpenTelemetry span of its
+    own (a batch job on a timer, for example), carries that span's trace id. With
+    `PHARGUS_SPANS_WITH_OTEL=1` so does the request's span. Phargus cannot tell the job's span from the
+    request's.
 - **Backpressure hotspots are inferred from `write()` returning `false`.** The probe wraps `write`
   on the `Writable`, `Duplex` and `http.OutgoingMessage` prototypes, which covers `Writable`
   subclasses, `fs.WriteStream`, `Duplex`, `Transform`, `PassThrough`, `net.Socket`,
@@ -653,8 +686,9 @@ some things:
   - A process that serves no HTTP (a worker, a queue consumer), or received no request in the
     interval, sends no entry: no request data, not zero requests.
   - The count comes with each sample line, so it can land in the interval after the requests.
-    Requests after the last sample line are missed when the process is killed or tracing is off. A
-    clean exit with tracing on still writes their spans, which are counted. Then only the requests
+    Requests after the last sample line are missed when the process is killed, when tracing is off,
+    or when no spans are written next to an OpenTelemetry SDK (section 3): at most one interval's
+    requests. Any other clean exit still writes their spans, which are counted. Then only the requests
     whose spans the agent dropped, or that started in the same millisecond as that line, are missed.
   - A clock set back near a sample line can make the count a little too high or too low. The next
     requests correct it, unless the process exits first.
