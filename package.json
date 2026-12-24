@@ -122,6 +122,16 @@
         "default": "./dist/cjs/observatory/auto.js"
       }
     },
+    "./hono": {
+      "import": {
+        "types": "./dist/esm/hono/index.d.ts",
+        "default": "./dist/esm/hono/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/hono/index.d.ts",
+        "default": "./dist/cjs/hono/index.js"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -164,6 +174,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@hono/node-server": "^2.2.0",
     "@opentelemetry/instrumentation-http": "^0.303.0",
     "@opentelemetry/sdk-node": "^0.303.0",
     "@types/express": "^5.0.6",
@@ -175,6 +186,7 @@
     "express": "^5.3.0",
     "globals": "^17.15.0",
     "happy-dom": "^21.0.4",
+    "hono": "^5.0.5",
     "isolated-vm": "^6.2.0",
     "prettier": "^3.10.3",
     "typescript": "~6.0.3",

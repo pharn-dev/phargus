@@ -43,6 +43,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   (Express 5.3.0, one route, median of 11 runs of 61 440 requests, no network), it adds about 0.5 µs
   of CPU per request on Node 24.13 and 1.6 µs on Node 22.18. Most of that is Express running one
   more layer: an empty middleware adds about 0.3 and 1.6 µs.
+- **The Hono integration adds nothing to a request that succeeds.** Its handler runs only when Hono
+  calls `app.onError`.
 - **What a stalled response costs, measured.** On `large` (one 256 KiB `res.write()` per request,
   so nearly every response stalls), the nightly benchmark (`gh workflow run nightly.yml`, which
   runs `node bench/overhead.mjs` with its defaults: 3 rounds of 5 s) on a GitHub `ubuntu-latest`
@@ -560,7 +562,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   and it is lost if the process exits before the queue is written. Its `traceId` is the request in
   whose async context the call runs: a call outside it (a framework hook that runs after the
   request's context ended) carries none. `errorMiddleware` of `@pharn-dev/phargus/express` goes by its
-  `req` instead (see "Route templates" below). The Next.js recipe is for a long-lived server; on a
+  `req` instead (see "Route templates" below), and `errorHandler` of `@pharn-dev/phargus/hono` by the
+  request `@hono/node-server` hands to Hono. The Next.js recipe is for a long-lived server; on a
   serverless function nothing reads the agent's output.
 - **The same handled error is written once per trace, by object.** A trace is one request or one
   `runWithTrace` call, so in a long `runWithTrace` later repeats of one error object are neither
@@ -573,8 +576,10 @@ implemented. These are the design's inherent limits and the known gaps in what i
   - a thrown primitive (`throw 'text'`);
   - an error wrapped in a new one.
 - **Route templates: what `route` can and cannot say.** Only an app that uses a framework integration
-  has them; today that is `@pharn-dev/phargus/express` ([`API.md`](./API.md#pharn-devphargusexpress)
-  has the rule for each kind of route).
+  has them; today those are `@pharn-dev/phargus/express` ([`API.md`](./API.md#pharn-devphargusexpress)
+  has the rule for each kind of route) and `@pharn-dev/phargus/hono`
+  ([its rules](./API.md#pharn-devphargushono)). The mount path and last matched route points below are
+  about Express.
   - **The mount path of a mounted router is left out of `route`.** `router.get('/:id')` mounted at
     `/users` and at `/orders` reads `/:id` in both, so `route` alone does not tell them apart; the
     span's raw `path` does. `req.baseUrl` gives the mount path only as request text, which can hold
@@ -590,6 +595,15 @@ implemented. These are the design's inherent limits and the known gaps in what i
     request's context its line has no `route`, or another request's, and inside `runWithTrace` it has
     none. An app that wraps `req` in another object before Express gets no `route`.
   - CI tests Express 5. Express 4 was checked by hand, so a later 4.x release could change it unseen.
+  - **With Hono, only failed requests have a `route`.** The integration is an `app.onError` handler,
+    with no middleware, so the spans of other requests carry none, and request times per route
+    (`routes`) and the commit comparison cover failed requests only.
+  - **With Hono, a pattern that ends in `*` is never the `route`**, because middleware is registered
+    with one. An error of a real wildcard route (`app.get('/files/*')`) has none either. When
+    middleware on `/api/*` throws, `route` is the last route that matched the request, which need not be
+    the one that would have answered.
+  - The Hono integration works where Phargus runs: Node.js 22.18 or later, with `@hono/node-server`.
+    Bun, Deno and Cloudflare Workers are not covered. CI tests Hono 5 only.
 - **An error's signature groups by function, not by line, and can merge or split bugs.** Each error
   a window lists carries a `signature` (`errorSignature`, docs/API.md "Error signature"): the
   class plus the source file and function name of its 3 innermost in-app frames. An edit that moves
@@ -662,7 +676,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   (the "dual package hazard"). The agent itself starts only once per process, and only the copy
   that started it patches `write` and `emit`, once. The patches are never removed and are inert
   when disabled: they pass every call straight through, so `write` and `emit` keep working. Each
-  copy still keeps its own trace context. `captureError` and the Express middlewares reach the running
+  copy still keeps its own trace context. `captureError`, the Express middlewares and the Hono handler reach the running
   agent from either copy, so the two formats can be mixed there. Pick one format per process
   otherwise.
 - **Platform.** Phargus is developed on Linux and macOS. The required CI checks run on Linux; a

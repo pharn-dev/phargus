@@ -75,7 +75,7 @@ export default tseslint.config(
             },
             {
               regex:
-                '(^|/)(collector|analyzer|dashboard|plugin-runner|otel|pharn|express|observatory|cli|shared)(/|$)',
+                '(^|/)(collector|analyzer|dashboard|plugin-runner|otel|pharn|express|observatory|hono|cli|shared)(/|$)',
               message: 'The agent must not import from other modules of this package.',
             },
           ],
@@ -150,10 +150,10 @@ export default tseslint.config(
     },
   },
   {
-    // The Express integration reaches the agent only. It must not import Express, types included:
-    // its published declarations would then need `@types/express`.
-    files: ['src/express/**/*.ts'],
-    ignores: ['src/express/**/*.test.ts'],
+    // A framework integration reaches the agent only. It must not import its framework, types
+    // included: its published declarations would then need them.
+    files: ['src/express/**/*.ts', 'src/hono/**/*.ts'],
+    ignores: ['src/express/**/*.test.ts', 'src/hono/**/*.test.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -161,7 +161,7 @@ export default tseslint.config(
           patterns: [
             {
               regex: '^(?!\\.\\./agent/)',
-              message: 'express code may import only agent files.',
+              message: 'framework integration code may import only agent files.',
             },
           ],
         },

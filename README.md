@@ -522,6 +522,10 @@ The Express middlewares report the errors for you and add `route`, the matched r
 (`/users/:id`), to the request's span and errors. A mounted router's mount path is left out; the
 rules are in [`docs/API.md`](./docs/API.md#pharn-devphargusexpress).
 
+For Hono on Node.js, `app.onError(errorHandler(routePath))`, with `errorHandler` from
+`@pharn-dev/phargus/hono` and `routePath` from `hono/route`, reports each error and adds `route` to the
+requests that fail; see [`docs/API.md`](./docs/API.md#pharn-devphargushono).
+
 For Next.js (15 and later), call `captureError` from `onRequestError` in `instrumentation.ts`. It
 accepts any value, never throws, and does nothing while the agent is not running. It never waits on
 the output, and it writes at most 10 lines a second: the rest are counted in the sample line's
@@ -696,7 +700,7 @@ lines and counts them, so a slow consumer cannot slow your app. On Windows, wher
 stdout pipe synchronously, the agent writes that pipe itself from libuv's thread pool, so a stalled
 reader holds one pool thread until it reads again (see [`docs/LIMITS.md`](./docs/LIMITS.md)).
 
-Phargus is one npm package: the nine modules are subpath exports, shipped as both ESM and
+Phargus is one npm package: the ten modules are subpath exports, shipped as both ESM and
 CommonJS. `analyzer` runs its CPU-heavy work in Worker Threads. See
 [`ARCHITECTURE.md`](./ARCHITECTURE.md) for the data flow and module boundaries.
 
