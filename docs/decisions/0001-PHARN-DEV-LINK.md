@@ -71,7 +71,10 @@ The `user-agent` header of each request names the Phargus and Node.js versions a
 
 ## Never sent
 
-- The error message.
+- The error message. Amended (CORE-1136): never in the `production-errors` body. A redacted message
+  leaves only on the content path, to an address the operator names, and only with
+  `PHARGUS_PHARN_MESSAGES` on under `phargus serve`, or from a `createPharnContentExporter` created in
+  code, which does not read that switch ([`0003`](./0003-OBSERVATORY-CLIENT.md), item 5).
 - The raw stack text.
 - Variable values.
 - The request path or query (spans keep the path raw, `src/agent/http-tracing.ts`).
@@ -134,6 +137,10 @@ added to version 1 before this rule.
     `src/pharn/pharn-payload-v2.integration.test.ts`;
   - secrets, emails, tokens and paths planted in requests and errors, class, code and function name
     included, never sent: `src/release/privacy-markers.integration.test.ts`;
+  - a redacted message only with the switch, a key and an address, and the same `production-errors`
+    bytes with and without it: `src/cli/serve-pharn-messages.integration.test.ts`; the redaction and
+    the closed list of fields next to it: `src/pharn/redact-message.test.ts` and
+    `src/pharn/content-exporter.integration.test.ts`;
   - HTTPS only, no redirect, the key in a header only: `src/pharn/pharn-sender.test.ts`;
   - the `user-agent` names the two versions and nothing else: `src/pharn/pharn-sender.test.ts` (the
     header is `USER_AGENT`), `src/otel/otlp-user-agent.test.ts` and

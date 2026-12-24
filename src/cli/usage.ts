@@ -102,6 +102,16 @@ Environment:
                          Version of the body the link sends: 1 (default) or 2, which adds a
                          batch id and the Phargus version and names the app's Node.js version
                          instead of this process's.
+  PHARGUS_PHARN_MESSAGES 1 or true also sends error messages, redacted in this process, to
+                         PHARGUS_PHARN_CONTENT_URL: the first of each error group in each 10 s
+                         window, as OTLP log records with the key. Off by default. Needs
+                         PHARGUS_PHARN_KEY, and an app run with PHARGUS_ERROR_MESSAGES=1.
+                         Redaction is best effort: names, and secrets of plain letters with no
+                         label such as "password:", stay (docs/LIMITS.md section 6).
+  PHARGUS_PHARN_CONTENT_URL
+                         The full address for them, with no default; https:, or http: to a
+                         loopback host, and not the address in PHARGUS_PHARN_URL or its default.
+                         Alone it does nothing.
   PHARGUS_OBSERVATORY    1 or true does what --otlp-observatory does; 0 or false turns it off.
   PHARGUS_OBSERVATORY_URL
                          Base address for it (default ${DEFAULT_OBSERVATORY_URL});
@@ -125,9 +135,11 @@ Exit codes:
   1  runtime error (unreadable input file, port in use, --repo-root not a directory,
      --persist not a file in an existing directory, failed shutdown)
   2  usage error (unknown flag, bad value or --alert rule, non-loopback host without a token,
-     bad PHARGUS_PHARN_KEY, PHARGUS_PHARN_URL or PHARGUS_PHARN_SCHEMA_VERSION, a bad OTLP
-     endpoint, OTEL_EXPORTER_OTLP_HEADERS, PHARGUS_OBSERVATORY or PHARGUS_OBSERVATORY_URL,
-     --otlp-observatory without PHARGUS_PHARN_KEY or with --otlp-endpoint, a --rules file that
+     bad PHARGUS_PHARN_KEY, PHARGUS_PHARN_URL or PHARGUS_PHARN_SCHEMA_VERSION, a bad
+     PHARGUS_PHARN_MESSAGES, or one that is on without PHARGUS_PHARN_KEY or a usable
+     PHARGUS_PHARN_CONTENT_URL, a bad OTLP endpoint, OTEL_EXPORTER_OTLP_HEADERS,
+     PHARGUS_OBSERVATORY or PHARGUS_OBSERVATORY_URL, --otlp-observatory without
+     PHARGUS_PHARN_KEY or with --otlp-endpoint, a --rules file that
      cannot be used or isolated-vm not installed for it)
 
 Diagnostics go to stderr. The counts: line names decoder.invalid (text lines),
@@ -139,6 +151,8 @@ and passthrough.dropped (lines not echoed because 1 MiB was already waiting); wi
 --rules, collector.ruleFailed (failed rule runs) and collector.ruleSkippedWindows (windows no
 run saw, because the rules were too slow, the last one was turned off, or serve was stopped
 first); with PHARGUS_PHARN_KEY, pharn.dropped (errors the pharn.dev link did not deliver);
+with PHARGUS_PHARN_MESSAGES on, pharn.messagesSent (redacted messages in batches the endpoint
+accepted whole) and pharn.messagesDropped (messages not delivered);
 with OTLP on, otlp.sent (windows and spans in batches the endpoint accepted whole) and
 otlp.dropped (windows and spans not delivered, plus the spans or data points the endpoint
 rejected in a batch it accepted in part).

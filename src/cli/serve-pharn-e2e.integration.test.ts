@@ -100,14 +100,21 @@ async function runPiped(
 describe('a seeded bug reaches the pharn.dev intake as one error group', () => {
   it('with a key: one group with class, source frames and commit, and nothing private', async () => {
     const intake = await startIntake();
-    intakes.push(intake);
+    // CORE-1136: the app writes its message, and an address for messages without the switch gets none.
+    const content = await startIntake();
+    intakes.push(intake, content);
     const root = writeApp();
     const stderr = await runPiped(
       root,
-      { PHARGUS_PHARN_KEY: KEY, PHARGUS_PHARN_URL: intake.url },
+      {
+        PHARGUS_PHARN_KEY: KEY,
+        PHARGUS_PHARN_URL: intake.url,
+        PHARGUS_PHARN_CONTENT_URL: content.url,
+      },
       () => waitFor(() => intake.requests.length > 0, INTERVAL_WAIT_MS, 'the interval request'),
     );
     expect(intake.requests, stderr).toHaveLength(1);
+    expect(content.requests).toHaveLength(0);
     const raw = intake.requests[0]?.body ?? '';
     const body = JSON.parse(raw) as PharnPayload;
     expect(schemaErrors(body)).toEqual([]);

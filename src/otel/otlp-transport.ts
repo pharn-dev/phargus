@@ -20,8 +20,8 @@ export type OtlpTarget = {
 
 /**
  * The outcome of one POST. `ok` is a 2xx answer; `rejected` is set when its body carried a
- * populated `partialSuccess` (the count of rejected spans or data points, 0 when only a message
- * came). `retry` marks a failure worth another attempt; `retryAfterMs` is the server's own wait.
+ * populated `partialSuccess` (the count of rejected spans, data points or log records, 0 when only
+ * a message came). `retry` marks a failure worth another attempt; `retryAfterMs` is the server's own wait.
  */
 export type OtlpAttempt =
   | { ok: true; rejected: number | undefined }
@@ -77,7 +77,10 @@ async function readPartialSuccess(response: Response): Promise<number | undefine
   const partial = (parsed as { partialSuccess?: unknown }).partialSuccess;
   if (typeof partial !== 'object' || partial === null) return undefined;
   const fields = partial as Record<string, unknown>;
-  const rejected = toCount(fields['rejectedSpans']) + toCount(fields['rejectedDataPoints']);
+  const rejected =
+    toCount(fields['rejectedSpans']) +
+    toCount(fields['rejectedDataPoints']) +
+    toCount(fields['rejectedLogRecords']);
   const hasMessage = typeof fields['errorMessage'] === 'string' && fields['errorMessage'] !== '';
   return rejected > 0 || hasMessage ? rejected : undefined;
 }

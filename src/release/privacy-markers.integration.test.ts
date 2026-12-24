@@ -16,6 +16,7 @@ import {
 } from '../otel/index.js';
 import { schemaErrors, startIntake, type Intake } from '../pharn/fixtures/intake.js';
 import {
+  createPharnContentExporter,
   createPharnExporter,
   reportNextError,
   type PharnPayload,
@@ -272,6 +273,44 @@ describe('planted secrets, emails, tokens and paths', () => {
       );
     },
   );
+
+  it('are in no body of the redacted error messages, linked to the same error groups (CORE-1136)', async () => {
+    const errors = await intake();
+    const content = await intake();
+    const link = createPharnExporter({ key: KEY, url: errors.url });
+    const messages = createPharnContentExporter({ key: KEY, url: content.url });
+    await replay(link.listener, messages.listener);
+    await Promise.all([link.close(), messages.close()]);
+    expect(content.requests).toHaveLength(1);
+    expectNoMarkers(bodies(content));
+
+    type Attributes = { key: string; value: { stringValue: string } }[];
+    const { resourceLogs } = JSON.parse(bodies(content)) as {
+      resourceLogs: {
+        resource: { attributes: Attributes };
+        scopeLogs: { logRecords: { attributes: Attributes }[] }[];
+      }[];
+    };
+    const records = resourceLogs.flatMap(({ scopeLogs }) =>
+      scopeLogs.flatMap(({ logRecords }) => logRecords),
+    );
+    // The app names no commit.
+    expect(resourceLogs.flatMap(({ resource }) => resource.attributes)).toEqual([]);
+    for (const { attributes } of records) {
+      expect(attributes.map(({ key }) => key)).toEqual([
+        'exception.type',
+        'exception.message',
+        'phargus.error.signature',
+      ]);
+    }
+    const { groups } = JSON.parse(bodies(errors)) as PharnPayload;
+    expect(new Set(records.map(({ attributes }) => attributes[2]?.value.stringValue))).toEqual(
+      new Set(groups.map(({ signature }) => signature)),
+    );
+    expect(messages.sent).toBe(records.length);
+    // An error whose class name cannot be sent has no group, so its message is not sent either.
+    expect(messages.dropped).toBe(CLASS_ERRORS);
+  });
 
   it.each([1, 2] as const)(
     'are in no body or warning of the in-process reporter for Next.js with schema version %i',
