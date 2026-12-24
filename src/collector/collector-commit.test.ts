@@ -113,14 +113,14 @@ describe('the collector attaches the header commit', () => {
     }
   });
 
-  it('skips a malformed header and a header from another process, and counts both', async () => {
+  it('skips and counts a malformed header; a header from another process does not name the windows’ commit', async () => {
     const { collector, reasons } = await collect([
       sample(T0),
       { type: 'header', pid: PID, commit: 'not-a-sha' },
       { type: 'header', pid: PID + 1, commit: SHA },
       sample(T0 + WINDOW_MS),
     ]);
-    expect(reasons).toEqual(['malformed', 'other-process']);
+    expect(reasons).toEqual(['malformed']);
     for (const window of collector.windows.snapshot()) {
       expect(window).not.toHaveProperty('commit');
     }

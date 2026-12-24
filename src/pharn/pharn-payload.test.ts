@@ -19,7 +19,15 @@ import {
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
 
 /** Error-record fields the decision lists as never sent. */
-const NEVER_SENT_ERROR_FIELDS = ['type', 'pid', 'timestamp', 'message', 'traceId', 'route'];
+const NEVER_SENT_ERROR_FIELDS = [
+  'type',
+  'pid',
+  'timestamp',
+  'causes',
+  'message',
+  'traceId',
+  'route',
+];
 /** Frame fields never sent: `file` is absolute. */
 const NEVER_SENT_FRAME_FIELDS = ['file'];
 /** The fields a group adds to the allow-listed error fields. */
@@ -42,6 +50,7 @@ const EVERY_FIELD = {
   timestamp: 1_800_000_000_000,
   origin: 'handled',
   class: 'TypeError',
+  causes: ['DatabaseError'],
   code: 'ERR_USER',
   message: 'user alice@example.com not found',
   traceId: '0123456789abcdef0123456789abcdef',
@@ -341,6 +350,16 @@ describe('the version 2 body (CORE-1129)', () => {
       sdk: { name: 'phargus', version: SDK_VERSION },
       runtime: { name: 'node', version: '22.18.0' },
     });
+  });
+
+  it('neither version names the causes of an error (CORE-1127)', () => {
+    const v1 = buildV1([group(EVERY_FIELD as unknown as ErrorRecord)]);
+    for (const body of [v1, v2]) {
+      const json = JSON.stringify(body);
+      expect(json).toContain('"class":"TypeError"');
+      expect(json).not.toContain('"causes"');
+      expect(json).not.toContain('DatabaseError');
+    }
   });
 
   it('leaves out a Node.js version that is unknown or not three numbers', () => {

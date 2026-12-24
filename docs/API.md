@@ -57,7 +57,10 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `ErrorFrame` — one stack frame of an error line: `file`, `line`, `column` and, when named,
   `function`
 - `ErrorOrigin` — how an error reached the agent: `uncaught`, `rejection` or `handled`
-- `ErrorRecord` — an error as it appears in the NDJSON stream (`type: "error"`). `route` is the
+- `ErrorRecord` — an error as it appears in the NDJSON stream (`type: "error"`). `causes` holds the
+  class names of the errors behind it, nearest first, at most 3: each is an error's `cause`, or the
+  first of an `AggregateError`'s `errors`. It is absent without one, and never holds a message.
+  `route` is the
   request's route template, present only when an integration recorded one (see
   [`@pharn-dev/phargus/express`](#pharn-devphargusexpress))
 - `EventLoopSample` — one event loop delay reading
@@ -96,8 +99,9 @@ that request's span. While an OpenTelemetry span is active, `traceId` is that sp
 
 - accepts any value and never throws. A value that is not an `Error` is recorded by its type:
   `captureError('text')` has class `string`, `captureError(undefined)` class `undefined`, a plain
-  object class `Object`. Only the value's constructor, `code`, `stack` and (with `errorMessages` on)
-  `message` are read, so a circular object is fine.
+  object class `Object`. Only the value's constructor, `code`, `stack`, `cause`, `name`, `errors` and
+  (with `errorMessages` on) `message` are read, and of at most 3 causes the constructor, `cause`,
+  `name` and `errors`, so a circular object is fine.
 - does nothing while the agent is not running: not imported, disabled (`PHARGUS_ENABLED=false`,
   `PHARGUS_OUTPUT=none`), in a worker thread, or in the first milliseconds after the import, before
   the agent has read its config and opened its output. Calling code needs no check.
@@ -221,19 +225,19 @@ framework's exact signature and is called the way the framework calls it.
 - `NewSinceCommitAlert` — an error signature first seen on a new commit
 - `Collector` — the collector
 - `CollectorListener` — callbacks for collector events, given to `collector.subscribe()`:
-  `window`, `alert`, `span`, and `error`, called once for every error line the collector keeps (with
-  the run's commit and, with `symbolizeErrorFrames`, its symbolized frames), before it goes into a
-  window. A window lists only its first 10 errors; `error` sees all of them. `regression` is called
+  `window`, `alert`, `span`, and `error`, called once for every error line the collector keeps, from
+  every process on the stream (with the commit that process named and, with `symbolizeErrorFrames`,
+  its symbolized frames), before it goes into a window. A window lists only its first 10 errors; `error` sees all of them. `regression` is called
   after each window for which `collector.regression` holds a report, with that report. `requests` is
-  called with a `CommitRequests` each time the followed process reports requests it served. `header`
-  is called with the followed process's header line, before its samples, spans and handled errors (an
+  called with a `CommitRequests` each time a process on the stream reports requests it served.
+  `header` is called with the followed process's header line only, before its samples, spans and handled errors (an
   uncaught error can come first)
 - `CommitComparison` — one measure of a `CommitRegressionReport`: `measure`, `verdict`, `previous`
   and `current`
 - `CommitMeasure` — one commit's side of a comparison: `commit`, `value` (the median) and `windows`
 - `CommitRegressionReport` — `collector.regression`: `{ advisory: true, comparisons, routes? }`; see
   "Commit comparison" below
-- `CommitRequests` — requests served since the previous `requests` call:
+- `CommitRequests` — requests one process served since its previous report, on the commit it named:
   `{ commit?, requests, dropped }`. With an older agent, which has no request counter, they are its
   spans, and `dropped` the spans it dropped; otherwise `dropped` is 0
 - `CommitRouteReport` — the report's `routes`: `comparisons` (a `RouteComparison` each), and the
@@ -248,7 +252,9 @@ framework's exact signature and is called the way the framework calls it.
 - `ErrorSignatureFlag` — a known weakness of a signature: `anonymous`, `unmapped`, `no-in-app-frames`
 - `SignableError` — what `errorSignature` reads: `class` and `frames`
 - `FileSinkOptions` — options for `createFileSink`
-- `IgnoredReason` — why the collector ignored a record
+- `IgnoredReason` — why the collector ignored a record: `foreign` (not agent data), `malformed`
+  (agent-shaped but unusable) or `other-process` (a sample or span of a process other than the one
+  the windows follow; its request count, its errors and its header line are used)
 - `IgnoredRecordHandler` — a callback for ignored records
 - `NdjsonDecoder` — the NDJSON decoder
 - `NdjsonDecoderOptions` — options for `createNdjsonDecoder`: `maxLineBytes`, `onSkipped`,
@@ -340,8 +346,8 @@ rule from the command line, with unit suffixes (see the README).
 
 **New since this commit.** Besides the rules, the collector raises one alert when an error signature
 (see "Error signature" below) is seen on a commit and was not seen on the previous commit, once the
-new commit has served 100 requests (requests of the process the collector follows; tracing may be
-off). It needs no rule and no option, and goes to `collector.alerts`, the `alert` listener
+new commit has served 100 requests (tracing may be off). The commit is that of the process the
+collector follows; errors and requests of other processes count when they are on it too. It needs no rule and no option, and goes to `collector.alerts`, the `alert` listener
 and every sink, the webhook included:
 
 ```json
@@ -371,7 +377,8 @@ The collector remembers the signatures of the current commit and the previous on
   nothing; after a restart without `persist` the alert fires only once the collector has itself
   seen the commit change, and "not seen on the previous commit" means not seen since it started.
 
-A process that writes no commit, or serves no HTTP, raises none. `docs/LIMITS.md` says what one
+A followed process that writes no commit raises none, nor does a commit whose processes serve no HTTP.
+`docs/LIMITS.md` says what one
 collector cannot see.
 
 **Window rules.** Each entry in `rules` is `{ id, run(windows) }`. When a window closes, the collector
@@ -1121,12 +1128,12 @@ object:
   function name that looks like a random token (20 or more letters and digits in a row, with digits
   in at least two places, that are not words and numbers such as `Base64ToUtf8ConversionError`) is
   treated as outside its grammar. The check does not cover frame paths.
-- The message, the stack text, `traceId`, `pid`, `route`, request paths, variable values and an
+- The message, the stack text, `causes`, `traceId`, `pid`, `route`, request paths, variable values and an
   environment name are never sent: they are not on the allow-list, whatever `PHARGUS_ERROR_MESSAGES` says.
   The signature's `flags` are not sent either; a receiver can tell an `unmapped` frame from the
   frame itself.
-- `traffic` (optional) holds, per commit, counts only: `requests`, the HTTP requests the followed
-  process served, and `dropped`, always 0 with an agent that counts its requests. With an older
+- `traffic` (optional) holds, per commit, counts only: `requests`, the HTTP requests served by every
+  process on the stream, the same processes the errors come from, and `dropped`, always 0 with an agent that counts its requests. With an older
   agent they are the spans received and the spans dropped because the agent's span buffer or output
   queue was full, with `lowerBound: true` when `dropped` is above 0 (the commit served at least
   `requests` requests). No path, method or status is sent. A commit with no request data in the

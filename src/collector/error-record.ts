@@ -1,6 +1,7 @@
 import {
   ERROR_CODE_PATTERN,
   ERROR_RECORD_TYPE,
+  MAX_ERROR_CAUSES,
   type ErrorFrame,
   type ErrorRecord,
 } from '../agent/error-record.js';
@@ -62,13 +63,30 @@ export function parseFrame(value: unknown): ErrorFrame | undefined {
   return frame;
 }
 
+/** The first MAX_ERROR_CAUSES class names, cut, or undefined unless `value` is an array of them. */
+function parseCauses(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const causes: string[] = [];
+  for (const cause of (value as unknown[]).slice(0, MAX_ERROR_CAUSES)) {
+    if (typeof cause !== 'string' || cause === '') {
+      return undefined;
+    }
+    causes.push(cut(cause));
+  }
+  return causes;
+}
+
 /**
  * Rebuild an error line as a fresh object holding only the agent's error fields: strings cut to
- * MAX_ERROR_STRING_LENGTH and the first MAX_COLLECTED_ERROR_FRAMES frames (the rest are not read).
+ * MAX_ERROR_STRING_LENGTH and the first MAX_COLLECTED_ERROR_FRAMES frames and MAX_ERROR_CAUSES causes
+ * (the rest are not read).
  * Returns undefined when a field is missing or has the wrong type: a `pid` or `timestamp` that is not
  * a safe integer (or a timestamp more than 24 hours ahead of `now`), an unknown `origin`, an empty
  * `class`, a `code` the agent would not write, a trace id that is not 32 lowercase hex digits, a
- * `route` that is not a string, or a kept frame without a file, a positive line and column.
+ * `route` that is not a string, `causes` that is not an array of non-empty strings, or a kept frame
+ * without a file, a positive line and column.
  */
 export function parseErrorRecord(
   value: unknown,
@@ -78,6 +96,7 @@ export function parseErrorRecord(
     return undefined;
   }
   const { pid, timestamp, origin, class: className, code, message, traceId, route, frames } = value;
+  const causes = value.causes === undefined ? [] : parseCauses(value.causes);
   if (
     !Number.isSafeInteger(pid) ||
     !Number.isSafeInteger(timestamp) ||
@@ -86,6 +105,7 @@ export function parseErrorRecord(
     !ORIGINS.has(origin) ||
     typeof className !== 'string' ||
     className === '' ||
+    causes === undefined ||
     (code !== undefined && (typeof code !== 'string' || !ERROR_CODE_PATTERN.test(code))) ||
     (message !== undefined && typeof message !== 'string') ||
     (traceId !== undefined && (typeof traceId !== 'string' || !TRACE_ID_PATTERN.test(traceId))) ||
@@ -108,6 +128,7 @@ export function parseErrorRecord(
     timestamp: timestamp as number,
     origin: origin as ErrorRecord['origin'],
     class: cut(className),
+    ...(causes.length === 0 ? {} : { causes }),
     ...(code === undefined ? {} : { code }),
     ...(message === undefined ? {} : { message: cut(message) }),
     ...(traceId === undefined ? {} : { traceId }),

@@ -30,8 +30,9 @@ with an alert rule.
 │  │  GC (PerformanceObserver), backpressure probe           │
 │  ├─ library API: heap spaces, heap snapshot, allocation    │
 │  │  sampling, --trace-deopt line parser                    │
-│  ├─ uncaughtExceptionMonitor listener → one error line,    │
-│  │  written synchronously before the process exits         │
+│  ├─ uncaughtExceptionMonitor listener, and errorMonitor on │
+│  │  each worker thread → one error line, written           │
+│  │  synchronously before the process exits                 │
 │  ├─ captureError(): a handled error line (rate-capped),    │
 │  │  queued in the sample lane                              │
 │  ├─ route template per request, from @pharn-dev/phargus/   │
@@ -71,8 +72,8 @@ with an alert rule.
 ## Data flow, step by step
 
 1. **Collection (agent).** `import '@pharn-dev/phargus/agent'` (or `--require`/`--import`) starts one agent
-   per process, in the main thread only: worker threads run the preload too but are not sampled,
-   and each forked or cluster child runs its own agent. Every line carries the writer's
+   per process, in the main thread only: worker threads run the preload too but are not sampled
+   (the main thread's agent records an error that ends one), and each forked or cluster child runs its own agent. Every line carries the writer's
    `pid`. Tracing subscribes to the `http.server.request.start` and
    `http.server.response.finish` diagnostics channels and wraps `Server.prototype.emit` for
    `node:http` and `node:https`, so each request's handler runs inside an `AsyncLocalStorage`
@@ -91,8 +92,12 @@ with an alert rule.
    `false` and how long until `drain`, `finish` or `close`. User code is never edited. An
    `uncaughtExceptionMonitor` listener (never `uncaughtException` or `unhandledRejection`, which
    would change whether the process dies) turns an uncaught exception or unhandled rejection into
-   one `error` line: class, `code`, origin, frames parsed from the stack string with fixed bounds,
+   one `error` line: class, the class names of up to 3 causes, `code`, origin, frames parsed from the stack string with fixed bounds,
    the trace id from `AsyncLocalStorage` and a timestamp, written synchronously outside the lanes.
+   Node gives a worker thread's error to the app's `error` listener alone, so the agent subscribes to
+   the `worker_threads` diagnostics channel and adds an `events.errorMonitor` listener to each new
+   worker: it runs before the app's listeners and does not count as one. An error object seen there
+   and passed on to `uncaughtExceptionMonitor` is written once.
    An error the application handled reaches the agent only when the application passes it to
    `captureError` (from a framework's error handler): the same line with origin `handled`, queued
    in the sample lane (the process is not exiting), at most 10 a second, the rest counted in the
@@ -121,15 +126,18 @@ with an alert rule.
    aggregator adds to a bounded tally that the next window to close takes as its `deopts`.
    `collector.consume()` takes any parsed records and runs a `pipeline()` of Transform streams. A
    record guard comes first: it forwards sample, span and error records and those deopt objects,
-   reads the header line's commit for the run (the collector attaches it to every window and span it
-   keeps from that run, and hands the line to `header` listeners), and skips and counts the rest in `collector.ignored`, as `foreign` (not
+   reads each process's commit from its header line (the collector attaches it to every window, span,
+   error and request count it keeps from that process, and hands the followed process's line to
+   `header` listeners), and skips and counts the rest in `collector.ignored`, as `foreign` (not
    agent data) or `malformed` (agent-shaped but unusable), with an optional
    `onIgnored` hook. A sample whose `timestamp` is not a safe integer, or is more than 24 hours
-   ahead of the collector's `Date.now()`, is `malformed`. Each run follows the first `pid`
-   it sees on any line: a sample, span, error or header with another `pid` is `other-process`, and
+   ahead of the collector's `Date.now()`, is `malformed`. Each run's windows and spans follow the
+   first `pid` it sees on any line: a sample or span with another `pid` is `other-process`, and
    the run emits one process warning naming how many other processes it skipped; samples and spans
-   without a `pid` (an older agent) pass. The guard also reads each sample's `requests`; the increase
-   goes to the listeners' `requests` callback (an older agent's spans are counted instead). A header
+   without a `pid` (an older agent) pass. Errors and headers of every process are used. What a run
+   knows about each process, its commit and its request count, is in `src/collector/run-processes.ts`:
+   the followed one, plus at most 1024 others, the least recently heard from dropped first. The guard
+   also reads each sample's `requests`, whatever process wrote it; the increase goes to the listeners' `requests` callback (an older agent's spans are counted instead). A header
    line starts that count from 0; without one, the first sample is the starting point. A span counts
    on its own only before the first sample, or when its request started after the latest one (a
    clean exit's last spans). Windows follow sample timestamps: a sample up to 60 windows older than

@@ -14,7 +14,7 @@ import { createWindowStore, type PersistOptions } from './window-store.js';
 import { createPersistQueue, DEFAULT_PERSIST_QUEUE_SIZE } from './persist-queue.js';
 import type { CommitRequests } from './commit-requests.js';
 import { createNewSinceCommitTracker } from './new-since-commit.js';
-import { createRequestMeter } from './request-meter.js';
+import { createRunProcesses } from './run-processes.js';
 import { compareCommits, type CommitRegressionReport } from './commit-regression.js';
 import {
   createErrorSymbolizationStage,
@@ -42,9 +42,9 @@ export type CollectorOptions = {
   persist?: PersistOptions;
   /**
    * Called once per record `consume()` skips, after `ignored` is incremented. Foreign records
-   * (not agent data), malformed ones (agent-shaped but unusable) and records from a process other
-   * than the first `pid` a run saw (`other-process`) are skipped and counted, never thrown. A hook
-   * that throws rejects `consume()` with that error.
+   * (not agent data), malformed ones (agent-shaped but unusable) and samples and spans from a
+   * process other than the first `pid` a run saw (`other-process`) are skipped and counted, never
+   * thrown. A hook that throws rejects `consume()` with that error.
    */
   onIgnored?: IgnoredRecordHandler;
   /**
@@ -120,21 +120,23 @@ export type Collector = {
 export type CollectorListener = {
   /**
    * The followed process's header line: its Node.js version and commit. It comes before the
-   * process's samples, spans and handled errors; an uncaught error can come first.
+   * process's samples, spans and handled errors; an uncaught error can come first. Not called for
+   * another process's header line, whose commit is on the errors and requests below.
    */
   header?(header: HeaderRecord): void;
   window?(window: AggregatedWindow): void;
   alert?(alert: Alert): void;
   span?(span: SpanRecord): void;
   /**
-   * Every error line the collector keeps, one call each, before it goes into a window: with the
-   * run's commit and, with `symbolizeErrorFrames`, its symbolized frames. A window lists only its
-   * first 10 errors; this sees all of them.
+   * Every error line the collector keeps, of every process on the stream, one call each, before it
+   * goes into a window: with the commit its own process named and, with `symbolizeErrorFrames`, its
+   * symbolized frames. A window lists only its first 10 errors; this sees all of them.
    */
   error?(error: ErrorRecord): void;
   /**
-   * Each time the followed process reports requests it served: those since the previous call, with
-   * the run's commit. They come from the agent's request counter, so tracing may be off (CORE-1147).
+   * Each time a process on the stream reports requests it served: those since its previous report,
+   * with the commit it named. They come from the agent's request counter, so tracing may be off
+   * (CORE-1147).
    */
   requests?(added: CommitRequests): void;
   /** After each window, when `collector.regression` has a report: that report. */
@@ -142,7 +144,7 @@ export type CollectorListener = {
 };
 
 /**
- * `record` with the run's commit attached, as a new object, or `record` itself when the run's
+ * `record` with its process's commit attached, as a new object, or `record` itself when that
  * process wrote no commit. Every record the collector keeps from a run goes through here, so a
  * new record kind gets the commit the same way windows and spans do.
  */
@@ -327,40 +329,41 @@ export function createCollector(options: CollectorOptions): Collector {
       };
     },
     async consume(source: Readable | AsyncIterable<unknown>): Promise<void> {
-      // The commit this run's process named in its header line; absent until (and unless) one does.
-      let commit: string | undefined;
-      const meter = createRequestMeter((requests, dropped) => {
+      const processOf = createRunProcesses((requests, dropped, commit) => {
         const added = withCommit({ requests, dropped }, commit);
-        newSinceCommit.requests(added);
+        if (commit === followed.commit) newSinceCommit.requests(added);
         emit('requests', added);
       });
-      const guard = createRecordGuard(
-        (record, reason) => {
+      // The process that windows and spans follow. "New since this commit" compares its commit with
+      // the one before, so what other processes add on another commit (a rolling restart) stays out.
+      const followed = processOf(undefined);
+      const guard = createRecordGuard({
+        skip(record, reason) {
           ignored = ignored >= Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : ignored + 1;
           onIgnored?.(record, reason);
         },
-        (span) => {
-          const stored = withCommit(span, commit);
+        header(header, other) {
+          const writer = processOf(other);
+          writer.commit = header.commit;
+          // Written once, before the process's samples and spans: a new process, also with the old pid.
+          writer.meter.header();
+          if (other === undefined) emit('header', header);
+        },
+        sample(sample, other) {
+          processOf(other).meter.sample(sample);
+        },
+        span(span, other) {
+          if (other !== undefined) {
+            processOf(other).meter.span(span.startTimeMs);
+            return;
+          }
+          const stored = withCommit(span, followed.commit);
           spans.push(stored);
-          meter.span(span.startTimeMs);
+          followed.meter.span(span.startTimeMs);
           emit('span', stored);
         },
-        (header) => {
-          commit = header.commit;
-          // Written once, before the process's samples and spans: a new process, also with the old pid.
-          meter.header();
-          emit('header', header);
-        },
-        (sample) => {
-          meter.sample(sample);
-        },
-      );
-      // Error records go into windows; each carries the run's commit, as spans and windows do.
-      const stampErrors = new Transform({
-        objectMode: true,
-        transform(record: unknown, _encoding, callback): void {
-          callback(null, isErrorRecord(record) ? withCommit(record, commit) : record);
-        },
+        // Stamped here, in stream order: a later header line with the same pid cannot rename it.
+        error: (error, other) => withCommit(error, processOf(other).commit),
       });
       // Off the pipeline: a pending symbolization never holds back the records behind it. The first
       // failure of a run is warned about; every failure is counted in `symbolization.failed`.
@@ -379,7 +382,7 @@ export function createCollector(options: CollectorOptions): Collector {
         objectMode: true,
         transform(record: unknown, _encoding, callback): void {
           if (isErrorRecord(record)) {
-            newSinceCommit.error(record);
+            if (record.commit === followed.commit) newSinceCommit.error(record);
             emit('error', record);
           }
           callback(null, record);
@@ -390,7 +393,7 @@ export function createCollector(options: CollectorOptions): Collector {
         objectMode: true,
         transform(closed: AggregatedWindow, _encoding, callback): void {
           try {
-            const window = withCommit(closed, commit);
+            const window = withCommit(closed, followed.commit);
             windows.push(window);
             // Hands the window to the persistence queue without waiting for the disk.
             queue?.push(window);
@@ -413,7 +416,6 @@ export function createCollector(options: CollectorOptions): Collector {
         await pipeline(
           source,
           guard,
-          stampErrors,
           ...head,
           emitErrors,
           aggregator,

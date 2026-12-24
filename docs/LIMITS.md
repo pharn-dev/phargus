@@ -21,9 +21,10 @@ implemented. These are the design's inherent limits and the known gaps in what i
   stall; a stalled write pays for three one-time listeners and two timer reads, plus a stack capture for the
   first 32 stalls of each sampling window (later ones are named by the stream's constructor).
 - **An uncaught error costs one synchronous write; a request costs nothing more.** The agent's
-  only error hook is an `uncaughtExceptionMonitor` listener: no request, write or sample pays for
-  it. Each uncaught exception or unhandled rejection builds one `error` line (at most 32 frames, the
-  stack searched only in its first 4 Mi characters, frame lines over 2048 characters skipped) and
+  only error hooks are an `uncaughtExceptionMonitor` listener and one `events.errorMonitor` listener
+  on each worker thread the app starts: no request, write or sample pays for them. Each uncaught
+  exception, unhandled rejection or error that ends a worker thread builds one `error` line (at most
+  32 frames, the stack searched only in its first 4 Mi characters, frame lines over 2048 characters skipped) and
   writes it on the main thread before returning. There is no rate limit: an app whose own
   `uncaughtException` handler keeps it running through a burst of errors pays one write per error.
   On stdout a full pipe is retried for about 100 ms (100 times, 1 ms apart), then the line is
@@ -223,23 +224,34 @@ implemented. These are the design's inherent limits and the known gaps in what i
   stdout keeps running. Set `PHARGUS_OUTPUT` to a file if the app's stdout reader may go away and
   its first write must not be lost. On Windows with stdout a pipe the agent writes fd 1 through its
   own writer, not `process.stdout`, so it adds no listeners there.
-- **Everything kept is for one process per stream.** When several agents write to one stream (a
-  `node:cluster` app, or an app that forks children, where every child inherits `--import` and
-  stdout), each `collector.consume()` run follows the first `pid` it sees on any line. Samples,
-  request spans and errors from every other process are skipped, counted in `collector.ignored` with
+- **Windows and spans are for one process per stream; errors and request counts are for all.** When
+  several agents write to one stream (a `node:cluster` app, or an app that forks children, where
+  every child inherits `--import` and stdout), each `collector.consume()` run follows the first `pid`
+  it sees on any line. Errors are kept from every process, each on the commit its own process named,
+  and so are the request counts, so errors per request compares the same processes. Samples
+  and request spans from every other process are skipped, counted in `collector.ignored` with
   the reason `other-process`, and passed to `onIgnored`. One process warning says how many other
   processes the run skipped, but only when the run ends: when the input ends or `phargus serve` is
   stopped. To choose the process, enable the agent only there: load it in the primary, or set
-  `PHARGUS_ENABLED=false` in the environment of the processes you do not want to see. So requests
-  and errors are counted for the same process, and the waterfall, the request time per route
-  (section 10), `traffic` and the OTLP traces show that process only. In a `node:cluster` app the
-  primary usually writes first and serves no HTTP, so no request is kept. Until the warning comes,
-  the sign is a waterfall that stays empty (`No requests yet`) while the app serves requests. Enable
-  the agent in one worker instead, by starting the app with `PHARGUS_ENABLED=false` and forking that
-  worker with `cluster.fork({ PHARGUS_ENABLED: 'true' })`. A process restarted on the
-  same stream (`node --watch`) has a new `pid` and is skipped too. Samples and spans without a `pid`
-  (an older agent) are never skipped for their process. One window series per process is not built
-  yet.
+  `PHARGUS_ENABLED=false` in the environment of the processes you do not want to see. Then their
+  errors and requests are not seen either. The runtime figures, the waterfall, the request time per
+  route (section 10) and the OTLP metrics and traces show the followed process only. In a
+  `node:cluster` app the primary usually writes first and serves no HTTP, so no span is kept. Until the
+  warning comes, the sign is a waterfall that stays empty (`No requests yet`) while the app serves
+  requests. To see one worker's, enable the agent only there, by starting the app with
+  `PHARGUS_ENABLED=false` and forking that worker with `cluster.fork({ PHARGUS_ENABLED: 'true' })`.
+  A process restarted on the same stream (`node --watch`) has a new `pid`, so its samples and spans are skipped too. Samples and
+  spans without a `pid` (an older agent) are never skipped for their process. One window series per
+  process is not built yet.
+  - An error goes into the followed process's open window, whatever process wrote it, and a window
+    closes only on that process's samples. Once it has ended, the open window closes only when the
+    input ends: until then the dashboard does not list later errors. `error` listeners and pharn.dev
+    still get each one as it arrives.
+  - The collector remembers the commit and the request count of 1024 processes besides the followed
+    one. Past that it forgets the one it heard from least recently; if that one writes again, its
+    errors carry no commit and its requests count from its next sample.
+  - Processes that share one pipe can cut into each other's lines when the pipe is full. A cut line is
+    skipped and counted in the decoder's `invalid`.
 - **Event loop lag is observed by the loop itself.** A loop blocked completely cannot report
   until it resumes, so the longest stalls are reported late, with their full length. Reading the
   histogram resets it, and the reset also clears the timestamp its 10 ms timer measures from, so
@@ -377,9 +389,12 @@ implemented. These are the design's inherent limits and the known gaps in what i
     that run counts as failed; `collector.close()` in your own code waits for it. Windows no rule has
     seen by then are counted as skipped.
 - **"New since this commit" is what one collector saw.** The alert compares the current commit's
-  error signatures with the previous commit's, as this collector saw them: one process per stream
-  (section 2). The 100 requests it waits for are that process's own: when it serves no HTTP, as a
-  cluster primary does, the alert never fires, however many requests the workers serve. Whether
+  error signatures with the previous commit's, as this collector saw them. The commit is the followed
+  process's (section 2). Errors and requests of every process on that commit count, so the workers of
+  a cluster count for a primary that serves no HTTP. Those on another commit do not: in a rolling
+  restart nothing is raised for the new commit while the followed process still runs the old one. The
+  alert is raised when a window closes, so never after the followed process has ended, except for the
+  last window, when the input ends. Whether
   another instance of the service raised the error on the old commit only the receiver knows
   (pharn.dev sees every instance's per-commit counts; nothing new is sent to it). Its memory holds
   two commits: an error seen two commits ago, not on the previous one, fires again, and so does one
@@ -463,6 +478,27 @@ implemented. These are the design's inherent limits and the known gaps in what i
   a version 2 pharn.dev body with only such errors names no Node.js version. With no commit
   set the header line waits for the process's first sample, span or handled error, so a crash in the
   first interval (1 s by default) is usually such an error.
+- **Errors of worker threads: what the main thread sees.** No agent runs in a worker thread. When an
+  error ends one, the main thread's agent writes one `error` line with the worker's frames, whether or
+  not the app listens for the worker's `error` event.
+  - Node rebuilds the error on the main thread as its nearest built-in class: a `PaymentError` that
+    extends `TypeError` reads `TypeError`, and an `AggregateError` reads `Error`.
+  - The origin is `uncaught`, also for a rejection nobody handled inside the worker.
+  - A worker that runs out of memory gives an `ERR_WORKER_OUT_OF_MEMORY` line with Node's own frames
+    only.
+  - The `traceId` is that of the request that started the worker, not of the one it was working for.
+  - An error the worker handles itself is not seen, nor one in a worker that another worker started, or
+    that was started before the agent.
+  - The agent's listener on a worker is on `events.errorMonitor`. `worker.listenerCount('error')` is
+    unchanged. `worker.eventNames()` and `worker.listenerCount(events.errorMonitor)` show it.
+  - An app that calls `worker.removeAllListeners()` removes the agent's listener too. That worker's
+    error is then recorded only when no `error` listener is left on it.
+  - An app that passes the worker's error to `captureError` gets a second line, with origin `handled`.
+    So does one whose `error` listener throws on a value that is not an object (`throw 'text'`), with
+    origin `uncaught`.
+- **Causes: class names only.** `causes` names the classes of at most 3 errors behind an error, never
+  their messages or frames. Only the first error of an `AggregateError` is followed. A cause does not
+  change an error's signature, and is not sent to pharn.dev.
 - **A frame names its source file and line only when the maps and the layout match.** The agent
   writes built positions; a collector given a repository root (`phargus serve --repo-root`, or
   `symbolizeErrorFrames` with `createErrorFrameSymbolizer`) maps each frame on a Worker Thread. For
@@ -592,8 +628,9 @@ implemented. These are the design's inherent limits and the known gaps in what i
   only in the main thread, so worker threads are not sampled: their event loops, heaps and GC do not
   appear, and their streams and HTTP servers are not patched. Each forked or cluster child is its
   own process and runs its own agent; every line carries the writer's integer `pid`, and the
-  collector follows one process per stream (see "Everything kept is for one process per stream" in
-  section 2).
+  collector's windows follow one process per stream (see "Windows and spans are for one process per
+  stream" in section 2). An error that ends a worker thread is recorded by the main thread (see "Errors
+  of worker threads" in section 3).
 - **ESM and CJS can both be loaded.** The package ships both formats. If an application loads
   `@pharn-dev/phargus/agent` once through `import` and once through `require`, it gets two copies of the module
   (the "dual package hazard"). The agent itself starts only once per process, and only the copy
@@ -669,7 +706,8 @@ some things:
   environments merges their errors.
 - **In version 1 the runtime version is the sender's.** Under `phargus serve` that is the Node.js
   running `phargus serve`, not necessarily the app's. Version 2 sends the version in the app's header
-  line and none when it has not seen one. An exporter knows only the last header line: a collector of
+  line and none when it has not seen one. With several processes on one stream, that is the followed
+  process's version (section 2), also for the errors of the others. An exporter knows only the last header line: a collector of
   your own that reads several processes into one exporter at the same time, or a process that wrote no
   header line (an older agent, a crash in the first interval) after one that did, can give an error the
   wrong version. So can a process restarted
@@ -680,8 +718,8 @@ some things:
   so another error of the group that differs only in a line number inside the same functions is
   counted, not shown.
 - **A request count is what the agent's counter saw.** The per-commit `traffic` counts the HTTP/1
-  requests to `node:http` and `node:https` servers on the main thread of the process `phargus serve`
-  follows (section 2), from the agent's start, with or without tracing (CORE-1147).
+  requests to `node:http` and `node:https` servers on the main thread of every process on the stream
+  (section 2), from the agent's start, with or without tracing (CORE-1147).
   - HTTP/2, `CONNECT` and upgrades the app handles are not counted.
   - A process that serves no HTTP (a worker, a queue consumer), or received no request in the
     interval, sends no entry: no request data, not zero requests.
