@@ -1,3 +1,8 @@
+export {
+  createPharnContentExporter,
+  type PharnContentExporter,
+  type PharnContentExporterOptions,
+} from './content-exporter.js';
 export { createPharnExporter, type PharnExporter, type PharnExporterOptions } from './exporter.js';
 export {
   createPharnSender,

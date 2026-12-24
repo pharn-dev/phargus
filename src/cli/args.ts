@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { DEFAULT_MAX_LINE_BYTES, type AlertMetric, type AlertRule } from '../collector/index.js';
 import { isLoopbackHost } from '../dashboard/index.js';
 import { REPO_SUBDIR_VARIABLE } from '../shared/repo-subdir.js';
-import { resolveOtlpDestination, type OtlpDestination } from './otlp-options.js';
+import { resolveContentUrl, resolveOtlpDestination, type OtlpDestination } from './otlp-options.js';
 import { UsageError } from './usage-error.js';
 
 export { UsageError };
@@ -50,6 +50,11 @@ export type ServeOptions = {
   pharnUrl: string | undefined;
   /** A non-empty `PHARGUS_PHARN_SCHEMA_VERSION`, as given; `createPharnExporter` checks it. */
   pharnSchemaVersion: string | undefined;
+  /**
+   * Where redacted error messages go (opt-in), from `PHARGUS_PHARN_CONTENT_URL`. Undefined (no message
+   * leaves the process) unless `PHARGUS_PHARN_MESSAGES` is on. Environment only, like the key.
+   */
+  pharnContentUrl: string | undefined;
   /**
    * Where windows and spans go as OTLP (opt-in), from `--otlp-endpoint`, `--otlp-observatory` or
    * their variables. Undefined (nothing is sent) without one; a pharn.dev key alone is not one.
@@ -206,7 +211,8 @@ function parseAlertFlag(value: string): AlertRule {
  * repository root from `--repo-root`, else a non-empty `PHARGUS_REPO_ROOT`, and the window file
  * from `--persist`, else a non-empty `PHARGUS_PERSIST`; the pharn.dev key, address and schema
  * version from a non-empty `PHARGUS_PHARN_KEY`, `PHARGUS_PHARN_URL` and
- * `PHARGUS_PHARN_SCHEMA_VERSION`; the OTLP destination from `--otlp-endpoint`, `--otlp-observatory`
+ * `PHARGUS_PHARN_SCHEMA_VERSION`; the address for redacted error messages from
+ * `PHARGUS_PHARN_MESSAGES` and `PHARGUS_PHARN_CONTENT_URL` (`resolveContentUrl`); the OTLP destination from `--otlp-endpoint`, `--otlp-observatory`
  * and their variables (`resolveOtlpDestination`); a host or an `--allowed-host` that is not loopback
  * without a token is refused here, before anything binds.
  */
@@ -373,6 +379,7 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
       pharnKey: nonEmpty('PHARGUS_PHARN_KEY'),
       pharnUrl: nonEmpty('PHARGUS_PHARN_URL'),
       pharnSchemaVersion: nonEmpty('PHARGUS_PHARN_SCHEMA_VERSION'),
+      pharnContentUrl: resolveContentUrl(env),
       otlp,
     },
   };

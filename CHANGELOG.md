@@ -50,6 +50,15 @@ All notable changes to Phargus are recorded here. The format follows
   `context.routePath`, when `reportNextError(error, request, context)` is called in a process that runs the
   agent. An error without a `routePath` is recorded without a route. The route is not sent to pharn.dev.
   Checked by hand on Next.js 16.4.6; CI runs no Next.js.
+- `phargus serve` can send redacted error messages to an address you name, as OTLP log records linked
+  to the error group's signature and commit. It is off until `PHARGUS_PHARN_MESSAGES=1`,
+  `PHARGUS_PHARN_KEY` and `PHARGUS_PHARN_CONTENT_URL` are all set, and the app must run with
+  `PHARGUS_ERROR_MESSAGES=1`. Words and short numbers stay; known secrets, labelled values and long
+  numbers are masked; everything else becomes an id, an HMAC with your key, which the endpoint also
+  gets. Redaction is best effort: `docs/LIMITS.md` §6 lists what it lets through. The first message of
+  each error group in each 10 s window leaves, and the `production-errors` payload is unchanged. In
+  code: `createPharnContentExporter` in `@pharn-dev/phargus/pharn`, which does not read the switch
+  (CORE-1136).
 
 ### Changed
 

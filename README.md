@@ -786,8 +786,8 @@ Every 10 seconds either one sends one request with the errors seen since the las
 class, code, origin (`uncaught`, `rejection`, `handled`), frames (repository-relative path, line,
 column, function name), commit, count, first and last seen, per commit the number of requests it
 served (a count only; from an older agent, a lower bound when it dropped spans), and once the Node.js
-version of the process that sends. The request's `user-agent` names the Phargus and Node.js versions. Never the
-message, the stack text, variable values, request paths, headers, host names or absolute paths, nor
+version of the process that sends. The request's `user-agent` names the Phargus and Node.js versions. In
+that request never the message, the stack text, variable values, request paths, headers, host names or absolute paths, nor
 a class name, code or function name that looks like a random token. The payload is built from an allow-list and checked against
 [`docs/schema/production-errors.v1.json`](./docs/schema/production-errors.v1.json). With
 `PHARGUS_PHARN_SCHEMA_VERSION=2` it sends
@@ -802,6 +802,22 @@ Node.js client of pharn-observatory:
 [`0003-OBSERVATORY-CLIENT.md`](./docs/decisions/0003-OBSERVATORY-CLIENT.md)), the in-process
 API in [`docs/API.md`](./docs/API.md), and what the link cannot tell in
 [`docs/LIMITS.md`](./docs/LIMITS.md) section 6.
+
+**Error messages, redacted (off by default).** `phargus serve` can also send error messages, apart from
+the error groups, to an address you name. Run the app with `PHARGUS_ERROR_MESSAGES=1`, and next to
+`PHARGUS_PHARN_KEY` give `phargus serve` both of these:
+
+- `PHARGUS_PHARN_MESSAGES=1` turns it on.
+- `PHARGUS_PHARN_CONTENT_URL` is the full address the messages are posted to, as OTLP log records with
+  the key. There is no default. `https:`, or `http:` to a loopback host. It must not be the address the
+  error groups go to.
+
+Each message is redacted in the `phargus serve` process first: plain words and short numbers stay, known
+secrets, labelled values and long numbers are masked, and anything else, such as an email or IP address,
+becomes an id. The first message of each error group in each 10 s window is sent. Redaction is best
+effort: a name, or a password of letters only with no label, is sent, and whoever runs the endpoint can
+work out ids of guessable values, because it gets your key. Read [`docs/LIMITS.md`](./docs/LIMITS.md)
+section 6 before you turn it on; the rules are in [`docs/API.md`](./docs/API.md#pharn-devpharguspharn).
 
 **An app in a monorepo.** pharn.dev looks a frame's path up from the root of the repository. When the
 app lives in a folder of it, name that folder, so `app/page.tsx` is sent as `apps/web/app/page.tsx`.
