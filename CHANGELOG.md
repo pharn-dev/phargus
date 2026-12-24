@@ -7,13 +7,24 @@ All notable changes to Phargus are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
+Versions 0.5.0 and 0.6.0 were not published to npm. Upgrading from 0.4.0 also brings the changes
+listed under 0.6.0 and 0.5.0 in `CHANGELOG.md`, which include one breaking TypeScript change (`Alert`)
+and one security fix.
+
+Version 2 of the pharn.dev payload is opt-in. Version 1 stays the default, and is unchanged, until
+the end-to-end check of version 2 against the pharn.dev intake (CORE-1294) passes.
+
 ### Added
 
 - Version 2 of the pharn.dev payload, `docs/schema/production-errors.v2.json` (CORE-1129): `batchId`,
   the same on every attempt to send a request; `sdk`, the Phargus version; and the app's own Node.js
-  version instead of that of `phargus serve`. Set `PHARGUS_PHARN_SCHEMA_VERSION=2` or the
-  `schemaVersion` option; version 1 is the default and unchanged. Both schemas now ship in the npm
-  package.
+  version instead of that of `phargus serve`. It is sent only when you set
+  `PHARGUS_PHARN_SCHEMA_VERSION=2` or the `schemaVersion` option.
+- Both payload schemas ship in the npm package, as `docs/schema/production-errors.v1.json` and
+  `docs/schema/production-errors.v2.json` (CORE-1129); a receiver can validate against the released
+  files. `npm run check:package` fails when either is missing from the tarball.
 - Sample lines carry `requests`, the HTTP requests the process has received since the agent started: a
   cumulative integer, counted with or without tracing (CORE-1147). `AgentSampleLine` has the field;
   lines from older agents lack it. `CollectorListener` has a new `requests` callback, with the new
@@ -24,8 +35,8 @@ All notable changes to Phargus are recorded here. The format follows
 - Phargus reads the standard OpenTelemetry variables (CORE-1132). The commit can come from
   `vcs.ref.head.revision` (or the deprecated `vcs.repository.ref.revision`) in
   `OTEL_RESOURCE_ATTRIBUTES`, after `PHARGUS_COMMIT` and before the platform variables. OTLP resources
-  carry its `service.version`, and `toOtlpMetrics` and `toOtlpTraces` take a `serviceVersion`. An
-  environment name there is never sent. The pharn.dev payload has no new field.
+  carry the `service.version` set there, and `toOtlpMetrics` and `toOtlpTraces` take a
+  `serviceVersion`. An environment name there is never sent. The pharn.dev payload has no new field.
 - `phargus serve` can export over OTLP/HTTP JSON (CORE-1128): `--otlp-endpoint <url>` or
   `OTEL_EXPORTER_OTLP_ENDPOINT`, with `OTEL_EXPORTER_OTLP_HEADERS`, sends windows as metrics and requests
   as traces to a backend, with request paths, the host name and the pid unless a pharn.dev key is set
@@ -38,15 +49,17 @@ All notable changes to Phargus are recorded here. The format follows
 
 ### Changed
 
-- The agent's header line carries `nodeVersion`, and is written also when no commit variable is set
-  (CORE-1129): then just before the process's first sample, span or handled error, so a process that
-  ends before any of them writes no header line. A `CollectorListener` can read it with `header`.
+- The agent's header line carries `nodeVersion`, and every agent now writes one (CORE-1129); before,
+  only a process with a commit variable did. With a commit variable it is written at start, as before.
+  Without one it is written just before the process's first sample, span or handled error, so a
+  process that ends before any of them writes no header line. A `CollectorListener` can read it with
+  `header`.
 - The `traffic` count sent to pharn.dev, and the 100 requests the "new since this commit" alert waits
   for, come from the agent's request counter instead of from spans (CORE-1147). Both now work with
   `PHARGUS_SPAN_BUFFER=0`, and a dropped span no longer turns the count into a lower bound. With an
-  older agent they are counted from spans as before. A collector that did not read the agent's header
-  line (it joined the stream late) counts from the first sample line it reads, plus the spans it read
-  before that line, not from the agent's start.
+  older agent they are counted from spans as before. A collector that read the agent's header line
+  counts from the agent's start. One that did not (it joined the stream late) counts from the first
+  sample line it reads, plus the spans it read before that line.
 - OTLP and pharn.dev requests carry `user-agent: phargus/<version> node/<version>` (CORE-1131); it was
   `node`. A `user-agent` in an OTLP exporter's `headers` replaces it.
 - An OTLP exporter now follows `OTEL_EXPORTER_OTLP_COMPRESSION` when it is already set in the
