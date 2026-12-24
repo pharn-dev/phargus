@@ -4,6 +4,7 @@ import {
   createRequestSignal,
   discardResponseBody,
   isRedirect,
+  parseRetryAfter,
 } from '../collector/http-response.js';
 import { requestFailureReason } from '../collector/http-request.js';
 
@@ -28,15 +29,6 @@ export type OtlpAttempt =
 
 /** The statuses the OTLP/HTTP specification says a client retries. */
 const RETRYABLE_STATUSES = new Set([429, 502, 503, 504]);
-
-/** `Retry-After` as milliseconds: delay-seconds or an HTTP date. `undefined` when unusable. */
-function parseRetryAfter(value: string | null): number | undefined {
-  if (value === null) return undefined;
-  const text = value.trim();
-  if (/^\d+$/.test(text)) return Number(text) * 1000;
-  const at = Date.parse(text);
-  return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
-}
 
 /** A count that arrives as a number or as a decimal string (OTLP JSON encodes int64 as string). */
 function toCount(value: unknown): number {

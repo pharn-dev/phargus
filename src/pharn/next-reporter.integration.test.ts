@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cliEnv, repoRoot, sleep, waitFor } from '../../test/support.js';
 import { startIntake, schemaErrors, type Intake } from './fixtures/intake.js';
+import { DEFAULT_PAUSE_MS } from './in-process.js';
 import { reportNextError, type NextErrorReporterOptions } from './next.js';
 import type { PharnPayload } from './payload.js';
 
@@ -15,7 +16,7 @@ import type { PharnPayload } from './payload.js';
 // serverless function: a request at once for each new error, never awaited by the hook, handed to
 // the platform's `waitUntil` when there is one, the commit from VERCEL_GIT_COMMIT_SHA, and nothing
 // sent without a key or from a preview deployment without its own key. Repeats of an error, the
-// in-flight limit and a 429 are in `error-bursts.integration.test.ts`.
+// in-flight limit and failed sends are in `error-bursts.integration.test.ts`.
 
 /** Test values, not credentials: built so no secret scanner reads them as ones. */
 const KEY = ['test', 'key', 'next'].join('-');
@@ -382,49 +383,42 @@ describe('reportNextError', () => {
   });
 
   it('reports a failed send once per failure streak, to onError, naming the origin but never the key', async () => {
+    const handed: Promise<unknown>[] = [];
+    (globalThis as ContextGlobal)[REQUEST_CONTEXT] = {
+      get: () => ({ waitUntil: (promise: Promise<unknown>) => handed.push(promise) }),
+    };
+    let elapsedMs = 0;
+    const now = performance.now.bind(performance);
+    vi.spyOn(performance, 'now').mockImplementation(() => now() + elapsedMs);
+
     intake.respond((res) => res.writeHead(500).end());
     reportNextError(routeHandlerError(), undefined, undefined, options());
     reportNextError(routeHandlerError(2), undefined, undefined, options());
-    await waitFor(
-      () => intake.requests.length === 2,
-      10_000,
-      () => 'two requests',
-    );
-    await waitFor(
-      () => warnings.length >= 1,
-      10_000,
-      () => 'a warning',
-    );
-    await sleep(100);
+    await Promise.all(handed);
+    expect(intake.requests).toHaveLength(2);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.message).toContain(new URL(intake.url).origin);
     expect(warnings[0]?.message).not.toContain(KEY);
 
-    // A success ends the streak: the next failure is reported again.
+    // After the pause a success ends the streak. It carries the errors of the failed requests too.
     intake.respond((res) => res.writeHead(202).end());
+    elapsedMs = DEFAULT_PAUSE_MS;
     reportNextError(routeHandlerError(3), undefined, undefined, options());
-    await waitFor(
-      () => intake.requests.length === 3,
-      10_000,
-      () => 'a third request',
-    );
-    await sleep(100);
+    await Promise.all(handed);
+    expect(intake.requests).toHaveLength(3);
+    expect(bodies()[2]?.groups.map((group) => group.count)).toEqual([3]);
+
+    // The next failure is reported again. A refused key does not pause and loses its error.
     intake.respond((res) => res.writeHead(401).end());
     reportNextError(routeHandlerError(4), undefined, undefined, options());
-    await waitFor(
-      () => warnings.length === 2,
-      10_000,
-      () => 'a second warning',
-    );
+    await Promise.all(handed);
+    expect(warnings).toHaveLength(2);
     expect(warnings[1]?.message).toMatch(/refused/);
     intake.respond((res) => res.writeHead(202).end());
     reportNextError(routeHandlerError(5), undefined, undefined, options());
-    await waitFor(
-      () => intake.requests.length === 5,
-      10_000,
-      () => 'a fifth request',
-    );
-    await sleep(100);
+    await Promise.all(handed);
+    expect(intake.requests).toHaveLength(5);
+    expect(bodies()[4]?.groups.map((group) => group.count)).toEqual([1]);
   });
 
   it('a frame named by a file: URL inside the root is in-app; one outside the root is not', async () => {

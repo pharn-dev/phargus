@@ -163,9 +163,10 @@ function start(error: unknown, options: NextErrorReporterOptions): void {
  * counted by `countRequest` since the last send go with it, as the payload's `traffic`.
  *
  * Repeats of the error within a second go in one more request, as one group with their count. At most
- * MAX_IN_FLIGHT requests are in flight, and a 429 pauses sending for its `retry-after` (1 s to 60 s,
- * 5 s without one): errors reported meanwhile, up to 50 different ones, are counted and leave with a
- * later request.
+ * MAX_IN_FLIGHT requests are in flight. After a network error, a timeout, a 5xx, a 408 or a 429 the
+ * errors of that request are held again and sending pauses for 5 s, or for a 429's `retry-after`
+ * (1 s to 60 s). Errors reported meanwhile, up to 50 different ones, are counted and leave with a
+ * later request: the next error's, or the next one `countRequest` counts.
  *
  * `request` and `context` are taken so the hook's arguments can be passed through; nothing of
  * them is sent (no path, header or route). Nothing is sent without a key, nor, without a preview

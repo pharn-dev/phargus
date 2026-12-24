@@ -8,6 +8,7 @@ import { schemaErrors, startIntake, type Intake } from './fixtures/intake.js';
 import {
   COUNT_FLUSH_MS,
   countRequest,
+  DEFAULT_PAUSE_MS,
   holdError,
   openLink,
   startSend,
@@ -27,7 +28,10 @@ const COMMIT = '0123456789abcdef0123456789abcdef01234567';
 const REQUEST_CONTEXT = Symbol.for('@vercel/request-context');
 const SHARED_STATE = Symbol.for('phargus.pharn.inProcess');
 
-type TestGlobal = { [REQUEST_CONTEXT]?: unknown; [SHARED_STATE]?: { requests: number } };
+type TestGlobal = {
+  [REQUEST_CONTEXT]?: unknown;
+  [SHARED_STATE]?: { requests: number; window?: { timer: NodeJS.Timeout } | undefined };
+};
 
 let intake: Intake;
 let handed: Promise<unknown>[];
@@ -93,6 +97,8 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await settled();
+  // A window still open would close in a later test and send what this one left held.
+  clearTimeout((globalThis as TestGlobal)[SHARED_STATE]?.window?.timer);
   delete (globalThis as TestGlobal)[REQUEST_CONTEXT];
   delete (globalThis as TestGlobal)[SHARED_STATE];
   vi.restoreAllMocks();
@@ -196,7 +202,10 @@ describe('countRequest', () => {
     elapsedMs = COUNT_FLUSH_MS;
     count(9);
     await settled();
-    count(40);
+    count(20);
+    // Past the pause: counts alone still wait for their minute.
+    elapsedMs = COUNT_FLUSH_MS + DEFAULT_PAUSE_MS;
+    count(20);
     await settled();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(warnings).toHaveLength(1);
@@ -255,6 +264,7 @@ describe('countRequest', () => {
     failCount();
     await settled();
     expect(warnings).toHaveLength(1);
+    elapsedMs += DEFAULT_PAUSE_MS;
     failError();
     failError();
     await settled();
@@ -265,6 +275,7 @@ describe('countRequest', () => {
 
     // A success ends the streak for both; this time onError hears first.
     intake.respond((res) => res.writeHead(202).end());
+    elapsedMs += DEFAULT_PAUSE_MS;
     reportError();
     await settled();
     intake.respond((res) => res.writeHead(500).end());

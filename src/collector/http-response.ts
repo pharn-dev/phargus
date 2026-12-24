@@ -41,8 +41,9 @@ export async function discardResponseBody(
 /** `Retry-After` as milliseconds: delay-seconds or an HTTP date. `undefined` when unusable. */
 export function parseRetryAfter(value: string | null): number | undefined {
   if (value === null) return undefined;
-  if (/^\d+$/.test(value)) return Number(value) * 1000;
-  const at = Date.parse(value);
+  const text = value.trim();
+  if (/^\d+$/.test(text)) return Number(text) * 1000;
+  const at = Date.parse(text);
   // `Date.now()` for a date only: Next.js aborts a Cache Components prerender that reads it.
   return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
 }

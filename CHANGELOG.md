@@ -26,8 +26,10 @@ All notable changes to Phargus are recorded here. The format follows
   set `PHARGUS_SPANS_WITH_OTEL=1` to keep Phargus's spans. Nothing changes without a registered provider.
 - `reportNextError` no longer sends one request per error (CORE-1142). Repeats of an error within 1 s
   leave as one group with their count. An error past 10 sends in flight is no longer dropped: up to 50
-  different errors are held and leave with the next request. After a 429, sending pauses for its
-  `retry-after` (1 s to 60 s, 5 s without one), and the refused errors are sent again after it.
+  different errors are held and leave with the next request. After a network error, a timeout, a 5xx,
+  a 408 or a 429 the errors of that request are held and sent again; they used to be lost. Sending
+  pauses first, for 5 s or for a 429's `retry-after` (1 s to 60 s). The first error, or request counted
+  with `countRequest`, after the pause sends what was held.
 
 ## [0.7.0] - 2026-12-24
 

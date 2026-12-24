@@ -3,12 +3,18 @@ import { performance } from 'node:perf_hooks';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { sleep, waitFor } from '../../test/support.js';
 import { schemaErrors, startIntake, type Intake } from './fixtures/intake.js';
-import { COUNT_FLUSH_MS, countRequest, MAX_HELD_ERRORS, MAX_IN_FLIGHT } from './in-process.js';
+import {
+  COUNT_FLUSH_MS,
+  countRequest,
+  DEFAULT_PAUSE_MS,
+  MAX_HELD_ERRORS,
+  MAX_IN_FLIGHT,
+} from './in-process.js';
 import { reportNextError, type NextErrorReporterOptions } from './next.js';
 import type { PharnPayload, PharnPayloadGroup } from './payload.js';
 
 // CORE-1142: a burst of errors on one warm serverless instance. Repeats within a second leave as one
-// group with their count, and what the in-flight limit or a 429 holds back leaves with a later send.
+// group with their count, and what the in-flight limit or a failed send holds back leaves with a later send.
 
 /** Test values, not credentials: built so no secret scanner reads them as ones. */
 const KEY = ['test', 'key', 'burst'].join('-');
@@ -18,7 +24,10 @@ const ROOT = '/var/task';
 const REQUEST_CONTEXT = Symbol.for('@vercel/request-context');
 const SHARED_STATE = Symbol.for('phargus.pharn.inProcess');
 
-type TestGlobal = { [REQUEST_CONTEXT]?: unknown; [SHARED_STATE]?: unknown };
+type TestGlobal = {
+  [REQUEST_CONTEXT]?: unknown;
+  [SHARED_STATE]?: { window?: { timer: NodeJS.Timeout } | undefined };
+};
 
 let intake: Intake;
 let handed: Promise<unknown>[];
@@ -72,6 +81,11 @@ function refuse(retryAfter?: string): (res: ServerResponse) => void {
   };
 }
 
+/** A 503 with a retry-after, which is not read: only a 429's is. */
+function unavailable(res: ServerResponse): void {
+  res.writeHead(503, { 'retry-after': '30' }).end();
+}
+
 function accept(res: ServerResponse): void {
   res.writeHead(202).end();
 }
@@ -119,6 +133,8 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await settled();
+  // A window still open would close in a later test and send what this one left held.
+  clearTimeout((globalThis as TestGlobal)[SHARED_STATE]?.window?.timer);
   delete (globalThis as TestGlobal)[REQUEST_CONTEXT];
   delete (globalThis as TestGlobal)[SHARED_STATE];
   vi.restoreAllMocks();
@@ -258,7 +274,7 @@ describe('the in-flight limit', () => {
   });
 });
 
-describe('a refused send', () => {
+describe('a failed send', () => {
   it('a 429 pauses sending for the retry-after time, and what was counted leaves after it', async () => {
     intake.respond(refuse('30'));
     fail('A');
@@ -344,31 +360,156 @@ describe('a refused send', () => {
     expect(warnings[0]?.message).toContain('429');
   });
 
-  it('a refused error that no longer fits is named in the one report of the 429', async () => {
-    const answerAll = withhold();
-    await fillInFlight();
-    times(MAX_HELD_ERRORS, (i) => fail(`held${String(i)}`));
-    answerAll(refuse('30'));
+  it.each<[number, (res: ServerResponse) => void]>([
+    [429, refuse('30')],
+    [503, unavailable],
+  ])(
+    'a refused error that no longer fits is named in the one report of the %i',
+    async (status, answer) => {
+      const answerAll = withhold();
+      await fillInFlight();
+      times(MAX_HELD_ERRORS, (i) => fail(`held${String(i)}`));
+      answerAll(answer);
+      await settled();
+      expect(intake.requests).toHaveLength(MAX_IN_FLIGHT);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]?.message).toMatch(
+        new RegExp(`status ${String(status)}; 50 other errors .* 1 of its errors`),
+      );
+
+      intake.respond(accept);
+      elapsedMs = 30_000;
+      fail('held0');
+      await settled();
+      expect(intake.requests).toHaveLength(MAX_IN_FLIGHT + 1);
+      expect(bodies()[MAX_IN_FLIGHT]?.groups).toHaveLength(MAX_HELD_ERRORS);
+    },
+  );
+
+  it.each<[string, (res: ServerResponse) => void]>([
+    ['a 503', unavailable],
+    ['a network error', (res) => res.destroy()],
+  ])('%s puts the errors of its request back and pauses sending for 5 s', async (_name, answer) => {
+    intake.respond(answer);
+    fail('A');
     await settled();
-    expect(intake.requests).toHaveLength(MAX_IN_FLIGHT);
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]?.message).toMatch(/status 429; 50 other errors .* 1 of its errors/);
+    // The window closes inside the pause, a second before its end, and sends nothing.
+    elapsedMs = 3000;
+    fail('B');
+    await settled();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
 
     intake.respond(accept);
-    elapsedMs = 30_000;
-    fail('held0');
+    elapsedMs = DEFAULT_PAUSE_MS;
+    fail('C');
     await settled();
-    expect(intake.requests).toHaveLength(MAX_IN_FLIGHT + 1);
-    expect(bodies()[MAX_IN_FLIGHT]?.groups).toHaveLength(MAX_HELD_ERRORS);
+    expect(intake.requests).toHaveLength(2);
+    expect(countsOf(bodies()[1]?.groups ?? [])).toEqual({ A: 1, B: 1, C: 1 });
+    expect(schemaErrors(bodies()[1])).toEqual([]);
+    expect(warnings).toHaveLength(1);
   });
 
-  it('any other failure loses the errors of that request and does not pause', async () => {
-    intake.respond((res) => res.writeHead(503, { 'retry-after': '30' }).end());
+  it('repeats whose request got a 503 arrive after the pause with those counted meanwhile, none lost or counted twice', async () => {
+    let answers = 0;
+    intake.respond((res) => {
+      answers += 1;
+      if (answers === 2) unavailable(res);
+      else accept(res);
+    });
+    times(10, () => fail('GET'));
+    await settled();
+    // Paused: these are added to the 9 that came back.
+    times(5, () => fail('GET'));
+    await settled();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    elapsedMs = DEFAULT_PAUSE_MS;
+    fail('GET');
+    await settled();
+    // The intake took the first and the last: 16, as many as were reported.
+    expect(bodies().map((body) => countsOf(body.groups))).toEqual([
+      { GET: 1 },
+      { GET: 9 },
+      { GET: 15 },
+    ]);
+  });
+
+  it('a 400 loses the errors of its request and does not pause', async () => {
+    intake.respond((res) => res.writeHead(400).end());
     fail('A');
     await settled();
     intake.respond(accept);
     fail('B');
     await settled();
+    expect(intake.requests).toHaveLength(2);
     expect(countsOf(bodies()[1]?.groups ?? [])).toEqual({ B: 1 });
+  });
+});
+
+describe('requests counted while errors are held', () => {
+  /** Leaves A held twice with a pause of 30 s and no window open, however long the send took. */
+  async function holdTwoThroughPause(): Promise<void> {
+    intake.respond(refuse('30'));
+    fail('A');
+    // The 429 was read.
+    await settled();
+    fail('A');
+    // The window has closed.
+    await settled();
+  }
+
+  it('the first request counted after a pause sends the held errors and the counts in one request, less than a minute after the first count', async () => {
+    countRequest();
+    await holdTwoThroughPause();
+    elapsedMs = 20_000;
+    times(100, () => countRequest());
+    await sleep(50);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    intake.respond(accept);
+    elapsedMs = 30_000;
+    countRequest();
+    await settled();
+    expect(intake.requests).toHaveLength(2);
+    expect(countsOf(bodies()[1]?.groups ?? [])).toEqual({ A: 2 });
+    expect(bodies()[1]?.traffic).toEqual([{ commit: COMMIT, requests: 102, dropped: 0 }]);
+    // Nothing is held any more, so the next counted request sends nothing.
+    countRequest();
+    await sleep(50);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('requests counted while a window is open add no request: its end sends the repeats and the counts', async () => {
+    times(100, () => {
+      fail('A');
+      countRequest();
+    });
+    await settled();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(bodies().map((body) => countsOf(body.groups))).toEqual([{ A: 1 }, { A: 99 }]);
+    expect(bodies()[1]?.traffic).toEqual([{ commit: COMMIT, requests: 100, dropped: 0 }]);
+  });
+
+  it('an error sent with no window open leaves at once when it next occurs, inside another error’s window', async () => {
+    countRequest();
+    await holdTwoThroughPause();
+    intake.respond(accept);
+    elapsedMs = COUNT_FLUSH_MS;
+    countRequest();
+    await settled();
+    expect(countsOf(bodies()[1]?.groups ?? [])).toEqual({ A: 2 });
+
+    fail('B');
+    times(2, () => fail('A'));
+    // The first A hands its own send, the second one the window's promise.
+    expect(handed.at(-2)).not.toBe(handed.at(-1));
+    await settled();
+    expect(intake.requests).toHaveLength(5);
+    // B and the first A leave together, so their order is not fixed.
+    expect(
+      bodies()
+        .slice(2)
+        .map((body) => countsOf(body.groups)),
+    ).toEqual(expect.arrayContaining([{ B: 1 }, { A: 1 }]));
   });
 });

@@ -17,9 +17,10 @@ import { createPharnSender, type PharnSender } from './sender.js';
 // What the in-process reporters of the pharn.dev link share (CORE-1140, CORE-1142): the key rule, the
 // failure report, the instance's request count, the errors waiting to be sent, and the one send that
 // carries both. An error leaves at once; its repeats within a second leave together, as one group
-// with their count, and so does what the in-flight limit or a 429 held back. A serverless function
-// has no timer it can rely on past that second, so the request count, and errors held through a
-// pause, leave with the next send: an error's, or a counted request's at most once a minute.
+// with their count, and so does what the in-flight limit held back. A failure worth another attempt
+// puts the errors back and pauses sending. A serverless function has no timer it can rely on past
+// that second, so what waits through a pause leaves with the first error or counted request after
+// it. Counts alone leave with the next send, or with a counted request at most once a minute.
 // Importing this file starts nothing: no sampler, no request tracing, no timer.
 
 export { PHARN_KEY_VARIABLE, PHARN_PREVIEW_KEY_VARIABLE };
@@ -37,7 +38,10 @@ export const MAX_IN_FLIGHT = 10;
 export const COALESCE_MS = 1000;
 /** Different errors held at once; one past it is not sent, and that is reported. */
 export const MAX_HELD_ERRORS = 50;
-/** How long sending pauses after a 429 without a usable `retry-after`, in ms. */
+/**
+ * How long sending pauses after a failure worth another attempt, in ms. A 429's usable `retry-after`
+ * replaces it.
+ */
 export const DEFAULT_PAUSE_MS = 5000;
 /** The longest pause taken from a `retry-after`, in ms. */
 export const MAX_PAUSE_MS = 60_000;
@@ -64,7 +68,8 @@ type Seen = Pick<PharnGroupInput, 'count' | 'firstSeen' | 'lastSeen'>;
 
 /**
  * One error and its repeats, waiting for a send. A count of 0 means it was sent in the open window:
- * the entry stays until the window closes, so a repeat is recognised.
+ * the entry stays until the window closes, so a repeat is recognised. With no window open a sent
+ * entry is removed at once.
  */
 type Held = Seen & {
   link: Link;
@@ -85,7 +90,7 @@ type SharedState = {
   errors: Map<string, Held>;
   /** Sends started and not yet ended. */
   inFlight: number;
-  /** `performance.now()` before which no send starts: set by a 429. */
+  /** `performance.now()` before which no send starts: set by a failure worth another attempt. */
   pausedUntil: number;
   /** The open coalescing window; `closed` resolves once the sends its end started have ended. */
   window: { closed: Promise<void>; timer: NodeJS.Timeout } | undefined;
@@ -223,8 +228,8 @@ export function openLink(options: InProcessOptions): Link | undefined {
   };
 }
 
-function canSend(state: SharedState): boolean {
-  return state.inFlight < MAX_IN_FLIGHT && performance.now() >= state.pausedUntil;
+function canSend(state: SharedState, now = performance.now()): boolean {
+  return state.inFlight < MAX_IN_FLIGHT && now >= state.pausedUntil;
 }
 
 /** Adds `more` to `seen`. The clock may have stepped back between the two. */
@@ -255,7 +260,7 @@ function sendHeld(state: SharedState): Promise<void>[] {
   const sends: Promise<void>[] = [];
   for (const { link, count } of state.errors.values()) {
     if (!canSend(state)) break;
-    // The send takes every error of its link, so the ones after it have a count of 0 here.
+    // The send takes every error of its link: the ones after it are gone or have a count of 0.
     if (count > 0) sends.push(startSend(link));
   }
   return sends;
@@ -280,7 +285,7 @@ function openWindow(state: SharedState): NonNullable<SharedState['window']> {
 
 /**
  * Takes one error to send: at once when it is the first of its `identity` in the open window, else
- * with the window's end or, when the in-flight limit or a 429's pause holds it back, with a later
+ * with the window's end or, when the in-flight limit or a pause holds it back, with a later
  * send. What carries it is handed to `waitUntil`. `errorOf` builds the error when it is sent; until
  * then it is what this process keeps, so it must not hold on to the error value or its stack.
  */
@@ -337,11 +342,12 @@ async function groupsOf(taken: readonly Held[]): Promise<PharnGroupInput[]> {
 /**
  * Starts one request with the requests counted so far and the errors held for the link's intake and
  * key. They are taken now; building the groups and the first `fetch` call (which loads Node's HTTP
- * client) run on the next turn of the event loop, outside the caller. Counts of a send worth another
- * attempt (a network error, a timeout, a 5xx, a 408 or a 429) go back, for the next one. A 429 also
- * puts the errors back and pauses sending; any other failure loses them. A send that ends starts
- * the next one for errors the in-flight limit held back, and its promise covers that one too. The
- * promise never rejects, a failure is reported, and the caller decides who waits for it.
+ * client) run on the next turn of the event loop, outside the caller. After a failure worth another
+ * attempt (a network error, a timeout, a 5xx, a 408 or a 429) both go back and sending pauses; any
+ * other failure loses them. A request that timed out after the intake took it is sent again, so it
+ * is counted twice. A send that ends starts the next one for errors the in-flight limit held back,
+ * and its promise covers that one too. The promise never rejects, a failure is reported, and the
+ * caller decides who waits for it.
  */
 export function startSend(link: Link): Promise<void> {
   const { sender, schemaVersion, commit, onError } = link;
@@ -352,7 +358,9 @@ export function startSend(link: Link): Promise<void> {
   for (const [key, held] of state.errors) {
     if (held.count === 0 || held.link.to !== link.to) continue;
     taken.push([key, { ...held }]);
-    held.count = 0;
+    // Only an open window needs the entry, to recognise a repeat.
+    if (state.window === undefined) state.errors.delete(key);
+    else held.count = 0;
   }
   state.inFlight += 1;
   return new Promise<void>((done) => setImmediate(done))
@@ -380,9 +388,11 @@ export function startSend(link: Link): Promise<void> {
         state.calledBack = false;
         return;
       }
-      if (result.retry) state.requests += requests;
       let { reason } = result;
-      if (result.status === 429) {
+      if (result.retry) {
+        // Worth another attempt: what the request took goes back. The pause also keeps the `finally`
+        // below from sending it again at once.
+        state.requests += requests;
         const pauseMs = Math.max(result.retryAfterMs ?? DEFAULT_PAUSE_MS, COALESCE_MS);
         state.pausedUntil = Math.max(
           state.pausedUntil,
@@ -402,7 +412,8 @@ export function startSend(link: Link): Promise<void> {
     })
     .finally(async () => {
       state.inFlight -= 1;
-      // An open window sends what is held when it closes. After a 429 the pause stops this.
+      // An open window sends what is held when it closes. After a failure worth another attempt the
+      // pause stops this.
       if (state.window === undefined) await Promise.all(sendHeld(state));
     });
 }
@@ -414,6 +425,8 @@ export function startSend(link: Link): Promise<void> {
  * renders again. Synchronous, starts no timer and never throws. The count is sent with the next
  * `reportNextError`, or on its own by a request counted a minute or more after the first unsent one
  * (through the platform's `waitUntil` when there is one): never one network request per request.
+ * Errors that waited through a pause leave with the first request counted after it, and the count
+ * goes with them.
  *
  * It takes no options: the key, address, schema version and commit come from the environment, as
  * `reportNextError` reads them by default. An error's send takes the unsent counts to its own key, address and
@@ -428,7 +441,15 @@ export function countRequest(): void {
     const now = performance.now();
     if (state.requests === 0) state.since = now;
     state.requests += 1;
-    if (now - state.since < COUNT_FLUSH_MS || !canSend(state)) return;
+    if (!canSend(state, now)) return;
+    if (now - state.since < COUNT_FLUSH_MS) {
+      // What a pause held back leaves now, with the counts. An open window sends it when it closes:
+      // sending here too would be one request per request in a burst of errors.
+      if (state.window === undefined) {
+        for (const send of sendHeld(state)) handToWaitUntil(send);
+      }
+      return;
+    }
     // Before anything can fail, so a bad key or a failed send also waits a minute.
     state.since = now;
     const link = openLink({});

@@ -20,6 +20,11 @@ describe('parseRetryAfter', () => {
     expect(parseRetryAfter('Thu, 01 Jan 2026 11:59:30 GMT')).toBe(0);
   });
 
+  it('ignores white space around the value', () => {
+    expect(parseRetryAfter(' 120 ')).toBe(120_000);
+    expect(parseRetryAfter('   ')).toBeUndefined();
+  });
+
   it('is undefined for a missing value and for one it cannot read', () => {
     for (const value of [null, '', 'soon', '1.5 minutes']) {
       expect(parseRetryAfter(value)).toBeUndefined();

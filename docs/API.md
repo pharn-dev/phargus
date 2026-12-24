@@ -1141,8 +1141,8 @@ version 2. `groups` and `traffic` are those of version 1; three things differ:
 
 - `batchId` — 32 random hex characters, made with the body and derived from nothing. Every attempt to
   send that body carries the same one, so a receiver drops a second body with a `batchId` it already
-  has. Counts put back after a failed `countRequest` send leave later in a new body, with a new
-  `batchId`.
+  has. Errors and counts that `reportNextError` or `countRequest` puts back after a failed send leave
+  later in a new body, with a new `batchId`.
 - `sdk` — what built the body: `{ "name": "phargus", "version": "…" }`, this package's version.
 - `runtime.version` — the app's Node.js version: from the agent's header line in a collector, the
   process's own in `reportNextError` and `countRequest`. It is absent when the sender does not know it
@@ -1226,12 +1226,15 @@ payload's `traffic`.
   `lastSeen`. The promise handed to `waitUntil` for a repeat lasts until then.
 - At most 10 requests are in flight. An error past that is held and counted, and leaves with the next
   request.
-- After a 429 nothing is sent, request counts included, for the time in its `retry-after`: at least
-  1 s, at most 60 s, and 5 s without a usable one. The errors of the refused request are held again.
-  No timer runs for the pause: what was held leaves with the first request after it.
+- After a network error, a timeout, a 5xx, a 408 or a 429 the errors of that request are held again,
+  and nothing is sent for 5 s, request counts included. A 429's usable `retry-after` replaces the
+  5 s: at least 1 s, at most 60 s. No timer runs for the pause: what was held leaves with the first
+  error reported or request counted after it. If the second after an earlier error is still running,
+  a counted request leaves it to that second's end.
 - At most 50 different errors are held at once. One past that is not sent, and is reported through
   `onError` like any failure.
-- Only a 429 puts errors back. After any other failure the errors of that request are not sent again.
+- After any other failure (a redirect, a 400, a 401 or another 4xx) the errors of that request are not
+  sent again, and sending does not pause.
 
 **`countRequest()`** counts one request the function instance serves. Without it pharn.dev gets errors
 from a serverless function but cannot tell "no errors since the deploy" from "no requests". Call it
@@ -1251,7 +1254,8 @@ export async function GET(): Promise<Response> {
 - It is synchronous, never throws, starts no timer and makes no network request of its own per call.
   The count leaves with the next `reportNextError`, or on its own when a request is counted a minute
   or more after the first unsent one: at most one such request a minute, handed to `waitUntil` like
-  an error's.
+  an error's. When errors wait after a pause ("Bursts" above), the first request counted after it
+  sends them, with the count.
 - Two calls in one request count it twice, and the error rate reads low. A Server Action that calls
   `revalidatePath` or sets a cookie renders its page again in the same request, so leave the call
   out of that action when the page has it.
@@ -1262,8 +1266,10 @@ export async function GET(): Promise<Response> {
   called; nothing is counted during `next build` either.
 - The count belongs to the instance, whichever copy of the module a bundler gave each route.
 - After a network error, a timeout, a 5xx, a 408 or a 429 the counts go with a later send. Any
-  other failure loses them. A failure is a process warning, once until a send succeeds;
-  `reportNextError`'s `onError` is not called for it.
+  other failure loses them. A failed send of counts is a process warning, once until a send succeeds;
+  `reportNextError`'s `onError` is not called for it. When a counted request sends errors that waited
+  after a pause, a failure goes to the `onError` those errors were reported with, unless the counts
+  were due on their own by then (a minute after the first unsent one): then it is a process warning.
 - Node.js runtime only. Do not use it in an app whose output goes to `phargus serve` with a key: its
   requests would be counted twice.
 
