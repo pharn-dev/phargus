@@ -40,7 +40,7 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
 │  ├─ captureError(): a handled error line (rate-capped),    │
 │  │  queued in the sample lane                              │
 │  ├─ route template per request, from @pharn-dev/phargus/   │
-│  │  express or /hono (opt-in), on spans and errors         │
+│  │  express, /fastify or /hono (opt-in), on spans, errors  │
 │  └─ NDJSON exporter: sample lane + span lane, each bounded │
 │     drop-oldest, one pipeline() to stdout or a file, or    │
 │     with @pharn-dev/phargus/observatory to its worker      │
@@ -109,8 +109,8 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
    in the sample lane (the process is not exiting), at most 10 a second, the rest counted in the
    sample line's `dropped.errors`. It is found through a `globalThis` symbol, so a copy loaded
    through the other module format reaches the agent the first copy started. A framework integration
-   (`src/express`, `src/hono`) can also name the route that serves a request; the agent writes it as `route` on
-   the request's span and errors (see "Framework integrations" below).
+   (`src/express`, `src/fastify`, `src/hono`) can also name the route that serves a request; the agent
+   writes it as `route` on the request's span and errors (see "Framework integrations" below).
 2. **Transport out of the agent.** Each tick drains the span buffer (`spanBuffer`, default 1024 spans) into the span
    lane (or discards those spans, uncounted, while an OpenTelemetry tracer provider is registered and
    `spansWithOtel` is off; the first time, one warning on stderr says so), then queues one sample line in
@@ -240,6 +240,8 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
   imports it, and a test reads the built agent to prove it holds no code that opens a connection.
 - `src/express` (`@pharn-dev/phargus/express`) — the opt-in Express middlewares. Imports agent files
   only, never Express or its types; an ESLint rule enforces this. The agent never imports it.
+- `src/fastify` (`@pharn-dev/phargus/fastify`) — the opt-in Fastify plugin, under the same rule: agent
+  files only, never Fastify or its types.
 - `src/observatory` (`@pharn-dev/phargus/observatory`) — the opt-in in-process mode. Imports Node core,
   agent files, the collector, the analyzer, `src/pharn` and `src/shared`; an ESLint rule enforces this. It
   starts the agent through `src/agent/auto-start.ts`, never through the auto-starting
@@ -277,7 +279,7 @@ Other modules may import agent files directly (the collector, dashboard and otel
 
 The agent knows no framework. An integration is a module of its own that runs in the monitored
 process and hands the agent two things: the error a framework caught, and the route template of the
-request. `src/express` and `src/hono` are such modules. Any integration follows this contract:
+request. `src/express`, `src/fastify` and `src/hono` are such modules. Any integration follows this contract:
 
 - **Import only `captureRequestError` (`src/agent/capture-error.ts`) and `recordRoute`
   (`src/agent/record-route.ts`)**, never the agent entry (which starts the agent), the framework or
@@ -296,7 +298,8 @@ request. `src/express` and `src/hono` are such modules. Any integration follows 
   a source that throws, and cuts the rest to 256 characters.
 - **Then call `captureRequestError(error, request)`** and pass the error on: the framework's own
   handling must not change. The line gets the request's trace id and route in any async context; once
-  the request's span is written it uses the current trace.
+  the request's span is written it uses the current trace. It leaves out an error whose `statusCode` or
+  `status` is 400 to 499, so an integration adds no filter of its own.
 - **A framework that does not hand over that request** (Next.js `onRequestError`, a Lambda handler)
   calls `captureError(error)`, from the same file: its line uses the current trace and names no route
   of its own.
@@ -304,9 +307,10 @@ request. `src/express` and `src/hono` are such modules. Any integration follows 
   integration needs no check. Both find the running agent through a `globalThis` symbol, so either
   module format works.
 
-What `@pharn-dev/phargus/express` records for each kind of route is in
-[`docs/API.md`](./docs/API.md#pharn-devphargusexpress); so is
-[the same for `@pharn-dev/phargus/hono`](./docs/API.md#pharn-devphargushono).
+What each records for each kind of route is in `docs/API.md`:
+[`@pharn-dev/phargus/express`](./docs/API.md#pharn-devphargusexpress),
+[`@pharn-dev/phargus/fastify`](./docs/API.md#pharn-devphargusfastify) and
+[`@pharn-dev/phargus/hono`](./docs/API.md#pharn-devphargushono).
 
 ---
 
@@ -332,9 +336,9 @@ What `@pharn-dev/phargus/express` records for each kind of route is in
 
 ## Build & module setup
 
-- One npm package (`@pharn-dev/phargus`); the ten modules live under `src/` and are exposed as subpath
+- One npm package (`@pharn-dev/phargus`); the eleven modules live under `src/` and are exposed as subpath
   exports (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`, `@pharn-dev/phargus/analyzer`, `@pharn-dev/phargus/dashboard`,
-  `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`, `@pharn-dev/phargus/pharn`, `@pharn-dev/phargus/express`, `@pharn-dev/phargus/observatory`,
+  `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`, `@pharn-dev/phargus/pharn`, `@pharn-dev/phargus/express`, `@pharn-dev/phargus/fastify`, `@pharn-dev/phargus/observatory`,
   `@pharn-dev/phargus/hono`).
 - `tsconfig.base.json` (strict) shared by two builds: `tsconfig.esm.json` →
   `dist/esm`, `tsconfig.cjs.json` → `dist/cjs` (`npm run build`). `scripts/build.mjs` writes the

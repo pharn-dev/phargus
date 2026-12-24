@@ -99,6 +99,7 @@ const EXPECTED_EXPORTS = {
     'wrapHandler',
   ],
   './express': ['errorMiddleware', 'requestMiddleware'],
+  './fastify': ['phargusPlugin'],
   './observatory': ['close'],
   './hono': ['errorHandler'],
 };

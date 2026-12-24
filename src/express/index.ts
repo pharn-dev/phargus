@@ -39,9 +39,9 @@ export function requestMiddleware(request: object, _response: unknown, next: () 
 
 /**
  * Reports an error a route threw, rejected with or passed to `next(err)` as `captureError` does, in
- * the trace of its request, then passes it on unchanged, so the response stays the app's (or
- * Express's default 500). Register it after the routes and before the app's own error middleware:
- * `app.use(errorMiddleware)`.
+ * the trace of its request, unless its `status` or `statusCode` is 400 to 499. Then passes it on
+ * unchanged, so the response stays the app's (or Express's default one). Register it after the routes
+ * and before the app's own error middleware: `app.use(errorMiddleware)`.
  * Express recognizes an error middleware by its four parameters.
  */
 export function errorMiddleware(

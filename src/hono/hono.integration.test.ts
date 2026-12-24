@@ -136,22 +136,36 @@ describe('AC-2: the HTTP response is the same with and without the integration',
     await Promise.resolve();
     return c.json({ name: error.name }, 418);
   };
-  const cases: { name: string; thrown: () => Error; handler?: ErrorHandler; status: number }[] = [
+  // An error with a 4xx status is the client's: the integrations leave it out (`captureRequestError`).
+  const cases: {
+    name: string;
+    thrown: () => Error;
+    handler?: ErrorHandler;
+    status: number;
+    reported?: false;
+  }[] = [
     { name: 'an error', thrown: () => new TypeError('failed'), status: 500 },
     {
-      name: 'an HTTPException',
+      name: 'an HTTPException with a 4xx status, which is not reported',
       thrown: () => new HTTPException(401, { message: 'no token' }),
       status: 401,
+      reported: false,
     },
     {
-      name: 'an HTTPException with a response of its own',
+      name: 'an HTTPException with a 5xx status',
+      thrown: () => new HTTPException(503, { message: 'down' }),
+      status: 503,
+    },
+    {
+      name: 'an HTTPException with a response of its own and a 4xx status, which is not reported',
       thrown: () =>
         new HTTPException(403, { res: new Response('{}', { headers: { 'x-own': '1' } }) }),
       status: 403,
+      reported: false,
     },
     { name: "the app's own handler", thrown: () => new Error('failed'), handler: own, status: 418 },
   ];
-  for (const { name, thrown, handler, status } of cases) {
+  for (const { name, thrown, handler, status, reported } of cases) {
     it(name, async () => {
       const build = (): Hono => {
         const app = new Hono();
@@ -174,7 +188,11 @@ describe('AC-2: the HTTP response is the same with and without the integration',
       expect(outcome.answer.status).toBe(status);
       expect(consoleError.mock.calls).toEqual(logged);
       expect(expected.errors).toEqual([]);
-      expectOneError(outcome, '/posts/:id');
+      if (reported === false) {
+        expect(outcome.errors).toEqual([]);
+      } else {
+        expectOneError(outcome, '/posts/:id');
+      }
     });
   }
 });

@@ -17,6 +17,7 @@ const SUBPATHS = [
   'otel',
   'pharn',
   'express',
+  'fastify',
   'observatory',
   'hono',
 ] as const;

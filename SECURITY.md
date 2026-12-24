@@ -12,9 +12,10 @@ repository.
 
 ## What Phargus is, and its security surface
 
-Phargus is a single npm package with ten subpath exports (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`,
+Phargus is a single npm package with eleven subpath exports (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`,
 `@pharn-dev/phargus/analyzer`, `@pharn-dev/phargus/dashboard`, `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`,
-`@pharn-dev/phargus/pharn`, `@pharn-dev/phargus/express`, `@pharn-dev/phargus/observatory`,
+`@pharn-dev/phargus/pharn`, `@pharn-dev/phargus/express`, `@pharn-dev/phargus/fastify`,
+`@pharn-dev/phargus/observatory`,
 `@pharn-dev/phargus/hono`). Its security-relevant
 surface is:
 

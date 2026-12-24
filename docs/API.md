@@ -62,7 +62,8 @@ import: then nothing is patched and no config file is read. A worker thread neve
   first of an `AggregateError`'s `errors`. It is absent without one, and never holds a message.
   `route` is the
   request's route template, present only when an integration recorded one (see
-  [`@pharn-dev/phargus/express`](#pharn-devphargusexpress) and
+  [`@pharn-dev/phargus/express`](#pharn-devphargusexpress),
+  [`@pharn-dev/phargus/fastify`](#pharn-devphargusfastify) and
   [`@pharn-dev/phargus/hono`](#pharn-devphargushono))
 - `EventLoopSample` — one event loop delay reading
 - `GcSample` — one garbage collection reading
@@ -122,6 +123,9 @@ that request's span. While an OpenTelemetry span is active, `traceId` is that sp
 
 The message is left out unless `errorMessages` is on, as for uncaught errors.
 
+The Express, Fastify and Hono integrations below report errors for you, except an error whose `statusCode` or
+`status` is 400 to 499. Your own `captureError` call always reports.
+
 **Express** — two middlewares from `@pharn-dev/phargus/express`, which also record the route
 template:
 
@@ -140,14 +144,19 @@ app.use(errorMiddleware); // after your routes
 [`examples/express-app`](../examples/express-app/) calls it from a `node:http` app, whose
 `GET /error` throws.
 
-**Fastify** — an `onError` hook. It runs before Fastify's error handler sends the 500. Covered by
-[`examples/fastify-app`](../examples/fastify-app/):
+**Fastify** — one plugin from `@pharn-dev/phargus/fastify`, which also records the route template:
 
 ```js
-fastify.addHook('onError', async (request, reply, error) => {
-  captureError(error);
-});
+import '@pharn-dev/phargus/agent'; // first, so the agent is running
+import { phargusPlugin } from '@pharn-dev/phargus/fastify';
+
+app.register(phargusPlugin); // before your hooks, routes and other plugins
 ```
+
+It reports each error Fastify passes to `onError` hooks as `captureError` does, before your error
+handler or Fastify's default one answers. See
+[`@pharn-dev/phargus/fastify`](#pharn-devphargusfastify).
+[`examples/fastify-app`](../examples/fastify-app/) is a Fastify app that uses it.
 
 **Hono** on Node.js, with `@hono/node-server` — a handler for `app.onError` from
 `@pharn-dev/phargus/hono`, which also records the route template of the request that failed:
@@ -194,8 +203,8 @@ function the agent's output is not read by anything, so this recipe is for a Nex
 as a long-lived server (`next start`, or `output: 'standalone'`). On a serverless function, report
 errors with `reportNextError` from `@pharn-dev/phargus/pharn` instead (see that section).
 
-The examples do not import Express, Fastify or Next. Each one is a `node:http` app whose hook has the
-framework's exact signature and is called the way the framework calls it.
+The Express and Next.js examples do not import their framework. Each one is a `node:http` app whose
+hook has the framework's exact signature and is called the way the framework calls it.
 
 ## `@pharn-dev/phargus/collector`
 
@@ -512,9 +521,10 @@ value per window is the template's `medianNs` in the window's `routes`, over the
 `routes.comparisons` holds each template with 20 windows or more on both commits, regressions first,
 then by route; `notEnoughData` is how many templates had fewer on either, and `dropped` how many
 requests the windows of both commits left out because they already listed 64 templates. Only a span's
-`route` is read, which an app with a framework integration records (`@pharn-dev/phargus/express`;
-`@pharn-dev/phargus/hono` for failed requests only), never its `path`, which holds ids: requests without a template are not compared, and `routes` is
-absent when no window of either commit saw one.
+`route` is read, which an app with a framework integration records (`@pharn-dev/phargus/express`,
+`@pharn-dev/phargus/fastify`; `@pharn-dev/phargus/hono` for failed requests only), never its `path`,
+which holds ids: requests without a template are not compared, and `routes` is absent when no window
+of either commit saw one.
 
 `phargus serve` reads one process, so it has a previous commit to compare with only with
 `--persist <file>` (or `PHARGUS_PERSIST`), which keeps the windows across a restart. A collector of
@@ -1462,18 +1472,12 @@ to Express's default one. The rules of [`captureError`](#reporting-handled-error
 at most 10 handled error lines per second, and the same error object once per request or
 `runWithTrace` call.
 
-Every error that reaches the middleware is reported, those that end as a 4xx included. They share the
-10 lines a second, so a burst of bad requests can push out a 500 (counted in `dropped.errors`). To
-leave them out, register this instead:
-
-```js
-app.use((err, req, res, next) =>
-  err.status >= 400 && err.status < 500 ? next(err) : errorMiddleware(err, req, res, next),
-);
-```
-
-It goes by `err.status`, so it also leaves out an error that carries a 4xx status from an upstream
-call, even if your app answers 500.
+An error whose `status` or `statusCode` is an integer from 400 to 499 is left out: a body that
+`express.json()` cannot parse, a 404 made with `http-errors`. Any client can cause these, and they would
+use up the 10 lines a second that your 500s need. An error that carries a 4xx status from an upstream
+call (an HTTP client's error, an SDK's) is left out too, even if your app answers 500: call
+`captureError(err)` yourself for one you want reported. An error with no status of its own is reported,
+also when your app answers it with a 4xx. The span keeps the status code either way.
 
 **The route template.** `route` is the path of the matched route as your code declares it
 (`req.route.path`), cut to 256 characters. It is absent when no route matched, or when the path is not
@@ -1508,6 +1512,94 @@ link does not send it.
 
 CI tests Express 5; Express 4 was checked by hand. [`LIMITS.md`](./LIMITS.md) section 3 says what a
 route template cannot tell you.
+
+## `@pharn-dev/phargus/fastify`
+
+One Fastify plugin: it records which route served a request and reports the errors your routes throw.
+Fastify is not a dependency: this module never imports it. Importing it does not start the agent, so
+load `@pharn-dev/phargus/agent` too; while the agent is not running, the plugin's hooks do nothing.
+
+**Runtime exports**
+
+- `phargusPlugin` — a Fastify plugin with an `onRequest` hook, which puts the matched route's template
+  on the request's span and on its errors, as `route`, and an `onError` hook, which reports the error
+  as `captureError` does, for the request it was given
+
+It exports no types. The function fits `app.register` in Fastify's own types.
+
+```js
+import '@pharn-dev/phargus/agent';
+import fastify from 'fastify';
+import { phargusPlugin } from '@pharn-dev/phargus/fastify';
+
+const app = fastify();
+app.register(phargusPlugin);
+
+app.get('/users/:id', async (request) => loadUser(request.params.id));
+```
+
+**Placement.** Register it on the root instance, before your hooks, routes and other plugins. It takes
+no options and needs no `fastify-plugin` around it: its hooks apply to the instance it is registered on
+and to every plugin registered there, before or after it. Registered inside one of your plugins, it
+covers only the routes of that plugin and of the plugins inside it.
+
+Fastify runs hooks in the order they were added, so an `onRequest` hook added before the plugin that
+answers the request itself (a 401, say) leaves that span without a `route`. An error such a hook throws
+is still reported, with its route.
+
+**Errors.** A handler that throws, one whose promise rejects and `reply.send(error)` each give one
+`error` line with origin `handled`, the request's `traceId` and its `route`. So does every other error
+Fastify passes to `onError` hooks, such as one from another hook, unless it has a 4xx status (below).
+The response does not change: your error handler, or Fastify's default one, gets the same error.
+The rules of [`captureError`](#reporting-handled-errors-captureerror) apply: at most 10 handled error
+lines per second, and the same error object once per request or `runWithTrace` call.
+
+An error whose `statusCode` or `status` is an integer from 400 to 499 is left out: a failed schema
+validation, a body Fastify cannot parse, an unknown content type, a 404 made with `http-errors`. Any
+client can cause these, and they would use up the 10 lines a second that your 500s need. An error that
+carries a 4xx status from an upstream call (an HTTP client's error, an SDK's) is left out too, even if
+your app answers 500: call `captureError(error)` yourself for one you want reported. An error with no
+status of its own is reported whatever the reply's status, as in
+`reply.code(400).send(new Error('bad id'))`. The span keeps the status code either way.
+
+Fastify does not pass these to `onError`, so they are not reported:
+
+- an error your own error handler throws; the error it was handling is reported
+- an error thrown after the response was sent, or in an `onResponse` hook
+- a stream sent with `reply.send(stream)` that fails after its first bytes went out: the client's read
+  fails and the span is marked `aborted`. A stream that fails before any byte is sent is reported
+- a plain object sent with an error status, as in `reply.code(400).send({ error: 'bad id' })`
+
+**The route template.** `route` is the URL of the matched route as your code declares it, with the
+prefixes of the plugins around it (`request.routeOptions.url`), cut to 256 characters. It is absent when
+no route matched:
+
+| Case                                                                                                                          | `route`                                                                 |
+| ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `app.get('/users/:id')`                                                                                                       | `/users/:id`                                                            |
+| `app.get('/:id')` in a plugin with the prefix `/users`                                                                        | `/users/:id`                                                            |
+| `app.get('/orders/:orderId')` in a plugin with the prefix `/users/:userId`                                                    | `/users/:userId/orders/:orderId`                                        |
+| `app.get('/')` in a plugin with the prefix `/v1`                                                                              | `/v1`, for a request to `/v1/` too (on Fastify 4 that one reads `/v1/`) |
+| `app.get('/files/*')`, `app.get('/posts/:id?')`, `app.get('/orders/:id(^[0-9]+$)')`                                           | as declared                                                             |
+| An automatic `HEAD` answer                                                                                                    | that of the `GET` route                                                 |
+| A 404 where no route matched, a path that has only a route of another method, `reply.callNotFound()`, a URL that is malformed | absent, also when your own not-found handler answers or throws          |
+
+The plugin never reads `request.url`, `request.originalUrl` or `request.params`, so `route` holds no
+value from the request, unless your code declares a route from request text. The span still has the raw
+`path`.
+
+**Where it goes.** As with [the Express middlewares](#pharn-devphargusexpress).
+
+CI tests Fastify 5 (5.12.10). The plugin's tests were also run once by hand, not in CI, on three
+releases of Fastify 4, whose types accept the plugin too (checked on 4.29.1 and 4.10.0):
+
+- 4.29.1: as on Fastify 5, except the `/v1/` row above
+- 4.10.0: as on 4.29.1. One response differs, which is Fastify's own doing: when an error handler throws
+  another error, 4.10 answers with the first error's body. The plugin still reports one error
+- 4.9.2: errors are reported with the request's `traceId`, but no span and no error has a `route`:
+  `request.routeOptions` came with 4.10
+
+[`LIMITS.md`](./LIMITS.md) section 3 says what a route template cannot tell you.
 
 ## `@pharn-dev/phargus/hono`
 
@@ -1555,33 +1647,14 @@ with origin `handled`, the request's `traceId` and its `route`. The response doe
 `HTTPException` still answers with its own response, and any other error with your handler's or Hono's 500,
 which also prints the error on stderr as before. The rules of
 [`captureError`](#reporting-handled-errors-captureerror) apply: at most 10 handled error lines per second,
-and the same error object once per request or `runWithTrace` call. An `HTTPException` with a 4xx status is
-reported too and shares the 10 lines a second, so a burst of bad requests can push out a 500 (counted in
-`dropped.errors`).
-
-To leave those out, register this instead:
-
-```js
-import { HTTPException } from 'hono/http-exception';
-
-const report = errorHandler(routePath); // or errorHandler(routePath, yourHandler)
-
-app.onError((error, c) => {
-  if (!(error instanceof HTTPException) || error.status >= 500) {
-    return report(error, c);
-  }
-  // With a handler of your own: return yourHandler(error, c);
-  const response = error.getResponse();
-  return c.newResponse(response.body, response);
-});
-```
-
-The last two lines are Hono's default answer. `error.getResponse()` alone is not: it leaves out the
-headers your code set with `c.header()` before the error. The span of a request left out this way has no
-`route`.
+and the same error object once per request or `runWithTrace` call. An error whose `status` or `statusCode` is an
+integer from 400 to 499 is left out, so an `HTTPException` with a 4xx status gives no line: any client
+can cause those, and they would use up the 10 lines a second that your 500s need. The span of such a request keeps its `route` and status code. An error that carries a 4xx status from an upstream call is left out too, even
+if your handler answers 500: call `captureError(error)` yourself for one you want reported.
 
 The request is found in `c.env.incoming`, where `@hono/node-server` puts it. Without it (`app.request()` in
-a test, or a `fetch` of your own that does not pass `env` on) the error is reported without a `route`.
+a test, or a `fetch` of your own that does not pass `env` on) the error is reported without a `route`,
+whatever its status.
 
 **The route template.** `route` is the pattern of the route that threw, as your code declares it, with the
 paths of `app.route()` and `basePath()` before it, cut to 256 characters. Only a request that fails gets

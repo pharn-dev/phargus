@@ -112,6 +112,16 @@
         "default": "./dist/cjs/express/index.js"
       }
     },
+    "./fastify": {
+      "import": {
+        "types": "./dist/esm/fastify/index.d.ts",
+        "default": "./dist/esm/fastify/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/fastify/index.d.ts",
+        "default": "./dist/cjs/fastify/index.js"
+      }
+    },
     "./observatory": {
       "import": {
         "types": "./dist/esm/observatory/auto.d.ts",
@@ -184,6 +194,7 @@
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
     "express": "^5.3.0",
+    "fastify": "^5.12.10",
     "globals": "^17.15.0",
     "happy-dom": "^21.0.4",
     "hono": "^5.0.5",

@@ -510,17 +510,19 @@ app.use(errorMiddleware); // after your routes
 ```
 
 ```js
-// Fastify: an onError hook
-import { captureError } from '@pharn-dev/phargus/agent';
+// Fastify
+import '@pharn-dev/phargus/agent'; // first, so the agent is running
+import { phargusPlugin } from '@pharn-dev/phargus/fastify';
 
-fastify.addHook('onError', async (request, reply, error) => {
-  captureError(error);
-});
+app.register(phargusPlugin); // before your hooks, routes and other plugins
 ```
 
-The Express middlewares report the errors for you and add `route`, the matched route's pattern
-(`/users/:id`), to the request's span and errors. A mounted router's mount path is left out; the
-rules are in [`docs/API.md`](./docs/API.md#pharn-devphargusexpress).
+The Express middlewares and the Fastify plugin report the errors for you and add `route`, the matched
+route's pattern (`/users/:id`), to the request's span and errors. They leave out an error whose
+`statusCode` or `status` is 400 to 499, such as a failed validation. In Express a mounted router's
+mount path is left out of `route`; in Fastify a plugin's prefix is included. The rules are in
+`docs/API.md`, for [Express](./docs/API.md#pharn-devphargusexpress) and
+[Fastify](./docs/API.md#pharn-devphargusfastify).
 
 For Hono on Node.js, `app.onError(errorHandler(routePath))`, with `errorHandler` from
 `@pharn-dev/phargus/hono` and `routePath` from `hono/route`, reports each error and adds `route` to the
@@ -531,7 +533,7 @@ accepts any value, never throws, and does nothing while the agent is not running
 the output, and it writes at most 10 lines a second: the rest are counted in the sample line's
 `dropped.errors`. The recipes, the Next.js one included, are in
 [`docs/API.md`](./docs/API.md#reporting-handled-errors-captureerror); each has a runnable example
-under [`examples/`](./examples/) that needs no framework installed.
+under [`examples/`](./examples/).
 
 ### Next to an OpenTelemetry SDK
 
@@ -567,9 +569,9 @@ while it ran. What Phargus cannot detect is in [`docs/LIMITS.md`](./docs/LIMITS.
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
 | **Runtime samples** | Event loop delay beyond the 10 ms timer interval (min, max, mean, p50, p99; an idle loop reads close to 0); memory (`heapUsed`, `heapTotal`, `rss`, `external`, `arrayBuffers`); GC count, total and max pause and counts by kind (V8 heap space statistics: `sampleHeapSpaces()`, not on the line)                                                                                                                                                                                                                                                                                                                                                                                        | `@pharn-dev/phargus/agent`         |
 | **Backpressure**    | How often and how long writes stalled, grouped by the call site that wrote. Covers `Writable` subclasses, `fs.WriteStream`, `Duplex`, `Transform`, `PassThrough`, `net.Socket`, `tls.TLSSocket`, `http.ServerResponse` and `http.ClientRequest`                                                                                                                                                                                                                                                                                                                                                                                                                                            | `@pharn-dev/phargus/agent`         |
-| **Request tracing** | Each request to a `node:http` or `node:https` server gets a trace id, carried by `AsyncLocalStorage` with no code change; an inbound `traceparent` sets its trace id and parent span id. Spans record method, the first 256 characters of the requested path (no query), status and duration, plus the route's pattern as `route` with the middlewares of `@pharn-dev/phargus/express` or, for requests that fail, the handler of `@pharn-dev/phargus/hono`. `currentTraceId()` reads the id                                                                                                                                                                                               | `@pharn-dev/phargus/agent`         |
+| **Request tracing** | Each request to a `node:http` or `node:https` server gets a trace id, carried by `AsyncLocalStorage` with no code change; an inbound `traceparent` sets its trace id and parent span id. Spans record method, the first 256 characters of the requested path (no query), status and duration, plus the route's pattern as `route` with the middlewares of `@pharn-dev/phargus/express`, the plugin of `@pharn-dev/phargus/fastify` or, for requests that fail, the handler of `@pharn-dev/phargus/hono`. `currentTraceId()` reads the id                                                                                                                                                   | `@pharn-dev/phargus/agent`         |
 | **Uncaught errors** | An uncaught exception, an unhandled rejection or an error that ends a worker thread becomes one `error` line, written synchronously before the process exits: `class`, `causes` (the class names of up to 3 errors behind it), `code` (letters, digits and `_` only), `origin` (`uncaught` or `rejection`), up to 32 `frames` (`file`, `line`, `column`, `function`) parsed from the stack, the `traceId` of the request in progress and a `timestamp`; the `message` only with `PHARGUS_ERROR_MESSAGES=1`. The agent listens on `uncaughtExceptionMonitor` and, on each worker, `events.errorMonitor` only, so the process exits, or keeps running, exactly as it would without the agent | `@pharn-dev/phargus/agent`         |
-| **Handled errors**  | `captureError(error)` from your framework's error handler (`errorMiddleware` from `@pharn-dev/phargus/express`, `errorHandler` from `@pharn-dev/phargus/hono`, Fastify `onError`, Next.js `onRequestError`) writes the same `error` line with origin `handled` and the request's `traceId`; the same error object once per request or `runWithTrace` call, at most 10 a second, the rest counted in `dropped.errors`                                                                                                                                                                                                                                                                       | `@pharn-dev/phargus/agent`         |
+| **Handled errors**  | `captureError(error)` from your framework's error handler (`errorMiddleware` from `@pharn-dev/phargus/express`, `errorHandler` from `@pharn-dev/phargus/hono`, `phargusPlugin` from `@pharn-dev/phargus/fastify`, Next.js `onRequestError`) writes the same `error` line with origin `handled` and the request's `traceId`; the same error object once per request or `runWithTrace` call, at most 10 a second, the rest counted in `dropped.errors`                                                                                                                                                                                                                                       | `@pharn-dev/phargus/agent`         |
 | **Loss accounting** | Output queues are bounded and drop the oldest lines; every sample line carries cumulative `dropped: { samples, spans }` counters (plus `errors` once handled errors went over the cap)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `@pharn-dev/phargus/agent`         |
 | **V8 and memory**   | On-demand heap snapshots (`takeHeapSnapshot`), allocation sampling (`sampleAllocations`) and a `node --trace-deopt` output parser (`createDeoptParser`; `phargus serve` uses it for the lines on its input); snapshot summaries, diffs and stack-trace symbolization in a Worker Thread pool come from `@pharn-dev/phargus/analyzer`                                                                                                                                                                                                                                                                                                                                                       | `@pharn-dev/phargus/agent`         |
 | **Collector**       | Fixed time windows with integer math, threshold alerts, alert sinks (stdout, file, webhook), opt-in persistence of recent windows to an append-only file                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `@pharn-dev/phargus/collector`     |
@@ -637,18 +639,18 @@ that name: change the dashboards and alerts that filter on `service.name=phargus
 
 Both exporters take `profile: 'default'` (the default) or `profile: 'metadata'`:
 
-| Sent                                             | `default`       | `metadata`                                                                                                  |
-| ------------------------------------------------ | --------------- | ----------------------------------------------------------------------------------------------------------- |
-| Span name                                        | method and path | the method, then `http.route` when it is sent                                                               |
-| `http.request.method`                            | yes             | yes; anything that is not an HTTP method is `_OTHER`, in a span `HTTP`                                      |
-| `url.path` (the raw path, first 256 characters)  | yes             | no                                                                                                          |
-| `http.route` (`/users/:id`)                      | no              | when the span has one ([Express](./docs/API.md#pharn-devphargusexpress)) that does not look private (below) |
-| Span ids, start, end, status                     | yes             | yes                                                                                                         |
-| `service.name`, commit (`vcs.ref.head.revision`) | yes             | yes; a commit only when it is 7 to 40 hexadecimal characters                                                |
-| `service.version`                                | when set        | when set, unless it looks like a random token and is not a commit                                           |
-| `service.instance.id` (metrics)                  | yes             | yes; one you set goes as a hash of it, unless it is a UUID of version 4, 5, 7 or 8                          |
-| `host.name`, `process.pid` (metrics)             | yes             | no                                                                                                          |
-| The metrics above                                | yes             | yes                                                                                                         |
+| Sent                                             | `default`       | `metadata`                                                                                                     |
+| ------------------------------------------------ | --------------- | -------------------------------------------------------------------------------------------------------------- |
+| Span name                                        | method and path | the method, then `http.route` when it is sent                                                                  |
+| `http.request.method`                            | yes             | yes; anything that is not an HTTP method is `_OTHER`, in a span `HTTP`                                         |
+| `url.path` (the raw path, first 256 characters)  | yes             | no                                                                                                             |
+| `http.route` (`/users/:id`)                      | no              | when the span has one ([Express, Fastify](#report-errors-your-app-handled)) that does not look private (below) |
+| Span ids, start, end, status                     | yes             | yes                                                                                                            |
+| `service.name`, commit (`vcs.ref.head.revision`) | yes             | yes; a commit only when it is 7 to 40 hexadecimal characters                                                   |
+| `service.version`                                | when set        | when set, unless it looks like a random token and is not a commit                                              |
+| `service.instance.id` (metrics)                  | yes             | yes; one you set goes as a hash of it, unless it is a UUID of version 4, 5, 7 or 8                             |
+| `host.name`, `process.pid` (metrics)             | yes             | no                                                                                                             |
+| The metrics above                                | yes             | yes                                                                                                            |
 
 Neither sends a query string, a header, a body or anything about an error. `service.name` is sent as
 set, and so is `serviceInstanceId` with the `default` profile. With `metadata`, a
@@ -701,7 +703,7 @@ lines and counts them, so a slow consumer cannot slow your app. On Windows, wher
 stdout pipe synchronously, the agent writes that pipe itself from libuv's thread pool, so a stalled
 reader holds one pool thread until it reads again (see [`docs/LIMITS.md`](./docs/LIMITS.md)).
 
-Phargus is one npm package: the ten modules are subpath exports, shipped as both ESM and
+Phargus is one npm package: the eleven modules are subpath exports, shipped as both ESM and
 CommonJS. `analyzer` runs its CPU-heavy work in Worker Threads. See
 [`ARCHITECTURE.md`](./ARCHITECTURE.md) for the data flow and module boundaries.
 

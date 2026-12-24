@@ -5,7 +5,7 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { cliEnv, repoRoot } from '../../test/support.js';
 
-// AC-1: the built package's ten subpaths load through `import` and `require`, none of them exposes a
+// AC-1: the built package's eleven subpaths load through `import` and `require`, none of them exposes a
 // removed wiring internal at runtime or in its declarations, and the supported names stay. The agent's
 // runtime exports are exactly AGENT_RUNTIME (CORE-363).
 
@@ -18,6 +18,7 @@ const SUBPATHS = [
   'otel',
   'pharn',
   'express',
+  'fastify',
   'observatory',
   'hono',
 ] as const;

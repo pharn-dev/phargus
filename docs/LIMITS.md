@@ -43,6 +43,14 @@ implemented. These are the design's inherent limits and the known gaps in what i
   (Express 5.3.0, one route, median of 11 runs of 61 440 requests, no network), it adds about 0.5 µs
   of CPU per request on Node 24.13 and 1.6 µs on Node 22.18. Most of that is Express running one
   more layer: an empty middleware adds about 0.3 and 1.6 µs.
+- **The Fastify integration adds one hook to every request.** The `onRequest` hook of `phargusPlugin`
+  creates one function and looks up the request, as `requestMiddleware` does, and the agent calls that
+  function once, when it writes the span. Measured in process on an Apple M2 laptop with other work
+  running (Fastify 5.12.10, one route, no network, median of 11 runs of 5 000 000 calls), the first part
+  takes about 0.014 µs of CPU on Node 24.13 and 0.017 µs on Node 22.18, the second about 0.043 and
+  0.048 µs. End to end (21 rounds of 30 720 requests, about 23 to 26 µs of CPU per request), the plugin,
+  an empty `onRequest` hook and no hook differ by less than the spread between rounds, about ±1 µs, so
+  the whole cost is below what that run can resolve.
 - **The Hono integration adds nothing to a request that succeeds.** Its handler runs only when Hono
   calls `app.onError`.
 - **What a stalled response costs, measured.** On `large` (one 256 KiB `res.write()` per request,
@@ -563,40 +571,59 @@ implemented. These are the design's inherent limits and the known gaps in what i
   same drop-oldest queue as samples, so a stalled output can drop it (counted in `dropped.samples`),
   and it is lost if the process exits before the queue is written. Its `traceId` is the request in
   whose async context the call runs: a call outside it (a framework hook that runs after the
-  request's context ended) carries none. `errorMiddleware` of `@pharn-dev/phargus/express` goes by its
-  `req` instead (see "Route templates" below), and `errorHandler` of `@pharn-dev/phargus/hono` by the
-  request `@hono/node-server` hands to Hono. The Next.js recipe is for a long-lived server; on a
-  serverless function nothing reads the agent's output.
+  request's context ended) carries none. `errorMiddleware` of `@pharn-dev/phargus/express` and
+  `phargusPlugin` of `@pharn-dev/phargus/fastify` go by the request they are given instead (see "Route
+  templates" below), and `errorHandler` of `@pharn-dev/phargus/hono` by the request `@hono/node-server`
+  hands to Hono. The plugin sees only what Fastify passes to `onError` hooks: not an error your own
+  error handler throws, nor one thrown after the response was sent or in an `onResponse` hook, nor a
+  stream that fails after its first bytes went out (its span is marked `aborted`). The Next.js recipe is
+  for a long-lived server; on a serverless function nothing reads the agent's output.
+- **The Express, Fastify and Hono integrations leave out client errors.** An error whose `statusCode` or
+  `status` is an integer from 400 to 499 gives no line and is not counted in `dropped.errors`; the
+  request's span keeps its status code. The rule reads the error, not the response: an error that carries
+  a 4xx status from an upstream call is left out even when the app answers 500, and an error with no
+  status is reported even when the app answers 400. Hono's `HTTPException` carries its
+  `status`, so one with a 4xx status is left out. Your own `captureError` call always reports.
 - **The same handled error is written once per trace, by object.** A trace is one request or one
   `runWithTrace` call, so in a long `runWithTrace` later repeats of one error object are neither
   written nor counted. An error object shared between requests is written once for each. These repeats
   still write a line each:
   - calls outside any trace or with tracing off (`PHARGUS_SPAN_BUFFER=0`);
   - your own call outside the request's async context (a `data` or `end` listener on `req`, or inside
-    `runWithTrace`) and then `errorMiddleware`, whose line is the one with the request's `traceId` and
-    `route`;
+    `runWithTrace`) and then `errorMiddleware` or `phargusPlugin`, whose line is the one with the
+    request's `traceId` and `route`;
   - a thrown primitive (`throw 'text'`);
   - an error wrapped in a new one.
 - **Route templates: what `route` can and cannot say.** Only an app that uses a framework integration
-  has them; today those are `@pharn-dev/phargus/express` ([`API.md`](./API.md#pharn-devphargusexpress)
-  has the rule for each kind of route) and `@pharn-dev/phargus/hono`
-  ([its rules](./API.md#pharn-devphargushono)). The mount path and last matched route points below are
-  about Express.
-  - **The mount path of a mounted router is left out of `route`.** `router.get('/:id')` mounted at
-    `/users` and at `/orders` reads `/:id` in both, so `route` alone does not tell them apart; the
-    span's raw `path` does. `req.baseUrl` gives the mount path only as request text, which can hold
-    ids.
-  - **The last matched route wins.** When a route calls `next()` and a 404 or an `app.use` handler
-    answers, `route` still names that route. So it does for the 404 of a `HEAD` request to a path that
-    has only, say, a `POST` route.
+  has them; today those are `@pharn-dev/phargus/express`, `@pharn-dev/phargus/fastify` and
+  `@pharn-dev/phargus/hono` (`API.md` has the rule for each kind of route:
+  [Express](./API.md#pharn-devphargusexpress), [Fastify](./API.md#pharn-devphargusfastify),
+  [Hono](./API.md#pharn-devphargushono)).
+  - **In Express, the mount path of a mounted router is left out of `route`.** `router.get('/:id')`
+    mounted at `/users` and at `/orders` reads `/:id` in both, so `route` alone does not tell them
+    apart; the span's raw `path` does. `req.baseUrl` gives the mount path only as request text, which
+    can hold ids.
+  - **In Express, the last matched route wins.** When a route calls `next()` and a 404 or an `app.use`
+    handler answers, `route` still names that route. So it does for the 404 of a `HEAD` request to a
+    path that has only, say, a `POST` route.
+  - **In Fastify, the plugin covers the instance it is registered on** and the plugins registered
+    there. Registered inside one plugin, it covers neither the root's routes nor those of a sibling
+    plugin. A request that an `onRequest` hook added before it answers has no `route`.
+  - `app.inject()` in Fastify goes through no HTTP server, so such a request has no span. Its errors
+    have no `traceId` and no `route`, unless a handler calls `app.inject()` while serving a request: then
+    they carry the `traceId` and the `route` of that outer request, not the injected route's.
   - It needs tracing: with `PHARGUS_SPAN_BUFFER=0` neither spans nor errors carry it. As with
     `captureError`, nothing is recorded in the first milliseconds after the import.
-  - The middlewares find the request's trace from `req`, in any async context, until the response has
-    finished or was aborted; after that `errorMiddleware` uses the trace it runs in, which can be
-    another request's. Your own `captureError` always uses the trace it runs in, so outside the
-    request's context its line has no `route`, or another request's, and inside `runWithTrace` it has
-    none. An app that wraps `req` in another object before Express gets no `route`.
-  - CI tests Express 5. Express 4 was checked by hand, so a later 4.x release could change it unseen.
+  - The integrations find the request's trace from the request itself, in any async context, until the
+    response has finished or was aborted; after that they report an error in the trace they run in,
+    which can be another request's. Your own `captureError` always uses the trace it runs in, so
+    outside the request's context its line has no `route`, or another request's, and inside
+    `runWithTrace` it has none. An app that wraps `req` in another object before Express gets no `route`.
+  - CI tests Express 5 and Fastify 5 (5.12.10). Express 4 was checked by hand. The Fastify plugin's tests
+    were run once by hand on Fastify 4.29.1, 4.10.0 and 4.9.2 (`API.md` says
+    [what differs](./API.md#pharn-devphargusfastify)), so another 4.x release could differ unseen. On
+    Fastify 4 the root route of a plugin with the prefix `/v1` reads `/v1/` for a request to `/v1/`.
+    Before 4.10 Fastify gives the plugin no route.
   - **With Hono, only failed requests have a `route`.** The integration is an `app.onError` handler,
     with no middleware, so the spans of other requests carry none, and request times per route
     (`routes`) and the commit comparison cover failed requests only.
@@ -681,9 +708,9 @@ implemented. These are the design's inherent limits and the known gaps in what i
   (the "dual package hazard"). The agent itself starts only once per process, and only the copy
   that started it patches `write` and `emit`, once. The patches are never removed and are inert
   when disabled: they pass every call straight through, so `write` and `emit` keep working. Each
-  copy still keeps its own trace context. `captureError`, the Express middlewares and the Hono handler reach the running
-  agent from either copy, so the two formats can be mixed there. Pick one format per process
-  otherwise.
+  copy still keeps its own trace context. `captureError`, the Express middlewares, the Fastify plugin
+  and the Hono handler reach the running agent from either copy, so the two formats can be mixed
+  there. Pick one format per process otherwise.
 - **Platform.** Phargus is developed on Linux and macOS. The required CI checks run on Linux; a
   non-required smoke job runs the build, the exports check and the test suite on Windows and macOS.
   The packed-package install check runs on Linux only, the release-workflow check is skipped only on

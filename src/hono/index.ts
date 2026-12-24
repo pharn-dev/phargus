@@ -28,7 +28,8 @@ function defaultHandler(error: Error | ResponseError, c: HonoContext): Response 
 
 /**
  * Reports each error Hono passes to `app.onError` as `captureError` does, in the trace of its request
- * and with the template of the matched route (`/posts/:id`), then answers with `handler`, or as Hono
+ * and with the template of the matched route (`/posts/:id`), unless its `status` is 400 to 499, then
+ * answers with `handler`, or as Hono
  * does by default: `app.onError(errorHandler(routePath, handler))`, `routePath` being the one of
  * `hono/route`.
  */
