@@ -10,11 +10,13 @@ This document is the "how it fits together" companion to `CLAUDE.md`. Read
 Only the agent runs **inside** the process you want to observe. It samples, traces and writes
 NDJSON to stdout or a file; it starts no server. Everything else is a library you wire to that
 stream: the collector aggregates it, the dashboard serves the collector's output to a browser, and
-the OpenTelemetry exporters receive the collector's windows and spans once your code subscribes them, and the plugin runner runs rules over
+the OpenTelemetry exporters receive the collector's windows and spans once your code (or `phargus serve`
+with an OTLP endpoint) subscribes them, and the plugin runner runs rules over
 the windows the collector or your code hands it. You can run those in the
 monitored process, but the usual setup runs them in a second process that reads the app's stdout,
 so aggregation and serving never use the app's event loop. `phargus serve` (`src/cli`) is that second
-process for the collector and dashboard, and for the plugin runner with `--rules`; `examples/express-app` wires the same libraries by hand,
+process for the collector and dashboard, for the plugin runner with `--rules`, and for the OpenTelemetry
+exporters with `--otlp-endpoint` or `--otlp-observatory`; `examples/express-app` wires the same libraries by hand,
 with an alert rule.
 
 ```
@@ -150,7 +152,8 @@ with an alert rule.
    windows, `GET /windows?before=<ms>` reads up to 300 older ones from the file, one read at a time.
 5. **Export and rules (optional).** `@pharn-dev/phargus/otel` exporters do not subscribe themselves: your code
    calls `collector.subscribe(exporter.listener)`, and they send windows as OTLP metrics and spans
-   as OTLP traces. `@pharn-dev/phargus/pharn`'s exporter subscribes the same way (`phargus serve`
+   as OTLP traces. `phargus serve` does it for one destination, when an endpoint is set or the
+   observatory is opted into (`src/cli/otlp-options.ts`). `@pharn-dev/phargus/pharn`'s exporter subscribes the same way (`phargus serve`
    does it when `PHARGUS_PHARN_KEY` is set): its listener's `error` callback sees every error the
    collector keeps, after symbolization, and its `requests` callback the request counts; it groups
    each interval's errors by signature in bounded memory, and sends one allow-listed request per
@@ -210,9 +213,10 @@ with an alert rule.
 - `src/express` (`@pharn-dev/phargus/express`) — the opt-in Express middlewares. Imports agent files
   only, never Express or its types; an ESLint rule enforces this. The agent never imports it.
 - `src/cli` — the `phargus` executable (`phargus serve`). Node core plus the collector, dashboard,
-  analyzer, pharn and plugin-runner entrypoints (`../collector/index.js`, `../dashboard/index.js`,
-  `../analyzer/index.js`, `../pharn/index.js`, `../plugin-runner/index.js`) and `src/shared` only; an ESLint rule enforces this. The
-  plugin runner is there for `--rules`; without `isolated-vm` installed only that flag fails. The analyzer is there for error frame
+  analyzer, otel, pharn and plugin-runner entrypoints (`../collector/index.js`, `../dashboard/index.js`,
+  `../analyzer/index.js`, `../otel/index.js`, `../pharn/index.js`, `../plugin-runner/index.js`) and `src/shared` only; an ESLint rule enforces this. The
+  plugin runner is there for `--rules`; without `isolated-vm` installed only that flag fails. The OTel exporters are
+  created only when an endpoint or the observatory opt-in is set. The analyzer is there for error frame
   symbolization (`--repo-root`): the collector takes a symbolizer function and imports nothing from
   the analyzer, so the CLI, or your own code for an in-process collector, wires the two together.
   Nothing imports it, and the agent's ESLint rule rejects any import of it.
@@ -224,7 +228,8 @@ runner use `module-directory.ts` to find their bundled worker and child files. `
 `pharn-key.ts` to mark the process as having a pharn.dev key, and `src/otel` to ask whether it has one.
 Both use `looks-like-secret.ts` to keep token-like text out of what they send. `src/cli` and `src/pharn`
 use `repo-subdir.ts` to put the app's folder in a monorepo before each in-app path, after source
-mapping and before any signature. `src/otel` and `src/pharn` take the `user-agent` they send from
+mapping and before any signature. They also use `https-or-loopback.ts` to check an address a pharn.dev
+key is sent to. `src/otel` and `src/pharn` take the `user-agent` they send from
 `sdk.ts`, which holds this package's name and version. `src/shared` is not an
 `exports` subpath, and the agent never imports it.
 

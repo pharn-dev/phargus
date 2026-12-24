@@ -79,8 +79,9 @@ export default tseslint.config(
   },
   {
     // The CLI is a thin executable over the public APIs: Node core, plus the collector, dashboard,
-    // analyzer (error frame symbolization), pharn (the opt-in pharn.dev link) and plugin-runner
-    // (`--rules`) through their entrypoints, and the helpers in src/shared. Nothing imports it back.
+    // analyzer (error frame symbolization), otel (the opt-in OTLP export), pharn (the opt-in
+    // pharn.dev link) and plugin-runner (`--rules`) through their entrypoints, and the helpers in
+    // src/shared. Nothing imports it back.
     files: ['src/cli/**/*.ts'],
     ignores: ['src/cli/**/*.test.ts'],
     rules: {
@@ -94,9 +95,9 @@ export default tseslint.config(
             },
             {
               regex:
-                '^\\.\\./(?!(collector|dashboard|analyzer|pharn|plugin-runner)/index\\.js$|shared/)',
+                '^\\.\\./(?!(collector|dashboard|analyzer|otel|pharn|plugin-runner)/index\\.js$|shared/)',
               message:
-                'The CLI may reach other modules only through the collector, dashboard, analyzer, pharn and plugin-runner entrypoints, and src/shared.',
+                'The CLI may reach other modules only through the collector, dashboard, analyzer, otel, pharn and plugin-runner entrypoints, and src/shared.',
             },
           ],
         },

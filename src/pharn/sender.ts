@@ -4,6 +4,7 @@ import {
   discardResponseBody,
   isRedirect,
 } from '../collector/http-response.js';
+import { isHttpsOrLoopback } from '../shared/https-or-loopback.js';
 import { markPharnKey } from '../shared/pharn-key.js';
 import { USER_AGENT } from '../shared/sdk.js';
 import type { PharnPayload, PharnPayloadV2 } from './payload.js';
@@ -14,7 +15,6 @@ export const DEFAULT_PHARN_URL = 'https://pharn.dev/api/v1/errors';
 const DEFAULT_TIMEOUT_MS = 10_000;
 /** A key is visible ASCII, at most this long: it travels in a header. */
 const KEY_PATTERN = /^[\x21-\x7e]{1,512}$/;
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 export type PharnSenderOptions = {
   /** The key from pharn.dev. Sent as `Authorization: Bearer <key>`, never in the URL or a message. */
@@ -76,8 +76,7 @@ export function createPharnSender(options: PharnSenderOptions): PharnSender {
     throw new TypeError('pharn: url is not a valid URL', { cause: error });
   }
   refuseUrlCredentials('pharn', parsed);
-  const loopback = LOOPBACK_HOSTS.has(parsed.hostname);
-  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && loopback)) {
+  if (!isHttpsOrLoopback(parsed)) {
     throw new TypeError('pharn: url must be https:, or http: to a loopback host');
   }
   markPharnKey();

@@ -65,7 +65,7 @@ describe('agent config — unknown PHARGUS_* variables (F-09)', () => {
     ]);
   });
 
-  it("ignores the CLI's PHARGUS_TOKEN, PHARGUS_DEBUG, PHARGUS_REPO_ROOT, PHARGUS_REPO_SUBDIR and PHARGUS_PHARN_* silently", async () => {
+  it("ignores the CLI's PHARGUS_TOKEN, PHARGUS_DEBUG, PHARGUS_REPO_ROOT, PHARGUS_REPO_SUBDIR, PHARGUS_PHARN_* and PHARGUS_OBSERVATORY* silently", async () => {
     const cwd = await makeTempDir();
     const warnings: string[] = [];
     const config = await loadAgentConfig(
@@ -78,6 +78,8 @@ describe('agent config — unknown PHARGUS_* variables (F-09)', () => {
         PHARGUS_PHARN_KEY: 'test-key',
         PHARGUS_PHARN_URL: 'http://127.0.0.1:9/',
         PHARGUS_PHARN_SCHEMA_VERSION: '2',
+        PHARGUS_OBSERVATORY: '1',
+        PHARGUS_OBSERVATORY_URL: 'http://127.0.0.1:9/',
         PHARGUS_FOO: '1',
       },
       { onWarning: (message) => warnings.push(message) },

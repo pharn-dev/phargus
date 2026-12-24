@@ -17,7 +17,8 @@ Phargus is the Node.js client of pharn-observatory, and it stays **one package**
 2. **The observatory path is an opt-in entry point.** Network code lives in entry points the app
    loads only when it asks for them, as `@pharn-dev/phargus/pharn` does today (decision 0001). A new
    in-process entry runs the collector and the exporters inside the app's process, off the request
-   path, so a server needs no second process (CORE-1126).
+   path, so a server needs no second process (CORE-1126). The OTLP path is
+   built for `phargus serve` (CORE-1128): `--otlp-observatory` with the key.
 3. **Off until a key is set.** Nothing is sent without a pharn.dev ingest key. No account is needed
    for anything else, and the README's first screen does not change.
 4. **Tier M by default.** What leaves the process by default is metadata only: the error groups of

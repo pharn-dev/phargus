@@ -26,6 +26,12 @@ All notable changes to Phargus are recorded here. The format follows
   `OTEL_RESOURCE_ATTRIBUTES`, after `PHARGUS_COMMIT` and before the platform variables. OTLP resources
   carry its `service.version`, and `toOtlpMetrics` and `toOtlpTraces` take a `serviceVersion`. An
   environment name there is never sent. The pharn.dev payload has no new field.
+- `phargus serve` can export over OTLP/HTTP JSON (CORE-1128): `--otlp-endpoint <url>` or
+  `OTEL_EXPORTER_OTLP_ENDPOINT`, with `OTEL_EXPORTER_OTLP_HEADERS`, sends windows as metrics and requests
+  as traces to a backend. `--otlp-observatory` (or `PHARGUS_OBSERVATORY=1`) with `PHARGUS_PHARN_KEY` sends
+  them to pharn.dev instead, in the `metadata` profile; the key alone does not.
+  `PHARGUS_OBSERVATORY_URL` replaces the address. The `counts:` line then has `otlp.sent` and
+  `otlp.dropped`.
 
 ### Changed
 
@@ -47,6 +53,9 @@ All notable changes to Phargus are recorded here. The format follows
   `serviceName: 'phargus'` to keep the old name. A revision in `OTEL_RESOURCE_ATTRIBUTES` now wins
   over a platform variable such as `VERCEL_GIT_COMMIT_SHA`; one that is not 7 to 40 hexadecimal
   characters is passed over for that variable.
+- `phargus serve` now sends OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is already set in its environment
+  (CORE-1128), with request paths unless a pharn.dev key is set. Unset it for `phargus serve` to keep the
+  old behaviour.
 
 ## [0.6.0] - 2026-12-23
 

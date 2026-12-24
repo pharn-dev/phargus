@@ -110,4 +110,11 @@ describe('formatCounts', () => {
       / collector\.ruleFailed=3 collector\.ruleSkippedWindows=7$/,
     );
   });
+
+  it('has the OTLP counters only with OTLP on, after every other', () => {
+    expect(formatCounts({ ...counts, pharnDropped: 1 })).not.toContain('otlp');
+    expect(formatCounts({ ...counts, pharnDropped: 1, otlpSent: 3, otlpDropped: 2 })).toMatch(
+      / pharn\.dropped=1 otlp\.sent=3 otlp\.dropped=2$/,
+    );
+  });
 });

@@ -182,6 +182,14 @@ implemented. These are the design's inherent limits and the known gaps in what i
   batch is not counted anywhere. A failed batch or a partial success is reported through
   `onError` (or a process warning) once, with no throttle, so an endpoint that stays down produces
   one report per batch; drops, by contrast, are aggregated into at most one report per second.
+- **OTLP from `phargus serve`** is HTTP with JSON only: a gRPC endpoint (usually port 4317) fails. The
+  variables for one signal, `OTEL_EXPORTER_OTLP_PROTOCOL` and `OTEL_EXPORTER_OTLP_TIMEOUT` are not read.
+  A replayed capture is sent with its old timestamps, and again on each replay; one with more windows or
+  spans than the queue holds (2048 of each) can lose the oldest ones. At shutdown `phargus serve` tries
+  for 2 seconds to send what is left. `otlp.dropped` adds up windows and spans that were not delivered
+  and the data points or spans the endpoint rejected in a batch it accepted in part; one window holds
+  many data points. The accepted part of such a batch is in neither counter. Only the first failure of a
+  streak is printed, per signal; the counter has the rest.
 - **When the stdout reader goes away, the first failed write is absorbed.** With output on stdout
   (the default), the agent needs an `error` listener on `process.stdout` while it runs. When the
   reader closes (`phargus serve` exits, or `| head` has read enough), the next write fails with
@@ -590,7 +598,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
 
 The link to pharn.dev (`@pharn-dev/phargus/pharn`, or `phargus serve` with `PHARGUS_PHARN_KEY`) is
 decided in [`decisions/0001-PHARN-DEV-LINK.md`](./decisions/0001-PHARN-DEV-LINK.md). It is off
-until a key is set, and it sends error locations only, so by design it cannot tell some things:
+until a key is set, and it sends error locations and request counts only (metrics and traces go to
+pharn.dev only with `phargus serve --otlp-observatory`, section 2), so by design it cannot tell some things:
 
 - **Errors that differ only by message look like one error.** The message is never sent, so two
   errors with the same class, code and frames are the same error to the receiver.

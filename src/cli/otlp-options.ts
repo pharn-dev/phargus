@@ -1,0 +1,141 @@
+import { isHttpsOrLoopback } from '../shared/https-or-loopback.js';
+import { PHARN_KEY_VARIABLE } from '../shared/pharn-key.js';
+import { UsageError } from './usage-error.js';
+
+/** Base address of pharn.dev's OTLP intake; `v1/metrics` and `v1/traces` are added to it. */
+export const DEFAULT_OBSERVATORY_URL = 'https://pharn.dev/api/v1/otlp';
+
+const ENDPOINT_FLAG = '--otlp-endpoint';
+const ENDPOINT_VARIABLE = 'OTEL_EXPORTER_OTLP_ENDPOINT';
+const HEADERS_VARIABLE = 'OTEL_EXPORTER_OTLP_HEADERS';
+const OBSERVATORY_FLAG = '--otlp-observatory';
+const OBSERVATORY_VARIABLE = 'PHARGUS_OBSERVATORY';
+const OBSERVATORY_URL_VARIABLE = 'PHARGUS_OBSERVATORY_URL';
+
+/** The one place `phargus serve` sends OTLP to. */
+export type OtlpDestination = {
+  /** A backend the operator named, or the pharn.dev observatory (metadata only, with the key). */
+  kind: 'endpoint' | 'observatory';
+  /** The flag or variable that chose it. */
+  source: string;
+  /** Scheme, host and port: the only part of the address ever printed. */
+  origin: string;
+  metricsUrl: string;
+  tracesUrl: string;
+  /** Request headers. The values may be credentials and are never printed. */
+  headers: Readonly<Record<string, string>>;
+  /** The flag or variable of an endpoint that is ignored because the observatory is on. */
+  overridden: string | undefined;
+};
+
+function parseUrl(text: string): URL | undefined {
+  try {
+    const url = new URL(text);
+    return url.username === '' && url.password === '' ? url : undefined;
+  } catch {
+    // Not a URL: the caller's usage error names the setting, never its value.
+    return undefined;
+  }
+}
+
+function signalUrl(base: URL, signal: 'metrics' | 'traces'): string {
+  const url = new URL(base);
+  url.pathname += `${url.pathname.endsWith('/') ? '' : '/'}v1/${signal}`;
+  return url.href;
+}
+
+/**
+ * Parses `OTEL_EXPORTER_OTLP_HEADERS`: `name=value` pairs separated by commas, with percent-encoded
+ * values. Throws a UsageError that quotes neither a name nor a value, since both can be secrets.
+ * Whether a name or value can be sent at all is checked by the exporter.
+ */
+export function parseOtlpHeaders(text: string): Record<string, string> {
+  const refused = new UsageError(
+    `${HEADERS_VARIABLE} must be name=value pairs separated by commas, each name once, with percent-encoded values`,
+  );
+  const headers: [string, string][] = [];
+  const seen = new Set<string>();
+  for (const part of text.split(',')) {
+    const pair = part.trim();
+    if (pair === '') continue;
+    const equals = pair.indexOf('=');
+    const name = pair.slice(0, Math.max(0, equals)).trim();
+    if (name === '' || seen.has(name.toLowerCase())) throw refused;
+    seen.add(name.toLowerCase());
+    try {
+      headers.push([name, decodeURIComponent(pair.slice(equals + 1).trim())]);
+    } catch {
+      // The URIError is dropped on purpose: `refused` says what to fix.
+      throw refused;
+    }
+  }
+  return Object.fromEntries(headers);
+}
+
+/** True for `1` or `true`, false when unset, empty, `0` or `false`. */
+function parseObservatoryVariable(value: string | undefined): boolean {
+  if (value === '1' || value === 'true') return true;
+  if (value === undefined || value === '' || value === '0' || value === 'false') return false;
+  throw new UsageError(`${OBSERVATORY_VARIABLE} must be 1, true, 0 or false`);
+}
+
+/**
+ * Where `phargus serve` sends OTLP, or undefined (nowhere) without an endpoint or the observatory
+ * opt-in: a pharn.dev key alone turns nothing on. One destination: the observatory wins over an
+ * endpoint, and then neither that endpoint nor `OTEL_EXPORTER_OTLP_HEADERS` is read further. The
+ * variables for one signal (`OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` and `…_TRACES_ENDPOINT`) are not
+ * read. Throws a UsageError that names the setting, never its value.
+ */
+export function resolveOtlpDestination(
+  flags: { endpoint: string | undefined; observatory: boolean },
+  env: NodeJS.ProcessEnv,
+): OtlpDestination | undefined {
+  if (flags.endpoint === '') {
+    throw new UsageError(`${ENDPOINT_FLAG} must not be empty`);
+  }
+  // An empty variable counts as unset.
+  const endpoint = flags.endpoint ?? (env[ENDPOINT_VARIABLE] || undefined);
+  const endpointSource = flags.endpoint === undefined ? ENDPOINT_VARIABLE : ENDPOINT_FLAG;
+
+  if (flags.observatory || parseObservatoryVariable(env[OBSERVATORY_VARIABLE])) {
+    const source = flags.observatory ? OBSERVATORY_FLAG : OBSERVATORY_VARIABLE;
+    const key = env[PHARN_KEY_VARIABLE];
+    if (key === undefined || key === '') {
+      throw new UsageError(`${source} needs a pharn.dev key: set ${PHARN_KEY_VARIABLE}`);
+    }
+    const base = parseUrl(env[OBSERVATORY_URL_VARIABLE] || DEFAULT_OBSERVATORY_URL);
+    if (base === undefined || !isHttpsOrLoopback(base)) {
+      throw new UsageError(
+        `${OBSERVATORY_URL_VARIABLE} must be https:, or http: to a loopback host, without a username or password`,
+      );
+    }
+    return {
+      kind: 'observatory',
+      source,
+      origin: base.origin,
+      metricsUrl: signalUrl(base, 'metrics'),
+      tracesUrl: signalUrl(base, 'traces'),
+      headers: { authorization: `Bearer ${key}` },
+      overridden: endpoint === undefined ? undefined : endpointSource,
+    };
+  }
+
+  if (endpoint === undefined) {
+    return undefined;
+  }
+  const base = parseUrl(endpoint);
+  if (base === undefined || (base.protocol !== 'http:' && base.protocol !== 'https:')) {
+    throw new UsageError(
+      `${endpointSource} must be an http: or https: URL without a username or password`,
+    );
+  }
+  return {
+    kind: 'endpoint',
+    source: endpointSource,
+    origin: base.origin,
+    metricsUrl: signalUrl(base, 'metrics'),
+    tracesUrl: signalUrl(base, 'traces'),
+    headers: parseOtlpHeaders(env[HEADERS_VARIABLE] ?? ''),
+    overridden: undefined,
+  };
+}

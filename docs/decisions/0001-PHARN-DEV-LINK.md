@@ -13,6 +13,8 @@ sends **error locations only**.
    key alone turns the link on. The address defaults to pharn.dev and can be overridden, for tests.
    With no key, no code path opens a connection; a test that comes with the exporter (CORE-524)
    proves it.
+   Amended (CORE-1128): the key alone starts no OTLP export; `phargus serve --otlp-observatory` (or
+   `PHARGUS_OBSERVATORY=1`) with the key does.
 2. **No telemetry of any kind.** Phargus never reports its own usage or installs to anyone.
    The link carries the user's errors and counts to the user's own workspace, and nothing else.
    Amended (CORE-1129): a version 2 body names the client and version that built it (`sdk`), so the

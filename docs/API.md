@@ -881,6 +881,18 @@ are created and again for each batch, and a key once seen counts until the proce
 `toOtlpMetrics` and `toOtlpTraces` do not look for one: if you send their result to pharn.dev yourself,
 pass `profile: 'metadata'`.
 
+**With `phargus serve`.** `--otlp-endpoint <url>`, or `OTEL_EXPORTER_OTLP_ENDPOINT` when the flag is not
+given, creates both exporters for `<url>` plus `v1/metrics` and `v1/traces`, with the headers of
+`OTEL_EXPORTER_OTLP_HEADERS`. `--otlp-observatory`, or `PHARGUS_OBSERVATORY` set to `1` or `true`, creates
+them for `https://pharn.dev/api/v1/otlp` (or `PHARGUS_OBSERVATORY_URL`: `https:`, or `http:` to a loopback
+host) with `PHARGUS_PHARN_KEY` as the bearer token and the `metadata` profile. It wins over an endpoint,
+whose address and headers are then ignored with a warning. An empty variable counts as unset. A bad
+setting, or the opt-in without a key, exits 2; the message never quotes a value.
+`OTEL_EXPORTER_OTLP_COMPRESSION` works as below. The service name comes from `OTEL_SERVICE_NAME` or `OTEL_RESOURCE_ATTRIBUTES` in the
+environment of `phargus serve`, as for any exporter created without `serviceName`. Not read: the endpoint, headers and compression
+variables for one signal, `OTEL_EXPORTER_OTLP_PROTOCOL` and `OTEL_EXPORTER_OTLP_TIMEOUT`. The `counts:`
+line gets `otlp.sent` and `otlp.dropped` ([units](./LIMITS.md#2-in-process-so-shared-fate)).
+
 **Compression and headers** (`OtlpExporterOptions`)
 
 - `compression` — `'gzip'` or `'none'`; any other value throws a TypeError. With `'gzip'` each batch is
@@ -986,7 +998,8 @@ the default, or `2`. All three are read from the environment only, never a flag,
 show in the process list; the agent ignores them, so an environment shared with the app is fine, though only `phargus serve` needs the key. With a key, `phargus serve` prints the intake's
 origin once, adds `pharn.dropped` to its `counts:` line, reports the first failure of a streak on
 stderr, and sends what is left when it shuts down. Without `--repo-root` (or `PHARGUS_REPO_ROOT`) it
-prints one warning at start, because no frame can then be sent with a file or line. A bad key, address or schema version exits 2 before any input is
+prints one warning at start, because no frame can then be sent with a file or line. The key alone starts
+no OTLP export; `--otlp-observatory` does ([above](#pharn-devphargusotel)). A bad key, address or schema version exits 2 before any input is
 read; the message names the variable, never its value.
 
 **`createPharnExporter(options)`** returns a `PharnExporter`; subscribe its `listener` to a
