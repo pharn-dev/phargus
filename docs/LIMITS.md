@@ -587,9 +587,9 @@ implemented. These are the design's inherent limits and the known gaps in what i
   `status` is an integer from 400 to 499 gives no line and is not counted in `dropped.errors`; the
   request's span keeps its status code. The rule reads the error, not the response: an error that carries
   a 4xx status from an upstream call is left out even when the app answers 500, and an error with no
-  status is reported even when the app answers 400. Hono's `HTTPException` carries its
-  `status`, so one with a 4xx status is left out, and so is NestJS's `HttpException`, except outside HTTP,
-  where `exceptionFilter` calls `captureError`. Your own `captureError` call always reports.
+  status is reported even when the app answers 400. Hono's `HTTPException` and
+  NestJS's `HttpException` carry their `status`, so one with a 4xx status is left out, in NestJS also
+  outside HTTP. Your own `captureError` call always reports.
 - **The same handled error is written once per trace, by object.** A trace is one request or one
   `runWithTrace` call, so in a long `runWithTrace` later repeats of one error object are neither
   written nor counted. An error object shared between requests is written once for each. These repeats
@@ -646,8 +646,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
     `requestMiddleware` on the Express adapter or `phargusPlugin` on the Fastify one.
   - **With NestJS, most errors of a middleware have no `route`.** On the Express adapter, a middleware
     bound to one HTTP method can leave its own pattern, such as `/*path`, also on a 404.
-  - CI tests NestJS 12 (12.7.6) on both adapters. An equivalent draft of the filter was run by hand on
-    11.2.15, 11.1.0 and 10.4.22, so another release of 10 or 11 could differ unseen. The handling of
+  - CI tests NestJS 12 (12.7.6) on both adapters. The same tests were run by hand on 11.2.15 and
+    10.4.22 (`API.md` says how), so another release of 10 or 11 could differ unseen. The handling of
     GraphQL errors was checked through Nest's external context creator, not with `@nestjs/graphql`.
 - **An error's signature groups by function, not by line, and can merge or split bugs.** Each error
   a window lists carries a `signature` (`errorSignature`, docs/API.md "Error signature"): the

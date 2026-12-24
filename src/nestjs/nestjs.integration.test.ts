@@ -10,6 +10,8 @@ import {
   HttpException,
   InternalServerErrorException,
   Module,
+  Param,
+  ParseIntPipe,
   Post,
   VersioningType,
   type ArgumentsHost,
@@ -17,11 +19,17 @@ import {
   type INestApplication,
   type MiddlewareConsumer,
 } from '@nestjs/common';
-import { BaseExceptionFilter, NestFactory } from '@nestjs/core';
+import {
+  BaseExceptionFilter,
+  ExternalContextCreator,
+  NestFactory,
+  RouterModule,
+} from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createHandledErrorRecorder, setCaptureErrorSink } from '../agent/capture-error.js';
+import { currentTraceId, runWithTrace } from '../agent/context.js';
 import type { ErrorRecord } from '../agent/error-record.js';
 import {
   disable,
@@ -35,7 +43,8 @@ import type { TraceSpan } from '../agent/span-buffer.js';
 import { exceptionFilter } from './index.js';
 
 // The filter on real NestJS 12 apps, on the Express and the Fastify adapter, with the agent's tracer
-// and error recorder running in this process. What Nest passes to a filter is pinned here, not assumed.
+// and error recorder running in this process. What Nest passes to a filter is pinned here, not assumed;
+// only the hosts with no request, at the end, are made by hand.
 
 let written: ErrorRecord[] = [];
 
@@ -69,6 +78,12 @@ type Outcome = { answer: Answer; span: TraceSpan | undefined; errors: ErrorRecor
 type App = {
   /** Answers `GET /users/:id` and `POST /users`. */
   handler: () => unknown;
+  /** The path of the `GET` route, instead of `:id`. */
+  route?: string;
+  /** Applied to its `id`. */
+  pipe?: typeof ParseIntPipe;
+  /** The path the routes' module is mounted under. */
+  mount?: string;
   middleware?: () => void;
   setUp?: (app: INestApplication) => void;
 };
@@ -76,7 +91,7 @@ type App = {
 /** One request, a `GET` or a `POST` of `json`, to an app of its own. */
 async function run(
   adapter: ExpressAdapter | FastifyAdapter,
-  { handler, middleware, setUp }: App,
+  { handler, route = ':id', pipe, mount, middleware, setUp }: App,
   path: string,
   json?: string,
 ): Promise<Outcome> {
@@ -89,6 +104,7 @@ async function run(
       return handler();
     }
   }
+  class UsersModule {}
   class AppModule {
     configure(consumer: MiddlewareConsumer): void {
       const use = (_req: unknown, _res: unknown, next: () => void): void => {
@@ -100,11 +116,17 @@ async function run(
   }
   // Decorators called as functions: Vitest and Node do not compile Nest's decorator syntax.
   const routes = UsersController.prototype;
-  Get(':id')(routes, 'find', { value: routes.find });
+  Get(route)(routes, 'find', { value: routes.find });
+  if (pipe !== undefined) {
+    Param('id', pipe)(routes, 'find', 0);
+  }
   Post()(routes, 'create', { value: routes.create });
   Body()(routes, 'create', 0);
   Controller('users')(UsersController);
-  Module({ controllers: [UsersController] })(AppModule);
+  Module({ controllers: [UsersController] })(UsersModule);
+  const mounts =
+    mount === undefined ? [] : [RouterModule.register([{ path: mount, module: UsersModule }])];
+  Module({ imports: [UsersModule, ...mounts] })(AppModule);
   const app = await NestFactory.create(AppModule, adapter, { logger: false, abortOnError: false });
   try {
     setUp?.(app);
@@ -181,9 +203,13 @@ class AllExceptionsFilter implements ExceptionFilter {
 }
 Catch()(AllExceptionsFilter);
 
-const ADAPTERS = { Express: () => new ExpressAdapter(), Fastify: () => new FastifyAdapter() };
+const ADAPTERS = [
+  // On NestJS 10, which has Express 4, this `wildcard` is `files/*` too.
+  { name: 'Express', adapter: () => new ExpressAdapter(), wildcard: 'files/*path' },
+  { name: 'Fastify', adapter: () => new FastifyAdapter(), wildcard: 'files/*' },
+];
 
-for (const [name, adapter] of Object.entries(ADAPTERS)) {
+for (const { name, adapter, wildcard } of ADAPTERS) {
   describe(`AC-1: a handler error appears once, with its route template (${name})`, () => {
     it('a synchronous throw', async () => {
       const outcome = await run(adapter(), { handler: fail, setUp: report }, '/users/42');
@@ -205,6 +231,11 @@ for (const [name, adapter] of Object.entries(ADAPTERS)) {
       };
       const outcome = await run(adapter(), { handler: fail, setUp }, '/api/v1/users/42');
       expectOneError(outcome, '/api/v1/users/:id');
+    });
+
+    it('the template has the path its module is mounted under', async () => {
+      const app = { handler: fail, mount: 'admin', setUp: report };
+      expectOneError(await run(adapter(), app, '/admin/users/42'), '/admin/users/:id');
     });
 
     it('an error of a middleware has the trace of its request, and no route', async () => {
@@ -244,30 +275,51 @@ for (const [name, adapter] of Object.entries(ADAPTERS)) {
       });
     }
 
+    // Not `ValidationPipe`: it needs `class-validator`, which is not a dependency.
+    it('a pipe that refuses a parameter: no error line, and the span has the route', async () => {
+      const app = { handler: fail, pipe: ParseIntPipe };
+      const bare = await run(adapter(), app, '/users/abc');
+      const wrapped = await run(adapter(), { ...app, setUp: report }, '/users/abc');
+      expect(bare.answer.status).toBe(400);
+      expect(bare.answer.body).toContain('numeric string is expected');
+      expect(wrapped.answer).toEqual(bare.answer);
+      expect(wrapped.errors).toEqual([]);
+      expect(wrapped.span).toMatchObject({ statusCode: 400, route: '/users/:id' });
+    });
+
     it("the app's own filter for every exception answers, and the error is reported", async () => {
+      const setUpBare = (app: INestApplication): void => {
+        app.useGlobalFilters(new AllExceptionsFilter());
+      };
       const setUp = (app: INestApplication): void => {
         app.useGlobalFilters(exceptionFilter(new AllExceptionsFilter()));
       };
-      const outcome = await run(adapter(), { handler: fail, setUp }, '/users/42');
-      expect(outcome.answer).toMatchObject({ status: 418, body: 'teapot' });
-      expectOneError(outcome, '/users/:id');
+      const bare = await run(adapter(), { handler: fail, setUp: setUpBare }, '/users/42');
+      const wrapped = await run(adapter(), { handler: fail, setUp }, '/users/42');
+      expect(bare.answer).toMatchObject({ status: 418, body: 'teapot' });
+      expect(wrapped.answer).toEqual(bare.answer);
+      expectOneError(wrapped, '/users/:id');
     });
 
     it("the app's own filter for some exceptions still gets only those", async () => {
+      const setUpBare = (app: INestApplication): void => {
+        app.useGlobalFilters(new HttpExceptionFilter());
+      };
       const setUp = (app: INestApplication): void => {
         report(app);
         app.useGlobalFilters(exceptionFilter(new HttpExceptionFilter()));
       };
-      const other = await run(adapter(), { handler: fail, setUp }, '/users/42');
-      expect(other.answer).toMatchObject({
-        status: 500,
-        body: '{"statusCode":500,"message":"Internal server error"}',
-      });
-      expectOneError(other, '/users/:id');
-      const handler = throws(new InternalServerErrorException());
-      const own = await run(adapter(), { handler, setUp }, '/users/42');
-      expect(own.answer).toMatchObject({ status: 500, body: 'from the app' });
-      expectOneError(own, '/users/:id');
+      const answers: [() => never, string][] = [
+        [fail, '{"statusCode":500,"message":"Internal server error"}'],
+        [throws(new InternalServerErrorException()), 'from the app'],
+      ];
+      for (const [handler, body] of answers) {
+        const bare = await run(adapter(), { handler, setUp: setUpBare }, '/users/42');
+        const wrapped = await run(adapter(), { handler, setUp }, '/users/42');
+        expect(bare.answer).toMatchObject({ status: 500, body });
+        expect(wrapped.answer).toEqual(bare.answer);
+        expectOneError(wrapped, '/users/:id');
+      }
     });
   });
 
@@ -276,6 +328,13 @@ for (const [name, adapter] of Object.entries(ADAPTERS)) {
       const app = { handler: fail, setUp: report };
       const outcome = await run(adapter(), app, '/users/s3cret?token=s3cret');
       expectOneError(outcome, '/users/:id');
+      expect(JSON.stringify(outcome.errors)).not.toContain('s3cret');
+    });
+
+    it('a wildcard route has its pattern, not the text it matched', async () => {
+      const app = { handler: fail, route: wildcard, setUp: report };
+      const outcome = await run(adapter(), app, '/users/files/a/b/s3cret');
+      expectOneError(outcome, `/users/${wildcard}`);
       expect(JSON.stringify(outcome.errors)).not.toContain('s3cret');
     });
 
@@ -295,14 +354,63 @@ for (const [name, adapter] of Object.entries(ADAPTERS)) {
   });
 }
 
-it('outside HTTP it reports the error without a request, and passes on what the filter does', () => {
-  const error = new TypeError('failed');
-  const host = { getType: () => 'graphql', switchToHttp: () => fail() };
+describe('where Nest has no request', () => {
   const filter: { catch(exception: unknown, host: unknown): unknown } = exceptionFilter({
     catch: (exception) => exception,
   });
-  expect(filter.catch(error, host)).toBe(error);
-  expect(written).toHaveLength(1);
-  expect(written[0]).toMatchObject({ origin: 'handled', class: 'TypeError' });
-  expect(written[0]).not.toHaveProperty('route');
+  const outsideHttp = { getType: () => 'graphql', switchToHttp: () => fail() };
+  const httpWith = (request: unknown) => ({
+    getType: () => 'http',
+    switchToHttp: () => ({ getRequest: () => request }),
+  });
+  const hosts: [string, object][] = [
+    ['outside HTTP', outsideHttp],
+    ['when the request is undefined', httpWith(undefined)],
+    ['when the request is null', httpWith(null)],
+    ['when the request is not an object', httpWith('text')],
+  ];
+  for (const [title, host] of hosts) {
+    it(`${title}, it reports the error in the current trace, and passes on what the filter does`, () => {
+      const error = new TypeError('failed');
+      runWithTrace(() => {
+        expect(filter.catch(error, host)).toBe(error);
+        expect(written).toHaveLength(1);
+        expect(written[0]).toMatchObject({ origin: 'handled', class: 'TypeError' });
+        expect(written[0]?.traceId).toBe(currentTraceId());
+        expect(written[0]).not.toHaveProperty('route');
+      });
+    });
+  }
+
+  it('outside HTTP, it leaves out a 4xx exception, and passes on what the filter does', () => {
+    const error = new ForbiddenException();
+    expect(filter.catch(error, outsideHttp)).toBe(error);
+    expect(written).toEqual([]);
+  });
+
+  it("called by Nest's external context creator with no arguments, it lets the app's error through", async () => {
+    const error = new TypeError('failed');
+    class Job {
+      run(): unknown {
+        throw error;
+      }
+    }
+    class AppModule {}
+    Module({ providers: [Job] })(AppModule);
+    const options = { logger: false, abortOnError: false } as const;
+    const app = await NestFactory.create(AppModule, new ExpressAdapter(), options);
+    try {
+      const rethrow = (exception: unknown): never => {
+        throw exception;
+      };
+      app.useGlobalFilters(exceptionFilter({ catch: rethrow }));
+      const job = app.get(Job);
+      const creator = app.get(ExternalContextCreator, { strict: false });
+      await expect(creator.create(job, job.run, 'run')()).rejects.toBe(error);
+      expect(written).toHaveLength(1);
+      expect(written[0]).not.toHaveProperty('route');
+    } finally {
+      await app.close();
+    }
+  });
 });

@@ -45,7 +45,7 @@ All notable changes to Phargus are recorded here. The format follows
   its status is 400 to 499, records the matched route's template, global prefix and version included
   (`/api/v1/users/:id`), as `route` on the failed request's span and error, then lets the wrapped filter
   answer. It works on the Express and the Fastify adapter. NestJS is not a dependency. CI tests NestJS 12
-  (12.7.6); `docs/API.md` says where to register it.
+  (12.7.6); 11.2.15 and 10.4.22 were checked by hand. `docs/API.md` says where to register it.
 - `wrapHandler(handler)` and `reportError(error)` in `@pharn-dev/phargus/pharn`, for a serverless
   function without Next.js, AWS Lambda first. The wrapper counts each invocation, so the commit has an
   error rate, reports an error the handler throws, and waits for the request to end before it returns;

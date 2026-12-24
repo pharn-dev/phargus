@@ -304,11 +304,12 @@ request. `src/express`, `src/fastify`, `src/hono` and `src/nestjs` are such modu
   a source that throws, and cuts the rest to 256 characters.
 - **Then call `captureRequestError(error, request)`** and pass the error on: the framework's own
   handling must not change. The line gets the request's trace id and route in any async context; once
-  the request's span is written it uses the current trace. It leaves out an error whose `statusCode` or
-  `status` is 400 to 499, so an integration adds no filter of its own.
-- **Where there is no such request** (Next.js `onRequestError`, a Lambda handler, a GraphQL resolver in
-  NestJS), call `captureError(error)`, from the same file: its line uses the current trace and names no
-  route of its own.
+  the request's span is written, or for an object the agent did not see, it uses the current trace.
+  `src/nestjs` passes an empty object where Nest has no request (a GraphQL resolver). The call leaves
+  out an error whose `statusCode` or `status` is 400 to 499, so an integration adds no filter of its own.
+- **A framework that does not hand over that request** (Next.js `onRequestError`, a Lambda handler)
+  calls `captureError(error)`, from the same file: its line uses the current trace and names no route
+  of its own.
 - **Do nothing while the agent is off.** `captureRequestError` and `recordRoute` are no-ops then, so an
   integration needs no check. Both find the running agent through a `globalThis` symbol, so either
   module format works.

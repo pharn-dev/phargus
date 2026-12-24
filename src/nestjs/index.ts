@@ -1,7 +1,7 @@
 // The NestJS integration: an exception filter that hands the agent the error and the matched route
 // template, then lets the filter it wraps answer. NestJS itself is never imported, not even its types:
 // the app passes that filter in. A no-op when the agent is not running.
-import { captureError, captureRequestError } from '../agent/capture-error.js';
+import { captureRequestError } from '../agent/capture-error.js';
 import { recordRoute } from '../agent/record-route.js';
 
 /** What is read of a request, on Nest's Express adapter or its Fastify one. */
@@ -35,10 +35,10 @@ function templateOf(request: MatchedRequest): string | undefined {
 }
 
 /**
- * Reports each exception Nest passes to `filter` as `captureError` does, in the trace of its request
- * and with the template of the matched route (`/users/:id`); over HTTP, one whose status is 400 to
- * 499 is left out. Then `filter` answers: Nest's default one, or your own. Register it before your
- * other global filters:
+ * Reports each exception Nest passes to `filter` as `captureError` does, unless its status is 400 to
+ * 499: in the trace of its request and with the template of the matched route (`/users/:id`) or, where
+ * there is no request (outside HTTP), in the current trace. Then `filter` answers: Nest's default one,
+ * or your own. Register it before your other global filters:
  * `app.useGlobalFilters(exceptionFilter(new BaseExceptionFilter(app.getHttpAdapter())))`.
  */
 export function exceptionFilter<F extends ExceptionFilter>(filter: F): F {
@@ -46,15 +46,13 @@ export function exceptionFilter<F extends ExceptionFilter>(filter: F): F {
   return Object.create(filter, {
     catch: {
       value: (exception: unknown, host: ArgumentsHost): unknown => {
-        if (host.getType() === 'http') {
-          const request = host.switchToHttp().getRequest() as MatchedRequest;
-          // On Fastify, an error of a Nest middleware comes with the server's own request.
-          const raw = request.raw ?? request;
-          recordRoute(raw, () => templateOf(request));
-          captureRequestError(exception, raw);
-        } else {
-          captureError(exception);
-        }
+        const found = host.getType() === 'http' ? host.switchToHttp().getRequest() : undefined;
+        // With no request, an object the agent does not know: the current trace, and no route.
+        const request: MatchedRequest = found ?? {};
+        // On Fastify, an error of a Nest middleware comes with the server's own request.
+        const raw = request.raw ?? request;
+        recordRoute(raw, () => templateOf(request));
+        captureRequestError(exception, raw);
         return filter.catch(exception, host);
       },
     },

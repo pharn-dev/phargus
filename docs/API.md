@@ -1778,19 +1778,22 @@ app.useGlobalFilters(
 );
 ```
 
-Outside HTTP the error is reported as your own `captureError` call would report it: in the current trace,
-with no route from this filter, and also when its status is 4xx. This was checked through Nest's
-external context creator, which runs resolvers, not with `@nestjs/graphql` itself.
+Outside HTTP, or where Nest has no request to give, the error is reported in the current trace, with no
+route from this filter. A 4xx is left out there too. This was checked through Nest's external context
+creator, which runs resolvers, not with `@nestjs/graphql` itself.
 
 **The route template.** `route` is the full pattern Nest registered the route with, cut to 256 characters:
-the global prefix, the version and the paths of the controller and the handler. A global filter is not
-told which controller or handler failed (`getClass()` and `getHandler()` give `null` there), so the
-pattern is read from the router: `req.route.path` on Express, `request.routeOptions.url` on Fastify.
+the global prefix, the version, the path `RouterModule` mounts the module under and the paths of the
+controller and the handler. A global filter is not told which controller or handler failed (`getClass()`
+and `getHandler()` give `null` there), so the pattern is read from the router: `req.route.path` on
+Express, `request.routeOptions.url` on Fastify.
 
 | Case                                                                                    | `route`                                               |
 | --------------------------------------------------------------------------------------- | ----------------------------------------------------- |
 | `@Controller('users')` with `@Get(':id')`                                               | `/users/:id`                                          |
 | The same with the global prefix `api` and URI versioning, version `1`                   | `/api/v1/users/:id`                                   |
+| The same in a module that `RouterModule` mounts under `admin`                           | `/admin/users/:id`                                    |
+| `@Get('files/*path')` on Express, `@Get('files/*')` on Fastify                          | `/users/files/*path`, `/users/files/*`                |
 | No route matched                                                                        | absent                                                |
 | A Nest middleware throws                                                                | absent                                                |
 | On Express, a middleware bound to one HTTP method ran, and it threw or no route matched | can be the middleware's own pattern, such as `/*path` |
@@ -1809,6 +1812,7 @@ others too, add the integration of your adapter:
 
 **Where it goes.** As with [the Express middlewares](#pharn-devphargusexpress).
 
-CI tests NestJS 12 (12.7.6) on both adapters. An equivalent draft of this filter was run by hand, not in
-CI, on 11.2.15, 11.1.0 and 10.4.22. [`LIMITS.md`](./LIMITS.md) section 3 says what a route template cannot
-tell you.
+CI tests NestJS 12 (12.7.6) on both adapters. The same two test files were run by hand, not in CI, on
+11.2.15 and 10.4.22, and passed, with one change on 10.4.22: its Express 4 has no `*path`, so the wildcard
+route of the Express test was `files/*`, and `route` was `/users/files/*`. [`LIMITS.md`](./LIMITS.md)
+section 3 says what a route template cannot tell you.
