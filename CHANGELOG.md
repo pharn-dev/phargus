@@ -50,10 +50,11 @@ the end-to-end check of version 2 against the pharn.dev intake (CORE-1294) passe
 ### Changed
 
 - The agent's header line carries `nodeVersion`, and every agent now writes one (CORE-1129); before,
-  only a process with a commit variable did. With a commit variable it is written at start, as before.
-  Without one it is written just before the process's first sample, span or handled error, so a
-  process that ends before any of them writes no header line. A `CollectorListener` can read it with
-  `header`.
+  only a process with a commit did. With a commit from any source (`PHARGUS_COMMIT`, a revision in
+  `OTEL_RESOURCE_ATTRIBUTES`, a platform variable), or a commit value the agent ignored, it is written
+  at start, as before. Otherwise it is written just before the process's first sample, span or
+  handled error, so a process that ends before any of them writes no header line. A
+  `CollectorListener` can read it with `header`.
 - The `traffic` count sent to pharn.dev, and the 100 requests the "new since this commit" alert waits
   for, come from the agent's request counter instead of from spans (CORE-1147). Both now work with
   `PHARGUS_SPAN_BUFFER=0`, and a dropped span no longer turns the count into a lower bound. With an
