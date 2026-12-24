@@ -1,5 +1,6 @@
 import { readOtelEnv } from '../agent/otel-env.js';
 import { refuseUrlCredentials, resolveRequestHeaders } from '../collector/http-request.js';
+import { isPharnHost } from '../shared/pharn-host.js';
 import { pharnKeySeen } from '../shared/pharn-key.js';
 import { USER_AGENT } from '../shared/sdk.js';
 import { requireOtlpProfile } from './otlp-resource.js';
@@ -94,8 +95,6 @@ const DEFAULT_SERVICE_NAME = 'phargus';
 
 const COMPRESSION_VARIABLE = 'OTEL_EXPORTER_OTLP_COMPRESSION';
 
-const PHARN_HOST = /(?:^|\.)pharn\.dev\.?$/;
-
 function requirePositiveSafeInteger(name: string, value: number): void {
   if (!Number.isSafeInteger(value) || value <= 0) {
     throw new RangeError(`${name} must be a positive safe integer, got ${String(value)}`);
@@ -174,7 +173,7 @@ export function resolveOtlpExporterOptions(
   if (otel.problem !== undefined) process.emitWarning(`OTLP exporter: ${otel.problem}`);
   // pharn.dev takes metadata only (decision 0003). A key decides it whatever the endpoint, since a
   // proxy can stand in front of pharn.dev; the host decides it for a key passed only in `headers`.
-  const toPharn = PHARN_HOST.test(parsed.hostname);
+  const toPharn = isPharnHost(parsed.hostname);
   const forced = pharnKeySeen() || toPharn;
   const compression = resolveCompression(options.compression, toPharn);
   return {

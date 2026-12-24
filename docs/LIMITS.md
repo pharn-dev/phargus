@@ -184,6 +184,16 @@ implemented. These are the design's inherent limits and the known gaps in what i
   one report per batch; drops, by contrast, are aggregated into at most one report per second.
 - **OTLP from `phargus serve`** is HTTP with JSON only: a gRPC endpoint (usually port 4317) fails. The
   variables for one signal, `OTEL_EXPORTER_OTLP_PROTOCOL` and `OTEL_EXPORTER_OTLP_TIMEOUT` are not read.
+  `OTEL_EXPORTER_OTLP_ENDPOINT` in its environment is enough to turn it on, so one set for the app makes
+  `phargus serve` export too, with request paths, the host name and the pid unless a pharn.dev key is set
+  or the endpoint is on pharn.dev. A value there that is not an `http:` or `https:` URL
+  (`collector:4317`), or a header list in `OTEL_EXPORTER_OTLP_HEADERS` that cannot be parsed, stops it
+  with exit code 2. A request that the app's own OpenTelemetry SDK traces is then in the backend twice, as
+  two server spans, under the same `service.name` when `OTEL_SERVICE_NAME` is set for both. Phargus does
+  not read the SDK's context: it takes the trace id from the request's `traceparent` header or makes its
+  own, so without that header the two spans are in different traces. The `phargus.*` metrics come on top
+  of the SDK's. An empty `OTEL_EXPORTER_OTLP_ENDPOINT=` for `phargus serve` keeps the export off. The
+  headers go to whichever endpoint is used, also one given with `--otlp-endpoint`.
   A replayed capture is sent with its old timestamps, and again on each replay; one with more windows or
   spans than the queue holds (2048 of each) can lose the oldest ones. At shutdown `phargus serve` tries
   for 2 seconds to send what is left. `otlp.dropped` adds up windows and spans that were not delivered
@@ -598,8 +608,10 @@ implemented. These are the design's inherent limits and the known gaps in what i
 
 The link to pharn.dev (`@pharn-dev/phargus/pharn`, or `phargus serve` with `PHARGUS_PHARN_KEY`) is
 decided in [`decisions/0001-PHARN-DEV-LINK.md`](./decisions/0001-PHARN-DEV-LINK.md). It is off
-until a key is set, and it sends error locations and request counts only (metrics and traces go to
-pharn.dev only with `phargus serve --otlp-observatory`, section 2), so by design it cannot tell some things:
+until a key is set, and it sends error locations and request counts only. Metrics and traces go to
+pharn.dev only over OTLP (section 2): with `phargus serve --otlp-observatory` or
+`PHARGUS_OBSERVATORY=1`, or when an OTLP endpoint names pharn.dev. So by design the link cannot tell
+some things:
 
 - **Errors that differ only by message look like one error.** The message is never sent, so two
   errors with the same class, code and frames are the same error to the receiver.

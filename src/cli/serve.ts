@@ -10,11 +10,10 @@ import {
 } from '../collector/index.js';
 import { createDashboardServer, type DashboardServer } from '../dashboard/index.js';
 import { createPharnExporter, type PharnExporter } from '../pharn/index.js';
-import { pharnKeySeen } from '../shared/pharn-key.js';
 import { repoSubdirPrefixer } from '../shared/repo-subdir.js';
 import type { ServeOptions } from './args.js';
 import { openInput, type OpenedInput } from './input.js';
-import { openOtlp, type OpenedOtlp } from './otlp.js';
+import { openOtlp, otlpLine, otlpWarning, type OpenedOtlp } from './otlp.js';
 import type { OtlpDestination } from './otlp-options.js';
 import { createPassthrough } from './passthrough.js';
 import { describeError, formatAlert, formatCounts, isDebug, oneLine, writeLine } from './report.js';
@@ -90,18 +89,6 @@ function otlpProblem(destination: OtlpDestination, error: unknown): string {
   return Object.keys(destination.headers).length > 0 && destination.kind === 'endpoint'
     ? 'cannot use OTEL_EXPORTER_OTLP_HEADERS: a name or value cannot be sent as a header, or the name is reserved (content-type, content-encoding)'
     : `cannot use ${destination.source}: ${describeError(error, false)}`;
-}
-
-/** The start line that says where OTLP goes and whether it holds request data. */
-function otlpLine({ kind, origin, source }: OtlpDestination): string {
-  const to = `sending OTLP metrics and traces to ${origin} (${source})`;
-  if (kind === 'observatory') {
-    return `${to}: metadata only, no request paths, host name or pid`;
-  }
-  // The exporters ask the same question for each batch.
-  return pharnKeySeen()
-    ? `${to}: metadata only, because a pharn.dev key is set`
-    : `${to}, with request paths, the host name and the pid`;
 }
 
 const SIGNALS: readonly ('SIGINT' | 'SIGTERM')[] = ['SIGINT', 'SIGTERM'];
@@ -305,12 +292,8 @@ export async function runServe(
   }
   if (options.otlp !== undefined) {
     write(otlpLine(options.otlp));
-    const { overridden, source } = options.otlp;
-    if (overridden !== undefined) {
-      write(
-        `warning: ${source} is on and OTLP goes to one destination: ${overridden} and OTEL_EXPORTER_OTLP_HEADERS are ignored`,
-      );
-    }
+    const warning = otlpWarning(options.otlp);
+    if (warning !== undefined) write(warning);
   }
   if (options.token !== undefined) {
     write(

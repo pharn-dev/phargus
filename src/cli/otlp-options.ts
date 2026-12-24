@@ -2,7 +2,10 @@ import { isHttpsOrLoopback } from '../shared/https-or-loopback.js';
 import { PHARN_KEY_VARIABLE } from '../shared/pharn-key.js';
 import { UsageError } from './usage-error.js';
 
-/** Base address of pharn.dev's OTLP intake; `v1/metrics` and `v1/traces` are added to it. */
+/**
+ * Base address of pharn.dev's OTLP intake; `v1/metrics` and `v1/traces` are added to it. Provisional
+ * until that intake exists (decision 0003): this constant is the only place in `src` that holds it.
+ */
 export const DEFAULT_OBSERVATORY_URL = 'https://pharn.dev/api/v1/otlp';
 
 const ENDPOINT_FLAG = '--otlp-endpoint';
@@ -24,8 +27,8 @@ export type OtlpDestination = {
   tracesUrl: string;
   /** Request headers. The values may be credentials and are never printed. */
   headers: Readonly<Record<string, string>>;
-  /** The flag or variable of an endpoint that is ignored because the observatory is on. */
-  overridden: string | undefined;
+  /** The variables that name another backend and are ignored because the observatory is on. */
+  overridden: readonly string[];
 };
 
 function parseUrl(text: string): URL | undefined {
@@ -81,8 +84,10 @@ function parseObservatoryVariable(value: string | undefined): boolean {
 
 /**
  * Where `phargus serve` sends OTLP, or undefined (nowhere) without an endpoint or the observatory
- * opt-in: a pharn.dev key alone turns nothing on. One destination: the observatory wins over an
- * endpoint, and then neither that endpoint nor `OTEL_EXPORTER_OTLP_HEADERS` is read further. The
+ * opt-in: a pharn.dev key alone turns nothing on. One destination: `--otlp-endpoint` next to the
+ * opt-in is refused, before the key is looked for. The opt-in wins over
+ * `OTEL_EXPORTER_OTLP_ENDPOINT`, and then neither that address nor `OTEL_EXPORTER_OTLP_HEADERS` is
+ * parsed or sent. Without the opt-in those headers go to the endpoint, also to one from the flag. The
  * variables for one signal (`OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` and `…_TRACES_ENDPOINT`) are not
  * read. Throws a UsageError that names the setting, never its value.
  */
@@ -94,11 +99,18 @@ export function resolveOtlpDestination(
     throw new UsageError(`${ENDPOINT_FLAG} must not be empty`);
   }
   // An empty variable counts as unset.
-  const endpoint = flags.endpoint ?? (env[ENDPOINT_VARIABLE] || undefined);
-  const endpointSource = flags.endpoint === undefined ? ENDPOINT_VARIABLE : ENDPOINT_FLAG;
+  const variableEndpoint = env[ENDPOINT_VARIABLE] || undefined;
 
   if (flags.observatory || parseObservatoryVariable(env[OBSERVATORY_VARIABLE])) {
     const source = flags.observatory ? OBSERVATORY_FLAG : OBSERVATORY_VARIABLE;
+    if (flags.endpoint !== undefined) {
+      const turnOff = flags.observatory
+        ? ''
+        : `; set ${OBSERVATORY_VARIABLE}=0 to turn the observatory off for this run`;
+      throw new UsageError(
+        `${ENDPOINT_FLAG} and ${source} cannot be used together: OTLP goes to one destination${turnOff}`,
+      );
+    }
     const key = env[PHARN_KEY_VARIABLE];
     if (key === undefined || key === '') {
       throw new UsageError(`${source} needs a pharn.dev key: set ${PHARN_KEY_VARIABLE}`);
@@ -116,13 +128,18 @@ export function resolveOtlpDestination(
       metricsUrl: signalUrl(base, 'metrics'),
       tracesUrl: signalUrl(base, 'traces'),
       headers: { authorization: `Bearer ${key}` },
-      overridden: endpoint === undefined ? undefined : endpointSource,
+      overridden:
+        variableEndpoint === undefined
+          ? []
+          : [ENDPOINT_VARIABLE, ...(env[HEADERS_VARIABLE] ? [HEADERS_VARIABLE] : [])],
     };
   }
 
+  const endpoint = flags.endpoint ?? variableEndpoint;
   if (endpoint === undefined) {
     return undefined;
   }
+  const endpointSource = flags.endpoint === undefined ? ENDPOINT_VARIABLE : ENDPOINT_FLAG;
   const base = parseUrl(endpoint);
   if (base === undefined || (base.protocol !== 'http:' && base.protocol !== 'https:')) {
     throw new UsageError(
@@ -136,6 +153,6 @@ export function resolveOtlpDestination(
     metricsUrl: signalUrl(base, 'metrics'),
     tracesUrl: signalUrl(base, 'traces'),
     headers: parseOtlpHeaders(env[HEADERS_VARIABLE] ?? ''),
-    overridden: undefined,
+    overridden: [],
   };
 }

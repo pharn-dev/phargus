@@ -162,7 +162,8 @@ Status legend:
 - ✅ OTLP from the command line (CORE-1128): `phargus serve --otlp-endpoint <url>` (or
   `OTEL_EXPORTER_OTLP_ENDPOINT`, with `OTEL_EXPORTER_OTLP_HEADERS`) sends windows and spans to a backend,
   and `--otlp-observatory` (or `PHARGUS_OBSERVATORY=1`) with `PHARGUS_PHARN_KEY` sends them to pharn.dev in
-  the `metadata` profile; the key alone does not. `otlp.sent` and `otlp.dropped` are on the `counts:` line.
+  the `metadata` profile; the key alone does not. `--otlp-endpoint` next to the opt-in is a usage error.
+  `otlp.sent` and `otlp.dropped` are on the `counts:` line.
 - ✅ Every window field but the backpressure hotspots, `dropped`, `errors`, `suspended`, `deopts` and
   `routes` exported as an OTLP metric: event loop lag and memory gauges, GC count, counts by kind and
   pause, backpressure events and stalls, and the window's sample and late-sample counts (maxima and last

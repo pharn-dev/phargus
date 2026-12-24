@@ -141,7 +141,7 @@ phargus serve [options] [file|-]
 | `--repo-subdir <dir>`   | none        | The app's folder in the repository (`apps/web`), put before every in-app frame path. Or set `PHARGUS_REPO_SUBDIR`.           |
 | `--persist <file>`      | none        | Keep recent windows in `<file>` and restore them on start, so a restart keeps the previous commit. Or set `PHARGUS_PERSIST`. |
 | `--otlp-endpoint <url>` | none        | Send windows and spans to an OpenTelemetry backend at this base address. Or set `OTEL_EXPORTER_OTLP_ENDPOINT`.               |
-| `--otlp-observatory`    | off         | Send them to pharn.dev instead, metadata only, with `PHARGUS_PHARN_KEY`. Or set `PHARGUS_OBSERVATORY=1`.                     |
+| `--otlp-observatory`    | off         | Send them to pharn.dev, metadata only, with `PHARGUS_PHARN_KEY`; not with `--otlp-endpoint`. Or set `PHARGUS_OBSERVATORY=1`. |
 | `-h`, `--help`          |             | Print the usage text.                                                                                                        |
 | `-v`, `--version`       |             | Print the version.                                                                                                           |
 
@@ -271,13 +271,15 @@ phargus serve [options] [file|-]
   window is sent as metrics and each request as a trace span, as OTLP/HTTP JSON. `<url>` is the base
   address; `v1/metrics` and `v1/traces` are added to it. A gRPC endpoint (usually port 4317) does not
   work. `OTEL_EXPORTER_OTLP_HEADERS` adds headers, as `name=value` pairs separated by commas with
-  percent-encoded values; `phargus serve` never prints them.
+  percent-encoded values; `phargus serve` never prints them. They go to the endpoint in use, also to one
+  given with `--otlp-endpoint`: empty the variable when they are meant for another backend.
 
   ```bash
   node --import @pharn-dev/phargus/agent app.mjs | npx phargus serve --otlp-endpoint http://localhost:4318
   ```
 
   The backend gets request paths, the host name and the pid, unless a pharn.dev key is set
+  (`PHARGUS_PHARN_KEY` or `PHARGUS_PHARN_PREVIEW_KEY`) or the endpoint is on pharn.dev
   ([what each profile sends](#what-each-profile-sends)). `--otlp-observatory` (or
   `PHARGUS_OBSERVATORY=1`) sends to pharn.dev instead, always without those three:
 
@@ -285,8 +287,26 @@ phargus serve [options] [file|-]
   node --import @pharn-dev/phargus/agent app.mjs | PHARGUS_PHARN_KEY=<key> npx phargus serve --repo-root . --otlp-observatory
   ```
 
-  OTLP goes to one destination: with both set, pharn.dev gets it, and the endpoint and its headers are
-  ignored with a warning. `PHARGUS_OBSERVATORY_URL` replaces the pharn.dev address.
+  OTLP goes to one destination. `--otlp-endpoint` next to `--otlp-observatory` or
+  `PHARGUS_OBSERVATORY=1` exits with code 2; `PHARGUS_OBSERVATORY=0` turns the observatory off for one
+  run. Next to `OTEL_EXPORTER_OTLP_ENDPOINT` the observatory wins: that endpoint and
+  `OTEL_EXPORTER_OTLP_HEADERS` are ignored, with a warning. `PHARGUS_OBSERVATORY_URL` replaces the
+  pharn.dev address.
+
+  `OTEL_EXPORTER_OTLP_ENDPOINT` is a standard variable, which 0.6.0 and earlier did not read. When it is
+  already set for the app, `phargus serve` in the same environment exports there too, with
+  `OTEL_EXPORTER_OTLP_HEADERS`, and with request paths, the host name and the pid unless a key is set or
+  the endpoint is on pharn.dev. A value that is not an `http:` or `https:` URL, such as
+  `collector:4317`, or a header list that cannot be parsed stops `phargus serve` with exit code 2. If the
+  app runs an OpenTelemetry SDK that traces its HTTP server, the backend gets each of those requests
+  twice: the SDK's server span and Phargus's, under the same `service.name` when `OTEL_SERVICE_NAME` is
+  set for both. Phargus takes the trace id from the request's `traceparent` header; without one it makes
+  its own, and the two spans are in different traces. The `phargus.*` metrics come on top of the SDK's.
+  To keep the old behaviour, give `phargus serve` an empty variable, which counts as unset:
+
+  ```bash
+  node --import @pharn-dev/phargus/agent app.mjs | OTEL_EXPORTER_OTLP_ENDPOINT= npx phargus serve
+  ```
 
 - **Diagnostics go to stderr only.** The dashboard URL, a line when the input ends, and a
   `counts:` line when the input ends and again at exit: `decoder.invalid` (text lines),
@@ -299,14 +319,16 @@ phargus serve [options] [file|-]
   `collector.persistDropped` and `collector.persistFailed` (windows not written to the file), and with
   `--rules`, `collector.ruleFailed` (failed runs) and `collector.ruleSkippedWindows` (windows no run
   saw, because the rules were too slow, the last one was turned off, or `serve` was stopped first).
-  With OTLP on, `otlp.sent` counts the windows and spans the endpoint accepted, and `otlp.dropped` those
-  not delivered plus the spans or data points it rejected.
+  With OTLP on, `otlp.sent` counts the windows and spans in batches the endpoint accepted whole, and
+  `otlp.dropped` the windows and spans not delivered plus the spans or data points the endpoint rejected
+  in a batch it accepted in part.
   Errors print without a stack; set `PHARGUS_DEBUG=1` to get one.
 - **Exit codes.** `0` for help, version and a graceful stop on `SIGINT` or `SIGTERM`; `1` for a
   runtime error (unreadable file, port in use, a `--repo-root` that is not a directory, a
   `--persist` that is not a file in an existing directory) or a shutdown that did not finish in 5 seconds;
   `2` for a usage error (unknown flag, bad value, non-loopback host without a token, a `--rules` file
-  that cannot be used, a bad pharn.dev or OTLP setting, or `--otlp-observatory` without a key).
+  that cannot be used, a bad pharn.dev or OTLP setting, or the observatory without a key or next to
+  `--otlp-endpoint`).
 
 #### Using the library APIs
 
@@ -649,8 +671,9 @@ CommonJS. `analyzer` runs its CPU-heavy work in Worker Threads. See
 
 ### Optional: send production errors to pharn.dev
 
-Nothing above needs an account, and nothing leaves your machine unless you name an endpoint. If you
-have a pharn.dev workspace, `phargus serve` can send it your errors, grouped by
+Nothing above needs an account, and nothing leaves your machine unless an endpoint is named, by you or
+by an `OTEL_EXPORTER_OTLP_ENDPOINT` already in the environment of `phargus serve`. If you have a
+pharn.dev workspace, `phargus serve` can send it your errors, grouped by
 [signature](./docs/API.md#pharn-devpharguscollector), so it can point at the line and the commit.
 It is off until you set a key, and only `phargus serve` sends with it (the agent ignores it, and
 the OTLP exporters you create read it only to force their [`metadata` profile](#what-each-profile-sends)):

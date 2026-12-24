@@ -28,10 +28,13 @@ All notable changes to Phargus are recorded here. The format follows
   environment name there is never sent. The pharn.dev payload has no new field.
 - `phargus serve` can export over OTLP/HTTP JSON (CORE-1128): `--otlp-endpoint <url>` or
   `OTEL_EXPORTER_OTLP_ENDPOINT`, with `OTEL_EXPORTER_OTLP_HEADERS`, sends windows as metrics and requests
-  as traces to a backend. `--otlp-observatory` (or `PHARGUS_OBSERVATORY=1`) with `PHARGUS_PHARN_KEY` sends
-  them to pharn.dev instead, in the `metadata` profile; the key alone does not.
-  `PHARGUS_OBSERVATORY_URL` replaces the address. The `counts:` line then has `otlp.sent` and
-  `otlp.dropped`.
+  as traces to a backend, with request paths, the host name and the pid unless a pharn.dev key is set
+  (`PHARGUS_PHARN_KEY` or `PHARGUS_PHARN_PREVIEW_KEY`) or the endpoint is on pharn.dev.
+  `--otlp-observatory` (or `PHARGUS_OBSERVATORY=1`) with `PHARGUS_PHARN_KEY` sends them to pharn.dev
+  instead, in the `metadata` profile; the key alone does not. `PHARGUS_OBSERVATORY_URL` replaces the
+  address. OTLP goes to one destination: `--otlp-endpoint` next to the observatory opt-in exits 2, and the
+  opt-in wins over `OTEL_EXPORTER_OTLP_ENDPOINT` with a warning. The `counts:` line then has `otlp.sent`
+  and `otlp.dropped`.
 
 ### Changed
 
@@ -53,9 +56,15 @@ All notable changes to Phargus are recorded here. The format follows
   `serviceName: 'phargus'` to keep the old name. A revision in `OTEL_RESOURCE_ATTRIBUTES` now wins
   over a platform variable such as `VERCEL_GIT_COMMIT_SHA`; one that is not 7 to 40 hexadecimal
   characters is passed over for that variable.
-- `phargus serve` now sends OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is already set in its environment
-  (CORE-1128), with request paths unless a pharn.dev key is set. Unset it for `phargus serve` to keep the
-  old behaviour.
+- `phargus serve` now reads `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` (CORE-1128). An
+  environment that already sets them for the app makes `phargus serve` export too, with request paths, the
+  host name and the pid unless a pharn.dev key is set or the endpoint is on pharn.dev. An endpoint that is
+  not an `http:` or `https:` URL (`collector:4317`), or a header list that cannot be parsed, now stops
+  `phargus serve` with exit 2. If the app runs an OpenTelemetry SDK that traces its HTTP server, the
+  backend has each of those requests twice, the SDK's server span and Phargus's, under the same
+  `service.name` when `OTEL_SERVICE_NAME` is set for both, and the `phargus.*` metrics on top of the
+  SDK's. To keep the old behaviour, give `phargus serve` an empty variable, which counts as unset:
+  `node --import @pharn-dev/phargus/agent app.mjs | OTEL_EXPORTER_OTLP_ENDPOINT= npx phargus serve`.
 
 ## [0.6.0] - 2026-12-23
 

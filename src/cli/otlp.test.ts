@@ -1,8 +1,9 @@
 import { hostname } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SpanRecord } from '../collector/index.js';
+import { resolveOtlpExporterOptions } from '../otel/otlp-exporter-options.js';
 import { startIntake, type Intake } from '../pharn/fixtures/intake.js';
-import { openOtlp, type OpenedOtlp } from './otlp.js';
+import { openOtlp, otlpLine, otlpWarning, type OpenedOtlp } from './otlp.js';
 import type { OtlpDestination } from './otlp-options.js';
 
 // CORE-1128: the exporters `phargus serve` opens for one OTLP destination.
@@ -23,20 +24,22 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
+function destinationOf(origin: string, overrides: Partial<OtlpDestination> = {}): OtlpDestination {
+  return {
+    kind: 'endpoint',
+    source: 'test',
+    origin,
+    metricsUrl: `${origin}/v1/metrics`,
+    tracesUrl: `${origin}/v1/traces`,
+    headers: {},
+    overridden: [],
+    ...overrides,
+  };
+}
+
 function open(kind: OtlpDestination['kind'], lines: string[] = []): OpenedOtlp {
   const { origin } = new URL(target.url);
-  opened = openOtlp(
-    {
-      kind,
-      source: 'test',
-      origin,
-      metricsUrl: `${origin}/v1/metrics`,
-      tracesUrl: `${origin}/v1/traces`,
-      headers: {},
-      overridden: undefined,
-    },
-    (line) => lines.push(line),
-  );
+  opened = openOtlp(destinationOf(origin, { kind }), (line) => lines.push(line));
   return opened;
 }
 
@@ -113,18 +116,49 @@ describe('openOtlp', () => {
   it('throws when a header cannot be sent', () => {
     const { origin } = new URL(target.url);
     expect(() =>
-      openOtlp(
-        {
-          kind: 'endpoint',
-          source: 'test',
-          origin,
-          metricsUrl: origin,
-          tracesUrl: origin,
-          headers: { 'content-encoding': 'gzip' },
-          overridden: undefined,
-        },
-        () => undefined,
-      ),
+      openOtlp(destinationOf(origin, { headers: { 'content-encoding': 'gzip' } }), () => undefined),
     ).toThrow(TypeError);
+  });
+});
+
+describe('otlpLine', () => {
+  const KEY_SET = ': metadata only, because a pharn.dev key is set';
+  const ON_PHARN = ': metadata only, because the endpoint is on pharn.dev';
+  const EVERYTHING = ', with request paths, the host name and the pid';
+  it.each<[string, string | undefined, string]>([
+    ['https://backend.example', 'PHARGUS_PHARN_KEY', KEY_SET],
+    ['https://backend.example', 'PHARGUS_PHARN_PREVIEW_KEY', KEY_SET],
+    ['https://pharn.dev', undefined, ON_PHARN],
+    ['https://eu.pharn.dev', undefined, ON_PHARN],
+    ['https://backend.example', undefined, EVERYTHING],
+    ['https://notpharn.dev', undefined, EVERYTHING],
+  ])('for the endpoint %s with the key variable %s ends with "%s"', (origin, variable, end) => {
+    if (variable !== undefined) vi.stubEnv(variable, 'test-key');
+    const destination = destinationOf(origin);
+    expect(otlpLine(destination)).toBe(`sending OTLP metrics and traces to ${origin} (test)${end}`);
+    // The line says what the exporter does. Resolving the options sends nothing.
+    const { profile } = resolveOtlpExporterOptions({ url: destination.tracesUrl });
+    expect(profile).toBe(end === EVERYTHING ? 'default' : 'metadata');
+  });
+
+  it('for the observatory says metadata only', () => {
+    const line = otlpLine(destinationOf('https://pharn.dev', { kind: 'observatory' }));
+    expect(line).toBe(
+      'sending OTLP metrics and traces to https://pharn.dev (test): metadata only, no request paths, host name or pid',
+    );
+  });
+});
+
+describe('otlpWarning', () => {
+  const START = 'warning: test is on and OTLP goes to one destination: ';
+  it.each<[readonly string[], string | undefined]>([
+    [[], undefined],
+    [['OTEL_EXPORTER_OTLP_ENDPOINT'], `${START}OTEL_EXPORTER_OTLP_ENDPOINT is ignored`],
+    [
+      ['OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_EXPORTER_OTLP_HEADERS'],
+      `${START}OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_EXPORTER_OTLP_HEADERS are ignored`,
+    ],
+  ])('for %j', (overridden, line) => {
+    expect(otlpWarning(destinationOf('https://pharn.dev', { overridden }))).toBe(line);
   });
 });

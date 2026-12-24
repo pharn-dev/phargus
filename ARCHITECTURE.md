@@ -201,8 +201,9 @@ with an alert rule.
 - `src/otel` (`@pharn-dev/phargus/otel`) — opt-in OTLP/HTTP JSON metrics and trace export; Node core only,
   reads collector output. The agent never imports it. It reads the service name and version from the
   OpenTelemetry variables through `src/agent/otel-env.ts`. A pharn.dev key, in the environment
-  or passed to `src/pharn`, forces its `metadata` profile (no request path, host name or pid). It does
-  not import `src/pharn`: the two meet in `src/shared/pharn-key.ts`.
+  or passed to `src/pharn`, forces its `metadata` profile (no request path, host name or pid), and so
+  does an endpoint on pharn.dev. It does not import `src/pharn`: the two meet in
+  `src/shared/pharn-key.ts`.
 - `src/pharn` (`@pharn-dev/phargus/pharn`) — the opt-in link to pharn.dev
   ([`docs/decisions/0001-PHARN-DEV-LINK.md`](./docs/decisions/0001-PHARN-DEV-LINK.md); Phargus as the
   Node.js client of pharn-observatory:
@@ -225,8 +226,9 @@ with an alert rule.
 
 `src/shared` holds Node-core-only helpers that more than one module needs. The analyzer and the plugin
 runner use `module-directory.ts` to find their bundled worker and child files. `src/pharn` uses
-`pharn-key.ts` to mark the process as having a pharn.dev key, and `src/otel` to ask whether it has one.
-Both use `looks-like-secret.ts` to keep token-like text out of what they send. `src/cli` and `src/pharn`
+`pharn-key.ts` to mark the process as having a pharn.dev key, and `src/otel` and `src/cli` to ask whether it
+has one. Those two use `pharn-host.ts` to tell whether an endpoint is on pharn.dev, which gets metadata
+only. `src/pharn` and `src/otel` use `looks-like-secret.ts` to keep token-like text out of what they send. `src/cli` and `src/pharn`
 use `repo-subdir.ts` to put the app's folder in a monorepo before each in-app path, after source
 mapping and before any signature. They also use `https-or-loopback.ts` to check an address a pharn.dev
 key is sent to. `src/otel` and `src/pharn` take the `user-agent` they send from

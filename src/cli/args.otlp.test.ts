@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { isPharnHost } from '../shared/pharn-host.js';
 import { parseServeArgs, UsageError } from './args.js';
-import { parseOtlpHeaders, type OtlpDestination } from './otlp-options.js';
+import { DEFAULT_OBSERVATORY_URL, parseOtlpHeaders, type OtlpDestination } from './otlp-options.js';
 import { USAGE } from './usage.js';
 
 // CORE-1128: where `phargus serve` sends OTLP, from its flags and environment. Nothing is sent
@@ -59,7 +60,7 @@ describe('phargus serve: an OTLP endpoint', () => {
     expect(otlp(['--otlp-endpoint', 'http://flag:4318'], env)).toMatchObject({
       source: '--otlp-endpoint',
       origin: 'http://flag:4318',
-      overridden: undefined,
+      overridden: [],
     });
   });
 
@@ -98,14 +99,18 @@ describe('phargus serve: an OTLP endpoint', () => {
 
 describe('phargus serve: the observatory opt-in', () => {
   it('sends to pharn.dev with the key', () => {
+    const address = new URL(DEFAULT_OBSERVATORY_URL);
+    // The path is provisional (decision 0003); the scheme and the host are not.
+    expect(address.protocol).toBe('https:');
+    expect(isPharnHost(address.hostname)).toBe(true);
     expect(otlp(['--otlp-observatory'], KEY)).toEqual({
       kind: 'observatory',
       source: '--otlp-observatory',
-      origin: 'https://pharn.dev',
-      metricsUrl: 'https://pharn.dev/api/v1/otlp/v1/metrics',
-      tracesUrl: 'https://pharn.dev/api/v1/otlp/v1/traces',
+      origin: address.origin,
+      metricsUrl: `${DEFAULT_OBSERVATORY_URL}/v1/metrics`,
+      tracesUrl: `${DEFAULT_OBSERVATORY_URL}/v1/traces`,
       headers: { authorization: 'Bearer test-key' },
-      overridden: undefined,
+      overridden: [],
     });
   });
 
@@ -136,7 +141,7 @@ describe('phargus serve: the observatory opt-in', () => {
       otlp(['--otlp-observatory'], { ...KEY, PHARGUS_OBSERVATORY_URL: url })?.origin;
     expect(origin('https://intake.example/otlp')).toBe('https://intake.example');
     expect(origin('http://127.0.0.1:9/otlp')).toBe('http://127.0.0.1:9');
-    expect(origin('')).toBe('https://pharn.dev');
+    expect(origin('')).toBe(new URL(DEFAULT_OBSERVATORY_URL).origin);
   });
 
   it.each(['http://intake.example/', 'https://user:pasted@intake.example/', 'pasted'])(
@@ -148,7 +153,7 @@ describe('phargus serve: the observatory opt-in', () => {
     },
   );
 
-  it('wins over an endpoint, whose address and headers are not read', () => {
+  it('wins over the endpoint variable, whose address and headers are not read', () => {
     const env = {
       ...KEY,
       OTEL_EXPORTER_OTLP_ENDPOINT: 'not a url',
@@ -157,10 +162,60 @@ describe('phargus serve: the observatory opt-in', () => {
     expect(otlp(['--otlp-observatory'], env)).toMatchObject({
       kind: 'observatory',
       headers: { authorization: 'Bearer test-key' },
-      overridden: 'OTEL_EXPORTER_OTLP_ENDPOINT',
+      overridden: ['OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_EXPORTER_OTLP_HEADERS'],
     });
-    expect(otlp(['--otlp-observatory', '--otlp-endpoint', 'http://h'], env)?.overridden).toBe(
-      '--otlp-endpoint',
+  });
+
+  it.each<[string, NodeJS.ProcessEnv, readonly string[]]>([
+    [
+      'the endpoint alone',
+      { OTEL_EXPORTER_OTLP_ENDPOINT: 'http://h' },
+      ['OTEL_EXPORTER_OTLP_ENDPOINT'],
+    ],
+    [
+      'the endpoint and empty headers',
+      { OTEL_EXPORTER_OTLP_ENDPOINT: 'http://h', OTEL_EXPORTER_OTLP_HEADERS: '' },
+      ['OTEL_EXPORTER_OTLP_ENDPOINT'],
+    ],
+    ['headers alone', { OTEL_EXPORTER_OTLP_HEADERS: 'a=b' }, []],
+  ])('names as ignored only what is set: %s', (_what, env, overridden) => {
+    expect(otlp(['--otlp-observatory'], { ...KEY, ...env })?.overridden).toEqual(overridden);
+  });
+
+  const TOGETHER = 'cannot be used together: OTLP goes to one destination';
+  it.each<[string, readonly string[], NodeJS.ProcessEnv, string]>([
+    [
+      '--otlp-observatory',
+      ['--otlp-observatory'],
+      {},
+      `--otlp-endpoint and --otlp-observatory ${TOGETHER}`,
+    ],
+    ...['1', 'true'].map((value): [string, readonly string[], NodeJS.ProcessEnv, string] => [
+      `PHARGUS_OBSERVATORY=${value}`,
+      [],
+      { PHARGUS_OBSERVATORY: value },
+      `--otlp-endpoint and PHARGUS_OBSERVATORY ${TOGETHER}; set PHARGUS_OBSERVATORY=0 to turn the observatory off for this run`,
+    ]),
+  ])(
+    'is refused next to --otlp-endpoint: %s, with or without the key',
+    (_what, flags, env, message) => {
+      const argv = ['--otlp-endpoint', 'http://pasted:4318', ...flags];
+      expect(refusal(argv, env)).toBe(message);
+      expect(refusal(argv, { ...KEY, ...env })).toBe(message);
+    },
+  );
+
+  it('leaves --otlp-endpoint alone with PHARGUS_OBSERVATORY=0', () => {
+    const env = { ...KEY, PHARGUS_OBSERVATORY: '0' };
+    expect(otlp(['--otlp-endpoint', 'http://h'], env)).toMatchObject({
+      kind: 'endpoint',
+      source: '--otlp-endpoint',
+    });
+  });
+
+  it('still refuses an empty --otlp-endpoint first', () => {
+    expect(refusal(['--otlp-endpoint=', '--otlp-observatory'], KEY)).toBe(
+      '--otlp-endpoint must not be empty',
     );
   });
 });
@@ -200,6 +255,11 @@ describe('the help', () => {
     'OTEL_EXPORTER_OTLP_HEADERS',
     'otlp.sent',
     'otlp.dropped',
+    'PHARGUS_PHARN_PREVIEW_KEY',
+    '(OTEL_EXPORTER_OTLP_ENDPOINT=)',
+    'or with --otlp-endpoint',
+    'accepted whole',
+    DEFAULT_OBSERVATORY_URL,
   ])('names %s', (name) => {
     expect(USAGE).toContain(name);
   });

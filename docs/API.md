@@ -883,11 +883,14 @@ pass `profile: 'metadata'`.
 
 **With `phargus serve`.** `--otlp-endpoint <url>`, or `OTEL_EXPORTER_OTLP_ENDPOINT` when the flag is not
 given, creates both exporters for `<url>` plus `v1/metrics` and `v1/traces`, with the headers of
-`OTEL_EXPORTER_OTLP_HEADERS`. `--otlp-observatory`, or `PHARGUS_OBSERVATORY` set to `1` or `true`, creates
-them for `https://pharn.dev/api/v1/otlp` (or `PHARGUS_OBSERVATORY_URL`: `https:`, or `http:` to a loopback
-host) with `PHARGUS_PHARN_KEY` as the bearer token and the `metadata` profile. It wins over an endpoint,
-whose address and headers are then ignored with a warning. An empty variable counts as unset. A bad
-setting, or the opt-in without a key, exits 2; the message never quotes a value.
+`OTEL_EXPORTER_OTLP_HEADERS`, also when the address comes from the flag. `--otlp-observatory`, or
+`PHARGUS_OBSERVATORY` set to `1` or `true`, creates them for `https://pharn.dev/api/v1/otlp`, with
+`PHARGUS_PHARN_KEY` as the bearer token and the `metadata` profile. That address is provisional until
+pharn.dev's intake exists; `PHARGUS_OBSERVATORY_URL` replaces it (`https:`, or `http:` to a loopback
+host). There is one destination: `--otlp-endpoint` with either form of the opt-in exits 2. The opt-in
+wins over `OTEL_EXPORTER_OTLP_ENDPOINT`: that address and `OTEL_EXPORTER_OTLP_HEADERS` are then ignored,
+with a warning. An empty variable counts as unset. A bad setting, or the opt-in without a key, exits 2;
+the message never quotes a value.
 `OTEL_EXPORTER_OTLP_COMPRESSION` works as below. The service name comes from `OTEL_SERVICE_NAME` or `OTEL_RESOURCE_ATTRIBUTES` in the
 environment of `phargus serve`, as for any exporter created without `serviceName`. Not read: the endpoint, headers and compression
 variables for one signal, `OTEL_EXPORTER_OTLP_PROTOCOL` and `OTEL_EXPORTER_OTLP_TIMEOUT`. The `counts:`
