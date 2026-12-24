@@ -74,13 +74,27 @@ implemented. These are the design's inherent limits and the known gaps in what i
   per-request cost, not one of a few percent; run the benchmark on your own workload.
 - **What a request the app sends costs.** Inside a traced request, each HTTP request the app sends
   opens a small record and writes one span; one to a host in `PHARGUS_TRACEPARENT_HOSTS` also gets a
-  header.
+  header. Outside a trace the agent looks for one and returns: about 30 ns per request sent, measured
+  by calling its handlers directly on Node 24.13.1.
   On `bench/overhead.mjs`'s `outbound` workload (four requests sent per request received, all to an
-  allowed host; Node 24.13.1, an 8-core Apple M2 laptop shared with other work, 2026-12-24, median
-  of 3 rounds, rps CV up to 10%) `full` measured 197.9 CPU µs per request against 174.5 for `none`:
-  +13%, about 6 µs per request sent, with 11% less throughput. `trivial` on the same run was 15.2
-  against 13.7 (+11%). Not measured on Node 22. To repeat it:
+  allowed host) the agent of the commit before this feature and the agent with it were measured in the
+  same run, as two variants (an 8-core Apple M2 laptop with other work running, load average about 4,
+  2026-12-24, median of 5 rounds, CPU µs per request received):
+
+  | Node    | `none` | agent before   | agent with client spans | added per request sent |
+  | ------- | ------ | -------------- | ----------------------- | ---------------------- |
+  | 24.13.1 | 157.0  | 164.4 (+4.7%)  | 174.8 (+11.4%)          | about 2.5 µs           |
+  | 22.18.0 | 234.8  | 269.4 (+14.8%) | 282.3 (+20.2%)          | about 3.5 µs           |
+
+  Throughput fell with it: 8,030, 7,725 and 7,276 rps on Node 24.13.1, 5,903, 5,062 and 4,790 on
+  Node 22.18.0. On `trivial`, where the app sends nothing, the two agents measured the same within the
+  spread between rounds: 14.8 and 14.7 CPU µs per request on Node 24.13.1 (`none` 12.6), 15.1 and 15.7
+  on Node 22.18.0 (`none` 12.9). A profile of the `outbound` target on Node 22.18.0 put 6% of its busy
+  CPU in the client span handlers and what they call: about a fifth of that for writing ids as bytes
+  and a sixth for parsing the origin of a `fetch`, which happens only with a host list or
+  `PHARGUS_OUTBOUND_TARGETS`. To repeat the `full` against `none` part:
   `node bench/overhead.mjs --workloads trivial,outbound --variants none,full`.
+
 - **Tracing can be switched off on its own.** `PHARGUS_SPAN_BUFFER=0` keeps the samplers and the
   backpressure probe and patches nothing for tracing: no `emit` wrap, no `AsyncLocalStorage` context.
   One diagnostics-channel subscriber stays, which adds 1 to a request counter (CORE-1147). Before
@@ -340,17 +354,29 @@ implemented. These are the design's inherent limits and the known gaps in what i
   lowercased), and OTLP export sends that parent. Its trace-flags and any `tracestate` are not kept. A request with no
   valid header starts a fresh trace and its span has no `parentSpanId`. A request the app sends carries a
   `traceparent` only to the hosts in `PHARGUS_TRACEPARENT_HOSTS` (none by default). Its trace flag is
-  always `01` (sampled), whatever the incoming one said, and no `tracestate` is sent. The redirects that
+  always `01` (sampled), whatever the incoming one said, and no `tracestate` is sent: Phargus keeps
+  every span it has room for, so a service further on that samples by its parent records each of these
+  traces, also one the caller had not sampled. The redirects that
   `fetch` follows are requests of their own, each checked against the list.
+  - An entry is compared with the host as the app named it, lowercased: no wildcard, no port, and a
+    trailing dot (`api.internal.`) is another name. `fetch` writes an IPv4 address in its usual form
+    before it is compared (`0177.0.0.1` is `127.0.0.1`); `http.request` does not.
+  - An IPv6 address is listed in brackets, in its shortest form (`[fd00::7]`); any other spelling in
+    the list is a config error. `http.request({ host })` with a longer spelling of a listed address
+    gets no header.
+  - A request whose path is a whole URL goes to a forward proxy, which passes its headers on. The host
+    in that URL is the one compared, not the proxy's, and a plain HTTP proxy on the way sees the header.
+  - A listed name is trusted whatever address it resolves to.
 - **What the span of a request the app sends covers** (CORE-1134).
   - Its duration ends at the response headers. The time to read the body is not in it, and a connection
     that breaks after the headers does not mark it `aborted`.
   - It covers `node:http`, `node:https`, `fetch` and `undici`. `node:http2` and gRPC get no span and no
-    header, and neither does a request answered with `101 Switching Protocols` (a WebSocket) get a span.
+    header, and neither does a request answered with `101 Switching Protocols` (a WebSocket), or a
+    `CONNECT` sent with `node:http`, get a span.
   - `http.request` with its headers given as an array, or with `expect: 100-continue`, has sent them
     before Phargus sees the request: it gets a span and no `traceparent`.
   - It needs a trace. A call made outside a request and outside `runWithTrace` (at start, on a timer set
-    there) gets neither a span nor a header.
+    there) gets neither a span nor a header, and with `PHARGUS_SPAN_BUFFER=0` no call does.
   - A call inside `runWithTrace`, or the first call of a request made after its response was finished, has
     the trace id and no parent, because no span is left to name. A parent that the span buffer dropped,
     or that was in flight when the process ended, is named and missing.
@@ -359,7 +385,11 @@ implemented. These are the design's inherent limits and the known gaps in what i
   - These spans share the span buffer with those of the requests received. An app that makes ten calls per
     request writes eleven spans for each: raise `PHARGUS_SPAN_BUFFER` and `PHARGUS_QUEUE_BOUND` when
     `dropped.spans` grows.
-  - What Phargus itself sends from inside a request, such as `reportError` to pharn.dev, is one too.
+  - With `PHARGUS_OUTBOUND_TARGETS=1` the host is recorded as the app named it, an IPv6 address without
+    brackets. For a request to a forward proxy it is the host in the URL, and no path is recorded.
+  - What Phargus itself sends from inside a request, such as `reportError` to pharn.dev, is one too: one
+    span per send, and a header only when its host is listed. `phargus serve` and the observatory send
+    from outside any request, so theirs get neither.
 - **An OpenTelemetry SDK is detected by its registered tracer provider, nothing more** (CORE-1133).
   Phargus looks for the global that `@opentelemetry/api` 1.x sets when a tracer provider is
   registered. Then it writes no request spans, whatever that provider does with requests, and prints one

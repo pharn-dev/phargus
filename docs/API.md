@@ -82,7 +82,8 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `TraceSpan` — a finished HTTP request span. `route` is the request's route template, optional as on
   `ErrorRecord`; `path` is still the path as requested. `kind: 'client'` marks a request the app sent
   while it served another; a span without `kind` is a request it received. A client span's `durationNs`
-  ends at the response headers, its `path` is `''` and `host` is absent unless `outboundTargets` is on,
+  ends at the response headers, its `path` is `''` and `host` is absent unless `outboundTargets` is on
+  (`host` has no port, and an IPv6 address no brackets),
   and `parentSpanId` is the `spanId` of the request being served. `spanId` is what a `traceparent`
   header sent with the request carries
 

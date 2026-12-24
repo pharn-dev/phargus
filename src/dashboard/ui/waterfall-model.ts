@@ -154,7 +154,8 @@ export function buildWaterfall(spans: readonly unknown[], maxTraces: number): Wa
       startTimeMs: span.startTimeMs,
       offsetPct: rangeMs > 0 ? ((span.startTimeMs - rangeStartMs) / rangeMs) * 100 : 0,
       widthPct: rangeMs > 0 ? (span.durationNs / 1e6 / rangeMs) * 100 : 0,
-      isError: span.aborted || (span.statusCode >= 500 && span.statusCode <= 599),
+      isError:
+        span.aborted || (span.statusCode >= (span.client ? 400 : 500) && span.statusCode <= 599),
       label:
         (span.client ? '→ ' : '') +
         span.method +

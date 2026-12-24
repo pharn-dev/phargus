@@ -33,15 +33,22 @@ describe('agent config: traceparentHosts (CORE-1134)', () => {
     expect((await loadAgentConfig(cwd, env)).traceparentHosts).toBe('');
   });
 
-  it('takes host names, IPv4 addresses and *, separated by commas', async () => {
+  it('takes host names, IPv4 addresses, IPv6 addresses in brackets and *, separated by commas', async () => {
     const cwd = await makeTempDir();
-    for (const value of ['*', 'localhost', 'Api.Internal, 10.0.0.7 ,my_service', 'a,,b,']) {
+    for (const value of [
+      '*',
+      'localhost',
+      'Api.Internal, 10.0.0.7 ,my_service',
+      'a,,b,',
+      '[::1]',
+      '[2001:DB8::7], api.internal',
+    ]) {
       const config = await loadAgentConfig(cwd, { PHARGUS_TRACEPARENT_HOSTS: value });
       expect(config.traceparentHosts).toBe(value);
     }
   });
 
-  it('rejects anything else without repeating it, because a URL can hold a password', async () => {
+  it('rejects anything else, an IPv6 address in another form too, without repeating it: a URL can hold a password', async () => {
     const reason = /expected host names separated by commas, or \*/;
     const cwd = await makeTempDir();
     for (const value of [
@@ -50,7 +57,11 @@ describe('agent config: traceparentHosts (CORE-1134)', () => {
       'api.internal:8080',
       'api.internal/secret',
       'api.internal secret',
-      '[::1]',
+      '::1',
+      'cafe:8080',
+      '[::1]:8080',
+      '[x]@evil.test',
+      '[0:0:0:0:0:0:0:1]',
     ]) {
       const failed = loadAgentConfig(cwd, { PHARGUS_TRACEPARENT_HOSTS: value });
       await expect(failed, value).rejects.toThrow(PhargusConfigError);

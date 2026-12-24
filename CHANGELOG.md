@@ -21,13 +21,14 @@ All notable changes to Phargus are recorded here. The format follows
 - Spans of the HTTP requests the app sends while it serves one (CORE-1134), made with `node:http`,
   `node:https`, `fetch` or `undici`: the span line has `kind: 'client'`, the method, the status, the time
   to the response headers, and the request's span as `parentSpanId`. The dashboard's waterfall shows them
-  under the request with an arrow, and OTLP sends them with the kind CLIENT. They are not counted as
+  under the request with an arrow, and OTLP sends them with the kind CLIENT; both mark one as an error
+  from status 400. They are not counted as
   requests. The span buffer (`PHARGUS_SPAN_BUFFER`) now holds them too, so an app that makes many calls
   per request fills it sooner. A `phargus serve` older than the agent reads them as requests the app
   received: update both.
 - `PHARGUS_TRACEPARENT_HOSTS` (config key `traceparentHosts`, empty by default): the host names whose
   requests get a W3C `traceparent` header, so that one trace covers both services (CORE-1134). `*` is
-  every host. By default no request is changed. A header the app sets itself is kept, and none is added
+  every host, and an IPv6 address goes in brackets (`[fd00::7]`). By default no request is changed. A header the app sets itself is kept, and none is added
   next to an OpenTelemetry SDK, which sends its own.
 - `PHARGUS_OUTBOUND_TARGETS=1` (config key `outboundTargets`, off by default) records the host and the
   path, without the query, of those requests (CORE-1134): `host` and `path` on the span line,

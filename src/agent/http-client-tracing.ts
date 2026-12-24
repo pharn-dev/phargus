@@ -10,7 +10,10 @@ import type { SpanBuffer } from './span-buffer.js';
 import { newSpanId } from './trace-id.js';
 
 export type ClientTracingOptions = {
-  /** Comma-separated host names that get the header; `*` is every host, empty is none. */
+  /**
+   * Comma-separated host names that get the header; `*` is every host, empty is none. An IPv6 address
+   * is in brackets (`[::1]`).
+   */
   traceparentHosts?: string;
   /** Whether a span records the host and the path (without its query) a request went to. */
   outboundTargets?: boolean;
@@ -30,6 +33,8 @@ type Fields = Record<string, unknown>;
 
 const HEADER = 'traceparent';
 const MAX_HOST_CHARS = 256;
+/** What a URL puts around an IPv6 address; Node's own client names the address without them. */
+const BRACKETS = /^\[|\]$/g;
 
 /** The requests in flight. An entry goes at the first end published: some requests publish two. */
 const outgoing = new WeakMap<object, Outgoing>();
@@ -89,12 +94,18 @@ function inject(entry: Outgoing, add: (value: string) => void): void {
   entry.spanId = spanId;
 }
 
-/** The host a request goes to, without the port: Node's own client names it, the other an origin. */
-function hostOf(request: Fields): string {
-  if (request.origin !== undefined) {
-    return new URL(request.origin as string | URL).hostname;
+/**
+ * The host a request is for, without the port. A path that is a whole URL goes to a proxy, which
+ * passes the headers on to the host in it. Otherwise Node's own client names the host, the other
+ * one an origin. A URL that does not parse names no host, so it matches none.
+ */
+function hostOf({ path, origin, host }: Fields): string {
+  const url = typeof path === 'string' && /^\w+:\/\//.test(path) ? path : origin;
+  if (url === undefined) {
+    return typeof host === 'string' ? host : '';
   }
-  return typeof request.host === 'string' ? request.host : '';
+  // An origin can be a URL object, which the parser reads as its text.
+  return (URL.parse(url as string)?.hostname ?? '').replace(BRACKETS, '');
 }
 
 function end(request: Fields, statusCode: number, aborted: boolean): void {
@@ -188,7 +199,9 @@ const HANDLERS: readonly (readonly [string, (message: unknown) => void])[] = [
 /** Set which hosts get the header and what a span records; an option left out is off. */
 export function configureClientTracing(options: ClientTracingOptions): void {
   const names = (options.traceparentHosts ?? '').split(',').map((name) => name.trim());
-  allowedHosts = new Set(names.filter((name) => name !== '').map((name) => name.toLowerCase()));
+  allowedHosts = new Set(
+    names.filter((name) => name !== '').map((name) => name.toLowerCase().replace(BRACKETS, '')),
+  );
   recordTargets = options.outboundTargets ?? false;
 }
 

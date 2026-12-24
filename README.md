@@ -552,8 +552,8 @@ PHARGUS_TRACEPARENT_HOSTS=orders.internal,10.0.0.7 node --import @pharn-dev/phar
 ```
 
 Requests to those hosts then carry the trace id and the span's id, and both services report one trace.
-A host is an exact name, without a port, a path or a wildcard; `*` alone is every host, third parties
-included. By default no request is changed. Phargus never replaces a `traceparent` your app set.
+A host is an exact name, without a port, a path or a wildcard; an IPv6 address goes in brackets
+(`[fd00::7]`); `*` alone is every host, third parties included. By default no request is changed. Phargus never replaces a `traceparent` your app set.
 
 `PHARGUS_OUTBOUND_TARGETS=1` also records the host and the path, without the query, of each request.
 It is off by default, because they can name your customers and internal services. What is not covered is

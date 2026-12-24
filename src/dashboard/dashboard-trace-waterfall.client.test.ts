@@ -44,4 +44,13 @@ describe('dashboard trace waterfall: client spans', () => {
       '→ GET /users 200 5.0 ms',
     ]);
   });
+
+  it('are an error from status 400, a server span from 500', () => {
+    const isError = (extra: Record<string, unknown>): boolean | undefined =>
+      buildWaterfall([span('1', extra)], 5).traces[0]?.rows[0]?.isError;
+    expect(isError({ kind: 'client', statusCode: 399 })).toBe(false);
+    expect(isError({ kind: 'client', statusCode: 400 })).toBe(true);
+    expect(isError({ statusCode: 499 })).toBe(false);
+    expect(isError({ statusCode: 500 })).toBe(true);
+  });
 });

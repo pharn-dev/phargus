@@ -21,7 +21,7 @@ export type AgentConfig = Readonly<{
   spansWithOtel: boolean;
   /**
    * Comma-separated names of the hosts whose requests from the app get a `traceparent` header; `*` is
-   * every host. Empty by default: no request is changed.
+   * every host, and an IPv6 address is in brackets (`[::1]`). Empty by default: no request is changed.
    */
   traceparentHosts: string;
   /**
@@ -123,13 +123,27 @@ const INTEGER_RANGES: Partial<Record<AgentConfigKey, readonly [number, number]>>
   spanBuffer: [0, 65_536],
 };
 
-/** One entry of `traceparentHosts`: a host name, an IPv4 address or `*`; empty between commas. */
+/**
+ * One entry of `traceparentHosts`: a host name, an IPv4 address or `*`; empty between commas. An IPv6
+ * address in brackets is the other form (`isIpv6Host`).
+ */
 const TRACEPARENT_HOST = /^(\*|[\w.-]*)$/;
+
+/**
+ * Whether `entry` is an IPv6 address as a URL shows it: in brackets, in its shortest form. The app's
+ * clients name the address in that form, so another one would match no request.
+ */
+function isIpv6Host(entry: string): boolean {
+  return entry.startsWith('[') && URL.parse(`http://${entry}`)?.hostname === entry.toLowerCase();
+}
 
 function isHostList(value: unknown): boolean {
   return (
     typeof value === 'string' &&
-    value.split(',').every((entry) => TRACEPARENT_HOST.test(entry.trim()))
+    value
+      .split(',')
+      .map((entry) => entry.trim())
+      .every((entry) => TRACEPARENT_HOST.test(entry) || isIpv6Host(entry))
   );
 }
 
@@ -158,7 +172,9 @@ export function validateConfigValue(source: string, key: AgentConfigKey, value: 
   } else if (key === 'traceparentHosts') {
     if (!isHostList(value)) {
       // The value is not repeated: a URL pasted here can hold a password.
-      const expected = 'expected host names separated by commas, or *, without a port or a path';
+      const expected =
+        'expected host names separated by commas, or *, without a port or a path; ' +
+        'an IPv6 address in brackets, in its shortest form, such as [fd00::7]';
       throw new PhargusConfigError(source, key, expected);
     }
   } else if (

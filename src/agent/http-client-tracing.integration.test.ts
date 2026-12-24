@@ -1,9 +1,11 @@
 import { channel } from 'node:diagnostics_channel';
+import dns, { type LookupAddress, type LookupAllOptions } from 'node:dns';
 import { once } from 'node:events';
 import { createServer, get, request, type RequestOptions } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { isIP, type AddressInfo } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
+import { urlToHttpOptions } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { currentTraceId, runWithTrace } from './context.js';
 import { configureClientTracing } from './http-client-tracing.js';
@@ -30,10 +32,12 @@ function traceparents(req: IncomingMessage): string[] {
   );
 }
 
-const target = createServer((req, res) => {
+const onTarget: Handler = (req, res) => {
   received.push({ path: req.url ?? '', traceparent: traceparents(req) });
   answer(req, res);
-});
+};
+const target = createServer(onTarget);
+const target6 = createServer(onTarget);
 const app = createServer((_req, res) => {
   inApp().then(
     () => res.end('ok'),
@@ -45,16 +49,19 @@ const app = createServer((_req, res) => {
 });
 let appError: unknown;
 let port = 0;
+/** 0 where `::1` cannot be listened on. */
+let port6 = 0;
 let appPort = 0;
 
-async function listen(server: Server): Promise<number> {
-  server.listen(0, '127.0.0.1');
+/** Listens on a free port of `host`; rejects when the server cannot (`once` does on an `error`). */
+async function listen(server: Server, host = '127.0.0.1'): Promise<number> {
+  server.listen(0, host);
   await once(server, 'listening');
   return (server.address() as AddressInfo).port;
 }
 
 /** Sends one request with `node:http` and reads the whole response. */
-function send(options: RequestOptions): Promise<number> {
+function send(options: RequestOptions, body?: string): Promise<number> {
   return new Promise((resolve, reject) => {
     const req = request({ host: '127.0.0.1', port, agent: false, ...options }, (res) => {
       res.on('error', reject);
@@ -62,7 +69,7 @@ function send(options: RequestOptions): Promise<number> {
       res.resume();
     });
     req.on('error', reject);
-    req.end();
+    req.end(body);
   });
 }
 
@@ -111,6 +118,7 @@ function onWarning(warning: Error): void {
 
 beforeAll(async () => {
   port = await listen(target);
+  port6 = await listen(target6, '::1').catch(() => 0);
   appPort = await listen(app);
   enable();
   process.on('warning', onWarning);
@@ -132,7 +140,7 @@ afterAll(async () => {
   process.off('warning', onWarning);
   disable();
   drainSpans();
-  for (const server of [target, app]) {
+  for (const server of [target, target6, app]) {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
   }
@@ -348,6 +356,119 @@ describe('redirects followed by fetch', () => {
   });
 });
 
+describe('the hosts that get the header', () => {
+  const { lookup } = dns;
+  type Found = (error: Error | null, addresses: LookupAddress[]) => void;
+
+  beforeAll(() => {
+    // Every name is this machine, for both clients: nothing here asks a DNS server or leaves it.
+    Object.assign(dns, {
+      lookup: (name: string, options: LookupAllOptions, found: Found) =>
+        lookup(isIP(name) === 0 ? '127.0.0.1' : name, options, found),
+    });
+  });
+  afterAll(() => {
+    Object.assign(dns, { lookup });
+  });
+
+  /** How many headers each request that `fn` makes carried, with `hosts` listed. */
+  async function sent(hosts: string, fn: () => Promise<unknown>): Promise<number[]> {
+    configureClientTracing({ traceparentHosts: hosts });
+    received = [];
+    await inRequest(fn);
+    return received.map((r) => r.traceparent.length);
+  }
+
+  it.each([
+    ['allowed.test', 'allowed.test', [1, 1]],
+    ['allowed.test', 'allowed.test.', [0, 0]],
+    ['allowed.test.', 'allowed.test', [0, 0]],
+    ['allowed.test', 'sub.allowed.test', [0, 0]],
+    ['allowed.test', 'allowed.test.evil.test', [0, 0]],
+    ['allowed.test', 'notallowed.test', [0, 0]],
+    // Another spelling of 127.0.0.1: a URL rewrites it, http.request keeps what the app wrote.
+    ['127.0.0.1', '127.1', [0, 1]],
+  ])(
+    'are matched exactly: %s listed, %s called with http.request and fetch',
+    async (hosts, host, counts) => {
+      const calls = async (): Promise<void> => {
+        await send({ host });
+        await fetchText(`http://${host}:${String(port)}/`);
+      };
+      expect(await sent(hosts, calls)).toEqual(counts);
+    },
+  );
+
+  it('are not named by the user in a URL or by a Host header', async () => {
+    const url = `http://allowed.test:x@other.test:${String(port)}/`;
+    const headers = { host: 'allowed.test' };
+    const calls = async (): Promise<void> => {
+      await send(urlToHttpOptions(new URL(url)));
+      await expect(fetch(url)).rejects.toThrow('credentials');
+      await send({ host: 'other.test', headers });
+      await fetchText(`http://other.test:${String(port)}/`, { headers });
+    };
+    expect(await sent('allowed.test', calls)).toEqual([0, 0, 0]);
+  });
+
+  it('are the one in the path when it is a whole URL, not the proxy it is sent to', async () => {
+    const call = (): Promise<number> => send({ path: 'http://allowed.test/users' });
+    expect(await sent('127.0.0.1', call)).toEqual([0]);
+    expect(await sent('allowed.test', call)).toEqual([1]);
+  });
+
+  it('are checked again on a redirect: only the hop to a listed host has the header', async () => {
+    answer = (req, res) => {
+      if (req.url === '/moved') {
+        res.writeHead(302, { location: `http://allowed.test:${String(port)}/final` });
+      }
+      res.end();
+    };
+    const call = (): Promise<number> => fetchText(`http://other.test:${String(port)}/moved`);
+    expect(await sent('allowed.test', call)).toEqual([0, 1]);
+  });
+
+  it('can be an IPv6 address in brackets, the same for both clients', async ({ skip }) => {
+    skip(port6 === 0, '::1 cannot be listened on');
+    const calls = async (): Promise<void> => {
+      await send({ host: '::1', port: port6 });
+      await fetchText(`http://[::1]:${String(port6)}/`);
+      await send({});
+      await fetchText(`http://127.0.0.1:${String(port)}/`);
+    };
+    expect(await sent('[::1]', calls)).toEqual([1, 1, 0, 0]);
+    expect(await sent('127.0.0.1', calls)).toEqual([0, 0, 1, 1]);
+  });
+});
+
+describe('the targets of outgoing requests', () => {
+  it('are all a span records: no query, fragment, credentials, header or body', async () => {
+    configureClientTracing({ outboundTargets: true });
+    const at = `127.0.0.1:${String(port)}/users/7?q=marker#marker`;
+    const init = { method: 'POST', headers: { authorization: 'Bearer marker' } };
+    const { server, clients } = await inRequest(async () => {
+      await send({ ...urlToHttpOptions(new URL(`http://marker:marker@${at}`)), ...init }, 'marker');
+      await fetchText(`http://${at}`, { ...init, body: 'marker' });
+    });
+    expect(received.map((r) => r.path)).toEqual(['/users/7?q=marker', '/users/7?q=marker']);
+    const span = {
+      traceId: server?.traceId,
+      parentSpanId: server?.spanId,
+      spanId: expect.stringMatching(/^[0-9a-f]{16}$/) as unknown,
+      kind: 'client',
+      name: 'POST /users/7',
+      method: 'POST',
+      path: '/users/7',
+      host: '127.0.0.1',
+      statusCode: 200,
+      startTimeMs: expect.any(Number) as unknown,
+      durationNs: expect.any(Number) as unknown,
+    };
+    expect(clients).toEqual([span, span]);
+    expect(JSON.stringify(clients)).not.toContain('marker');
+  });
+});
+
 describe('http.request options that leave no room for the header', () => {
   it('get a span and are sent as they are: headers given as an array, and expect: 100-continue', async () => {
     configureClientTracing({ traceparentHosts: '*' });
@@ -362,12 +483,12 @@ describe('http.request options that leave no room for the header', () => {
     ]);
   });
 
-  it('record no path when it is a whole URL, as in a request to a proxy', async () => {
+  it('record the host in a path that is a whole URL, as in a request to a proxy, and no path', async () => {
     configureClientTracing({ outboundTargets: true });
     const { clients } = await inRequest(() =>
       send({ path: 'http://user:secret@api.internal/users' }),
     );
-    expect(clients[0]).toMatchObject({ name: 'GET', path: '', host: '127.0.0.1' });
+    expect(clients[0]).toMatchObject({ name: 'GET', path: '', host: 'api.internal' });
   });
 
   it('match a host written in another case', async () => {
@@ -445,6 +566,7 @@ describe('requests published on the undici channels', () => {
     const spans = clients(() => {
       for (const request of [
         published({ origin: new URL('http://user:secret@api.internal:8080') }),
+        published({ origin: 'http://[::1]:8080' }),
         published({ method: 'CONNECT', path: 'db.internal:5432' }),
       ]) {
         created.publish({ request });
@@ -453,7 +575,35 @@ describe('requests published on the undici channels', () => {
     });
     expect(spans.map(({ name, host }) => [name, host])).toEqual([
       ['GET /users', 'api.internal'],
+      ['GET /users', '::1'],
       ['CONNECT', 'api.internal'],
+    ]);
+  });
+
+  it('get the header for the host in a path that is a whole URL, not for the proxy', () => {
+    const added = (hosts: string): number => {
+      configureClientTracing({ traceparentHosts: hosts });
+      const request = published({ path: 'http://target.test/users' });
+      clients(() => created.publish({ request }));
+      return request.added.length;
+    };
+    expect([added('api.internal'), added('target.test'), added('*')]).toEqual([0, 2, 2]);
+  });
+
+  it('take a URL that does not parse as no host: a span, and no header for a named host', () => {
+    configureClientTracing({ traceparentHosts: 'api.internal', outboundTargets: true });
+    const origin = published({ origin: 'not a url' });
+    const path = published({ path: 'http://' });
+    const spans = clients(() => {
+      for (const request of [origin, path]) {
+        created.publish({ request });
+        headers.publish({ request, response: { statusCode: 200 } });
+      }
+    });
+    expect([origin.added.length, path.added.length]).toEqual([0, 0]);
+    expect(spans.map(({ name, host }) => [name, host])).toEqual([
+      ['GET /users', undefined],
+      ['GET', undefined],
     ]);
   });
 
@@ -467,13 +617,12 @@ describe('requests published on the undici channels', () => {
     const spans = clients(() => {
       created.publish({ request: broken });
       created.publish(undefined);
-      created.publish({ request: published({ origin: 'not a url' }) });
       headers.publish({ request: published(), response: null });
       failed.publish({});
       headers.publish({ request: broken, response: { statusCode: 200 } });
     });
     expect(spans).toHaveLength(1);
-    await vi.waitFor(() => expect(warnings).toHaveLength(2));
-    expect(warnings.splice(0)[0]).toBe('http tracing handler failed: frozen');
+    await vi.waitFor(() => expect(warnings).toHaveLength(1));
+    expect(warnings.splice(0)).toEqual(['http tracing handler failed: frozen']);
   });
 });

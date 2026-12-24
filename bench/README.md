@@ -142,7 +142,9 @@ The benchmark has three budgets, in `bench/lib/budget.mjs`:
 The `observatory` (CORE-1126) and `outbound` (CORE-1134) budgets are new and have no nightly history yet:
 everything measured below is about `full` on `trivial`, and the same rule judges all three. One local measurement (Apple M2, Node 24.13.1, rounds
 without other load): `observatory` between -3% and +22%, median +3% over 15-second cells; `full` between
-+2% and +20%.
++2% and +20%. `outbound`, on the same laptop with other work running (median of 5 rounds): `full` +11% on
+Node 24.13.1 and +20% on Node 22.18.0, the version the nightly job runs; the agent without client spans
+measured +5% and +15% in the same runs (`docs/LIMITS.md` §1).
 
 The delta depends on the CPU model GitHub picks for the runner. Over 40 nightly runs (Node 22.18,
 15 November to 23 December 2026) its median was about +6% on AMD EPYC 9V45, +15% on Intel Xeon
