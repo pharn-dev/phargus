@@ -28,6 +28,11 @@ All notable changes to Phargus are recorded here. The format follows
 - Error lines carry `causes`, the class names of up to 3 errors behind the error, from `cause` or the
   first of an `AggregateError`'s `errors` (CORE-1127). They are in the dashboard's data and persisted
   windows, never in the pharn.dev payload.
+- `@pharn-dev/phargus/hono`: `errorHandler(routePath, handler?)` for Hono's `app.onError`, on Node.js with
+  `@hono/node-server` (CORE-1578). It reports each error as `captureError` does, records the matched
+  route's template (`/users/:id`) as `route` on the failed request's span and error, then answers with
+  your handler or as Hono does by default. You pass it `routePath` from `hono/route`. Hono is not a
+  dependency. CI tests Hono 5; Hono 4.13.28 and 4.9.9 were checked by hand.
 
 ### Changed
 

@@ -98,6 +98,7 @@ const EXPECTED_EXPORTS = {
   ],
   './express': ['errorMiddleware', 'requestMiddleware'],
   './observatory': ['close'],
+  './hono': ['errorHandler'],
 };
 
 const exportedSubpaths = Object.keys(pkg.exports).filter((subpath) => subpath !== './package.json');

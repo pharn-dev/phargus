@@ -62,7 +62,8 @@ import: then nothing is patched and no config file is read. A worker thread neve
   first of an `AggregateError`'s `errors`. It is absent without one, and never holds a message.
   `route` is the
   request's route template, present only when an integration recorded one (see
-  [`@pharn-dev/phargus/express`](#pharn-devphargusexpress))
+  [`@pharn-dev/phargus/express`](#pharn-devphargusexpress) and
+  [`@pharn-dev/phargus/hono`](#pharn-devphargushono))
 - `EventLoopSample` — one event loop delay reading
 - `GcSample` — one garbage collection reading
 - `HeaderRecord` — the NDJSON header line (`type: "header"`): the process's `pid`, its Node.js
@@ -147,6 +148,20 @@ fastify.addHook('onError', async (request, reply, error) => {
   captureError(error);
 });
 ```
+
+**Hono** on Node.js, with `@hono/node-server` — a handler for `app.onError` from
+`@pharn-dev/phargus/hono`, which also records the route template of the request that failed:
+
+```js
+import '@pharn-dev/phargus/agent'; // first, so the agent is running
+import { errorHandler } from '@pharn-dev/phargus/hono';
+import { routePath } from 'hono/route';
+
+app.onError(errorHandler(routePath)); // or errorHandler(routePath, yourHandler)
+```
+
+The response stays your handler's, or Hono's default one. See
+[`@pharn-dev/phargus/hono`](#pharn-devphargushono).
 
 **Next.js** (15 and later) — `onRequestError` in `instrumentation.ts` at the project root, or in
 `src/` when the app uses a `src/app` or `src/pages` layout. Next passes
@@ -497,8 +512,8 @@ value per window is the template's `medianNs` in the window's `routes`, over the
 `routes.comparisons` holds each template with 20 windows or more on both commits, regressions first,
 then by route; `notEnoughData` is how many templates had fewer on either, and `dropped` how many
 requests the windows of both commits left out because they already listed 64 templates. Only a span's
-`route` is read, which an app with a framework integration records (`@pharn-dev/phargus/express`),
-never its `path`, which holds ids: requests without a template are not compared, and `routes` is
+`route` is read, which an app with a framework integration records (`@pharn-dev/phargus/express`;
+`@pharn-dev/phargus/hono` for failed requests only), never its `path`, which holds ids: requests without a template are not compared, and `routes` is
 absent when no window of either commit saw one.
 
 `phargus serve` reads one process, so it has a previous commit to compare with only with
@@ -1431,3 +1446,104 @@ link does not send it.
 
 CI tests Express 5; Express 4 was checked by hand. [`LIMITS.md`](./LIMITS.md) section 3 says what a
 route template cannot tell you.
+
+## `@pharn-dev/phargus/hono`
+
+One handler for Hono's `app.onError`: it reports the error, with the route that served the request, then
+answers. It works where Phargus runs: Node.js 22.18 or later, with `@hono/node-server`. Bun, Deno and
+Cloudflare Workers are not covered. Hono is not a dependency: this module never imports it, so you pass it
+`routePath` from `hono/route`. Importing it does not start the agent, so load `@pharn-dev/phargus/agent`
+too; while the agent is not running, the handler only answers.
+
+**Runtime exports**
+
+- `errorHandler` — `errorHandler(routePath, handler?)`: returns a handler for `app.onError` that puts the
+  matched route's template on the request's span and on the error, as `route`, reports the error as
+  `captureError` does, then answers with `handler(error, c)`, or as Hono's default handler does when you
+  pass none
+
+It exports no types. In `app.onError`, `error` and `c` of your handler have the types Hono gives them.
+
+```js
+import '@pharn-dev/phargus/agent';
+import { serve } from '@hono/node-server';
+import { errorHandler } from '@pharn-dev/phargus/hono';
+import { Hono } from 'hono';
+import { routePath } from 'hono/route';
+
+const app = new Hono();
+app.get('/users/:id', async (c) => c.json(await loadUser(c.req.param('id'))));
+
+app.onError(errorHandler(routePath));
+// With a handler of your own:
+// app.onError(errorHandler(routePath, (error, c) => c.json({ error: 'failed' }, 500)));
+
+serve(app);
+```
+
+**Placement.** Call `app.onError` once, on the app you serve; Hono keeps only the last handler. It also
+gets the errors of the apps mounted with `app.route()`, except of one that has an `onError` of its own:
+Hono answers that app's errors there. Wrap that handler too:
+`sub.onError(errorHandler(routePath, itsHandler))`. Do not add one to a mounted app that has none: Hono
+would then answer its errors there, with its default answer, and no longer in the handler of the app you
+serve.
+
+**Errors.** Each error Hono passes to `onError`, from a handler or from middleware, gives one `error` line
+with origin `handled`, the request's `traceId` and its `route`. The response does not change: an
+`HTTPException` still answers with its own response, and any other error with your handler's or Hono's 500,
+which also prints the error on stderr as before. The rules of
+[`captureError`](#reporting-handled-errors-captureerror) apply: at most 10 handled error lines per second,
+and the same error object once per request or `runWithTrace` call. An `HTTPException` with a 4xx status is
+reported too and shares the 10 lines a second, so a burst of bad requests can push out a 500 (counted in
+`dropped.errors`).
+
+To leave those out, register this instead:
+
+```js
+import { HTTPException } from 'hono/http-exception';
+
+const report = errorHandler(routePath); // or errorHandler(routePath, yourHandler)
+
+app.onError((error, c) => {
+  if (!(error instanceof HTTPException) || error.status >= 500) {
+    return report(error, c);
+  }
+  // With a handler of your own: return yourHandler(error, c);
+  const response = error.getResponse();
+  return c.newResponse(response.body, response);
+});
+```
+
+The last two lines are Hono's default answer. `error.getResponse()` alone is not: it leaves out the
+headers your code set with `c.header()` before the error. The span of a request left out this way has no
+`route`.
+
+The request is found in `c.env.incoming`, where `@hono/node-server` puts it. Without it (`app.request()` in
+a test, or a `fetch` of your own that does not pass `env` on) the error is reported without a `route`.
+
+**The route template.** `route` is the pattern of the route that threw, as your code declares it, with the
+paths of `app.route()` and `basePath()` before it, cut to 256 characters. Only a request that fails gets
+one: the spans of other requests have no `route`, so request times per route cover failed requests only.
+
+| Case                                                                           | `route`                                                   |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `app.get('/users/:id')`                                                        | `/users/:id`                                              |
+| `app.route('/users/:userId', orders)` with `orders.get('/orders/:orderId')`    | `/users/:userId/orders/:orderId`                          |
+| `app.get('/posts/:id?')`, `app.get('/posts/:id{[0-9]+}')`                      | as declared                                               |
+| The handler throws, with middleware on `/api/*` around it                      | the handler's                                             |
+| Middleware on `/api/*` throws                                                  | that of the first route after it that matches the request |
+| No route matched, or only patterns that end in `*` (`app.get('/files/*')` too) | absent                                                    |
+
+A pattern that ends in `*` is never the `route`, because middleware is registered with one. When
+middleware on such a pattern throws, the next matching route in the order your code registers them is
+taken: an error thrown by middleware on `GET /users/me` has `/users/me`, even when `/users/:id` is
+registered after it and matches too. The handler never reads the request's URL, path or parameters, so
+`route` holds no value from the request, unless your code declares a route from request text. The span
+still has the raw `path`.
+
+**Where it goes.** As with [the Express middlewares](#pharn-devphargusexpress).
+
+CI tests Hono 5. Hono 4.13.28 and 4.9.9 were checked by hand, with the same results. From 4.8.0 to 4.9.8
+`routePath` ignores the index this handler passes: an error that middleware on `/api/*` throws before the
+handler runs has no `route`, and a handler's error has its own as above. Before 4.8.0 there is no
+`hono/route`. [`LIMITS.md`](./LIMITS.md) section 3 says what a route template cannot tell you.

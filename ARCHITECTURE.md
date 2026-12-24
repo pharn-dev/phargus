@@ -40,7 +40,7 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
 │  ├─ captureError(): a handled error line (rate-capped),    │
 │  │  queued in the sample lane                              │
 │  ├─ route template per request, from @pharn-dev/phargus/   │
-│  │  express (opt-in middlewares), on spans and errors      │
+│  │  express or /hono (opt-in), on spans and errors         │
 │  └─ NDJSON exporter: sample lane + span lane, each bounded │
 │     drop-oldest, one pipeline() to stdout or a file, or    │
 │     with @pharn-dev/phargus/observatory to its worker      │
@@ -109,7 +109,7 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
    in the sample lane (the process is not exiting), at most 10 a second, the rest counted in the
    sample line's `dropped.errors`. It is found through a `globalThis` symbol, so a copy loaded
    through the other module format reaches the agent the first copy started. A framework integration
-   (`src/express`) can also name the route that serves a request; the agent writes it as `route` on
+   (`src/express`, `src/hono`) can also name the route that serves a request; the agent writes it as `route` on
    the request's span and errors (see "Framework integrations" below).
 2. **Transport out of the agent.** Each tick drains the span buffer (`spanBuffer`, default 1024 spans) into the span
    lane (or discards those spans, uncounted, while an OpenTelemetry tracer provider is registered and
@@ -242,6 +242,8 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
   agent files, the collector, the analyzer, `src/pharn` and `src/shared`; an ESLint rule enforces this. It
   starts the agent through `src/agent/auto-start.ts`, never through the auto-starting
   `src/agent/auto.ts`. All its network code runs in `workers/observatory.worker.ts`. Nothing imports it.
+- `src/hono` (`@pharn-dev/phargus/hono`) — the opt-in handler for Hono's `app.onError`, on Node.js,
+  under the same rule: agent files only, never Hono or its types.
 - `src/cli` — the `phargus` executable (`phargus serve`). Node core plus the collector, dashboard,
   analyzer, otel, pharn and plugin-runner entrypoints (`../collector/index.js`, `../dashboard/index.js`,
   `../analyzer/index.js`, `../otel/index.js`, `../pharn/index.js`, `../plugin-runner/index.js`) and `src/shared` only; an ESLint rule enforces this. The
@@ -273,7 +275,7 @@ Other modules may import agent files directly (the collector, dashboard and otel
 
 The agent knows no framework. An integration is a module of its own that runs in the monitored
 process and hands the agent two things: the error a framework caught, and the route template of the
-request. `src/express` is the first one. Any integration follows this contract:
+request. `src/express` and `src/hono` are such modules. Any integration follows this contract:
 
 - **Import only `captureRequestError` (`src/agent/capture-error.ts`) and `recordRoute`
   (`src/agent/record-route.ts`)**, never the agent entry (which starts the agent), the framework or
@@ -285,6 +287,7 @@ request. `src/express` is the first one. Any integration follows this contract:
   The agent calls it when it writes the request's span or one of its errors, so it may be registered
   before the framework has matched a route, and drops it when the span is written. After that, or for
   an object the agent did not see, the call does nothing. No `finish` or `close` listener is needed.
+  `src/hono` has no middleware and calls it from the error handler, so only failed requests get a route.
 - **Return only the pattern the developer declared, never text from the request.** When the framework
   offers part of the route only as request text, leave that part out and document it. Return
   `undefined` when no route matched. The agent ignores a value that is not a string, an empty one and
@@ -300,7 +303,8 @@ request. `src/express` is the first one. Any integration follows this contract:
   module format works.
 
 What `@pharn-dev/phargus/express` records for each kind of route is in
-[`docs/API.md`](./docs/API.md#pharn-devphargusexpress).
+[`docs/API.md`](./docs/API.md#pharn-devphargusexpress); so is
+[the same for `@pharn-dev/phargus/hono`](./docs/API.md#pharn-devphargushono).
 
 ---
 
@@ -326,9 +330,10 @@ What `@pharn-dev/phargus/express` records for each kind of route is in
 
 ## Build & module setup
 
-- One npm package (`@pharn-dev/phargus`); the nine modules live under `src/` and are exposed as subpath
+- One npm package (`@pharn-dev/phargus`); the ten modules live under `src/` and are exposed as subpath
   exports (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`, `@pharn-dev/phargus/analyzer`, `@pharn-dev/phargus/dashboard`,
-  `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`, `@pharn-dev/phargus/pharn`, `@pharn-dev/phargus/express`, `@pharn-dev/phargus/observatory`).
+  `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`, `@pharn-dev/phargus/pharn`, `@pharn-dev/phargus/express`, `@pharn-dev/phargus/observatory`,
+  `@pharn-dev/phargus/hono`).
 - `tsconfig.base.json` (strict) shared by two builds: `tsconfig.esm.json` →
   `dist/esm`, `tsconfig.cjs.json` → `dist/cjs` (`npm run build`). `scripts/build.mjs` writes the
   version in `package.json` into both copies of `src/shared/sdk.ts`.

@@ -62,7 +62,7 @@ the agent" constraint is the killer adoption feature — never compromise it.**
 
 ## Architecture
 
-One npm package (`@pharn-dev/phargus`) with nine modules under `src/`, each exposed as a subpath
+One npm package (`@pharn-dev/phargus`) with ten modules under `src/`, each exposed as a subpath
 export (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`, …), plus the CLI (`src/cli`, the
 `phargus` executable via `package.json` `bin`, ESM-only and not an `exports` subpath):
 
@@ -78,6 +78,7 @@ phargus/
 │   ├── pharn/          # @pharn-dev/phargus/pharn — opt-in link sending error groups to pharn.dev
 │   ├── express/        # @pharn-dev/phargus/express — opt-in Express middlewares: route template, handled errors
 │   ├── observatory/    # @pharn-dev/phargus/observatory — opt-in: agent, collector and pharn link in one process
+│   ├── hono/           # @pharn-dev/phargus/hono — opt-in Hono error handler (Node.js): handled errors, route template
 │   ├── cli/            # `phargus serve`: collector + dashboard (+ rules, OTLP, pharn link) on the agent's stdout
 │   ├── shared/         # Node-core helpers for more than one module (not an exports subpath)
 │   └── release/        # release-pipeline tests (public API surface, publish workflow)
@@ -122,6 +123,10 @@ phargus/
   records the matched route's pattern on the request's span and errors (`route`), `errorMiddleware`
   passes errors to `captureError`. The contract for further framework integrations is in
   `ARCHITECTURE.md` ("Framework integrations").
+- **hono** — optional. `errorHandler(routePath, handler?)` for Hono's `app.onError`, in the monitored
+  process, on Node.js with `@hono/node-server`: it reports the error as `captureError` does, records the
+  matched route's template on the failed request's span and error (`route`), then answers as the app
+  would without it. Same contract as `express`.
 
 - **observatory** — optional. The pharn.dev link inside a server's process, off until
   `PHARGUS_PHARN_KEY` is set: starts the agent with an output in memory instead of stdout, and runs the
@@ -145,6 +150,8 @@ phargus/
   Express is a dev dependency, for its tests.
 - `src/observatory` imports Node core, agent files (never `agent/auto.js`), the collector, analyzer,
   pharn and `src/shared` only (an ESLint rule enforces this); nothing imports it.
+- `src/hono` follows the same rule: never Hono or its types. The app passes in `routePath`. Hono and
+  `@hono/node-server` are dev dependencies, for its tests.
 - `src/cli` imports Node core, the collector, dashboard, analyzer, otel, pharn and plugin-runner
   entrypoints, and `src/shared` only (the analyzer for error frame symbolization, which the
   collector takes as a function; otel for the opt-in OTLP export, created only with an endpoint or the
