@@ -676,7 +676,8 @@ does not turn the profile off again. That covers every OTLP exporter in the proc
 another backend included. An endpoint on `pharn.dev` forces it too.
 
 Phargus cannot see a pharn.dev key that you pass only in `headers` and send through a proxy, nor one
-in `reportNextError`'s options before the first error it sends: set `profile: 'metadata'` yourself.
+in the options of `reportNextError`, `reportError` or `wrapHandler` before the first request they start:
+set `profile: 'metadata'` yourself.
 
 ---
 
@@ -821,13 +822,35 @@ counter: the count goes with the next error, or on its own at most once a minute
 request count it twice: a Server Action that calls `revalidatePath` or sets a cookie renders its
 page again in the same request, so leave the call out of that action when the page has it.
 
+On a function without Next.js, such as AWS Lambda, wrap the handler:
+
+```ts
+import { wrapHandler } from '@pharn-dev/phargus/pharn';
+
+export const handler = wrapHandler(async (event) => {
+  // your code
+});
+```
+
+Set `PHARGUS_PHARN_KEY` and `PHARGUS_COMMIT` in the function's environment. Phargus reads no commit
+from a variable that Lambda sets, so without `PHARGUS_COMMIT` the errors name none. The wrapper counts
+each invocation, reports an error the handler throws, and waits for the request to end before it
+returns, because Lambda freezes the instance then; it stops waiting 500 ms before the function's
+timeout. The handler's result or error stays the same,
+whatever happens to the request. The handler must be async: one that answers through a callback is not
+supported. A handler that catches its errors itself calls `await reportError(error)` before it returns.
+Nothing of the event or the context is sent. This was not yet checked on AWS itself
+([`docs/LIMITS.md`](./docs/LIMITS.md) section 7).
+
 | Deploy                                                      | Request counts sent, so an error rate is possible    |
 | ----------------------------------------------------------- | ---------------------------------------------------- |
 | A server with `@pharn-dev/phargus/observatory` and a key    | Yes, from the agent's request counter                |
 | A server piped into `phargus serve` with a key              | Yes, from the agent's request counter                |
 | Next.js on a serverless function, code calls `countRequest` | Yes, approximate: the rate can read high or read low |
 | Next.js on a serverless function, `reportNextError` only    | No, errors only                                      |
-| Edge runtime code, or a function without Next.js            | No                                                   |
+| A function without Next.js, handler in `wrapHandler`        | Yes, approximate: the rate can read high or read low |
+| A function without Next.js, `reportError` only              | No, errors only                                      |
+| Edge runtime code, or a function that calls none of these   | No                                                   |
 
 What the count misses or counts twice is in [`docs/LIMITS.md`](./docs/LIMITS.md) section 7.
 

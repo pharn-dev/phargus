@@ -507,6 +507,8 @@ const events = await import('node:events');
 const emit = http.Server.prototype.emit;
 m.reportNextError(new Error('x'), {}, {}, { env: {} });
 m.countRequest();
+void m.reportError(new Error('x'), { env: {} });
+void m.wrapHandler(async () => 1)();
 process.stdout.write(JSON.stringify({
   agent: globalThis[Symbol.for('phargus.agent')] !== undefined,
   patched: http.Server.prototype.emit !== emit || emit !== events.EventEmitter.prototype.emit,
@@ -520,6 +522,8 @@ const events = require('node:events');
 const emit = http.Server.prototype.emit;
 m.reportNextError(new Error('x'), {}, {}, { env: {} });
 m.countRequest();
+void m.reportError(new Error('x'), { env: {} });
+void m.wrapHandler(async () => 1)();
 process.stdout.write(JSON.stringify({
   agent: globalThis[Symbol.for('phargus.agent')] !== undefined,
   patched: http.Server.prototype.emit !== emit || emit !== events.EventEmitter.prototype.emit,

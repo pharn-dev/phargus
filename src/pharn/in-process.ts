@@ -21,6 +21,7 @@ import { createPharnSender, type PharnSender } from './sender.js';
 // puts the errors back and pauses sending. A serverless function has no timer it can rely on past
 // that second, so what waits through a pause leaves with the first error or counted request after
 // it. Counts alone leave with the next send, or with a counted request at most once a minute.
+// `flush` waits for the sends in flight, for a function that is frozen once its handler returns.
 // Importing this file starts nothing: no sampler, no request tracing, no timer.
 
 export { PHARN_KEY_VARIABLE, PHARN_PREVIEW_KEY_VARIABLE };
@@ -88,12 +89,15 @@ type SharedState = {
   calledBack: boolean;
   /** The errors held, by intake, key and identity: at most MAX_HELD_ERRORS. */
   errors: Map<string, Held>;
-  /** Sends started and not yet ended. */
-  inFlight: number;
+  /** Sends started and not yet ended. `flush` waits for them. */
+  sends: Set<Promise<void>>;
   /** `performance.now()` before which no send starts: set by a failure worth another attempt. */
   pausedUntil: number;
-  /** The open coalescing window; `closed` resolves once the sends its end started have ended. */
-  window: { closed: Promise<void>; timer: NodeJS.Timeout } | undefined;
+  /**
+   * The open coalescing window; `closed` resolves once the sends its end started have ended. `end`
+   * closes it before its timer does.
+   */
+  window: { closed: Promise<void>; timer: NodeJS.Timeout; end: () => void } | undefined;
 };
 
 type LinkGlobal = {
@@ -149,7 +153,7 @@ function sharedState(): SharedState {
     warned: false,
     calledBack: false,
     errors: new Map(),
-    inFlight: 0,
+    sends: new Set(),
     pausedUntil: 0,
     window: undefined,
   });
@@ -229,7 +233,7 @@ export function openLink(options: InProcessOptions): Link | undefined {
 }
 
 function canSend(state: SharedState, now = performance.now()): boolean {
-  return state.inFlight < MAX_IN_FLIGHT && now >= state.pausedUntil;
+  return state.sends.size < MAX_IN_FLIGHT && now >= state.pausedUntil;
 }
 
 /** Adds `more` to `seen`. The clock may have stepped back between the two. */
@@ -272,15 +276,17 @@ function openWindow(state: SharedState): NonNullable<SharedState['window']> {
   const closed = new Promise<void>((resolve) => {
     close = resolve;
   });
-  const timer = setTimeout(() => {
+  const end = (): void => {
+    clearTimeout(timer);
     state.window = undefined;
     const sends = sendHeld(state);
     for (const [key, { count }] of state.errors) if (count === 0) state.errors.delete(key);
     close(Promise.all(sends).then(() => undefined));
-  }, COALESCE_MS);
+  };
+  const timer = setTimeout(end, COALESCE_MS);
   // Nothing waits for it yet.
   timer.unref();
-  return { closed, timer };
+  return { closed, timer, end };
 }
 
 /**
@@ -362,8 +368,7 @@ export function startSend(link: Link): Promise<void> {
     if (state.window === undefined) state.errors.delete(key);
     else held.count = 0;
   }
-  state.inFlight += 1;
-  return new Promise<void>((done) => setImmediate(done))
+  const send: Promise<void> = new Promise<void>((done) => setImmediate(done))
     .then(async () => {
       const groups = await groupsOf(taken.map(([, held]) => held));
       // The builder leaves out a count of 0: an app that counts nothing sends no `traffic`.
@@ -411,11 +416,72 @@ export function startSend(link: Link): Promise<void> {
       report(`sending to ${sender.origin} failed: ${String(failure)}`, onError);
     })
     .finally(async () => {
-      state.inFlight -= 1;
+      // First: at the in-flight limit this send's place is what lets the next one start.
+      state.sends.delete(send);
       // An open window sends what is held when it closes. After a failure worth another attempt the
       // pause stops this.
       if (state.window === undefined) await Promise.all(sendHeld(state));
     });
+  state.sends.add(send);
+  return send;
+}
+
+/**
+ * Sends what is held now, closing an open window early, and resolves once every send in flight has
+ * ended, or after `withinMs` when that is given. For a function that is frozen once its handler
+ * returns. Never rejects, and starts no timer when nothing is in flight. It does not wait for a pause
+ * to end: errors held through one leave with a later invocation.
+ */
+export async function flush(withinMs?: number): Promise<void> {
+  const state = sharedState();
+  // Not awaited here: each send is in `state.sends` once it has started.
+  if (state.window === undefined) void sendHeld(state);
+  else state.window.end();
+  if (state.sends.size === 0) return;
+  const ended = Promise.all([...state.sends]);
+  if (withinMs === undefined) {
+    await ended;
+    return;
+  }
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, withinMs);
+  });
+  await Promise.race([ended, late]);
+  clearTimeout(timer);
+}
+
+/** Counts one request for the link of `options`, as `countRequest` describes. Never throws. */
+export function count(options: InProcessOptions): void {
+  try {
+    if (process.env['NEXT_PHASE'] === 'phase-production-build' || keyOf(options) === undefined) {
+      return;
+    }
+    const state = sharedState();
+    // Not `Date.now()`: Next.js aborts a Cache Components prerender that reads it.
+    const now = performance.now();
+    if (state.requests === 0) state.since = now;
+    state.requests += 1;
+    if (!canSend(state, now)) return;
+    if (now - state.since < COUNT_FLUSH_MS) {
+      // What a pause held back leaves now, with the counts. An open window sends it when it closes:
+      // sending here too would be one request per request in a burst of errors.
+      if (state.window === undefined) {
+        for (const send of sendHeld(state)) handToWaitUntil(send);
+      }
+      return;
+    }
+    // Before anything can fail, so a bad key or a failed send also waits a minute.
+    state.since = now;
+    const link = openLink(options);
+    if (link !== undefined) handToWaitUntil(startSend(link));
+  } catch (failure) {
+    // A bad key, address or schema version: the message names the option, never its value.
+    report(
+      failure instanceof Error ? failure.message : 'counting a request failed',
+      options.onError,
+    );
+  }
 }
 
 /**
@@ -434,28 +500,5 @@ export function startSend(link: Link): Promise<void> {
  * a Vercel preview, without a preview key) and during `next build` nothing is counted.
  */
 export function countRequest(): void {
-  try {
-    if (process.env['NEXT_PHASE'] === 'phase-production-build' || keyOf({}) === undefined) return;
-    const state = sharedState();
-    // Not `Date.now()`: Next.js aborts a Cache Components prerender that reads it.
-    const now = performance.now();
-    if (state.requests === 0) state.since = now;
-    state.requests += 1;
-    if (!canSend(state, now)) return;
-    if (now - state.since < COUNT_FLUSH_MS) {
-      // What a pause held back leaves now, with the counts. An open window sends it when it closes:
-      // sending here too would be one request per request in a burst of errors.
-      if (state.window === undefined) {
-        for (const send of sendHeld(state)) handToWaitUntil(send);
-      }
-      return;
-    }
-    // Before anything can fail, so a bad key or a failed send also waits a minute.
-    state.since = now;
-    const link = openLink({});
-    if (link !== undefined) handToWaitUntil(startSend(link));
-  } catch (failure) {
-    // A bad key, address or schema version: the message names the option, never its value.
-    report(failure instanceof Error ? failure.message : 'counting a request failed', undefined);
-  }
+  count({});
 }

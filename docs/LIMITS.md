@@ -188,11 +188,13 @@ implemented. These are the design's inherent limits and the known gaps in what i
   disk that never completes an append stalls it.
 - **The OTLP `metadata` profile is forced only by what the exporter can see.** That is an endpoint on
   `pharn.dev`, `PHARGUS_PHARN_KEY` or `PHARGUS_PHARN_PREVIEW_KEY` in its process's environment, or a key
-  passed to `createPharnExporter`, `createPharnSender` or `reportNextError` in that process. It looks
+  passed to `createPharnExporter`, `createPharnSender`, `reportNextError`, `reportError` or
+  `wrapHandler` in that process. It looks
   when it is created and each time it encodes a batch, and a key once seen counts until the process
   ends. A pharn.dev key passed only in `headers`, with a proxy or a custom domain as the endpoint, is
-  not recognized: set `profile: 'metadata'`. Set it too when only `reportNextError`'s options hold the
-  key, which are seen from the first error it sends, or when the key is in another thread: a worker
+  not recognized: set `profile: 'metadata'`. Set it too when only the options of
+  `reportNextError`, `reportError` or `wrapHandler` hold the key, which are seen from the first request
+  they start, or when the key is in another thread: a worker
   thread does not see a key the main thread's code was given, nor the reverse. A batch encoded before
   the key was seen keeps its profile, its retries included. A key applies to every OTLP exporter in the
   process, so one that sends to another backend also loses `url.path`, `host.name` and `process.pid`.
@@ -783,7 +785,8 @@ some things:
   - An older agent writes no counter. Its spans are counted instead, and the spans it dropped are
     sent as `dropped` and mark the count as a lower bound (`lowerBound: true`). A collector that joins
     late counts all the spans dropped until then in its first interval.
-  - On a serverless function the count is one of `countRequest` calls instead (section 7).
+  - On a serverless function the count is one of `countRequest` calls, or of invocations of a handler
+    in `wrapHandler`, instead (section 7).
 - **Without `--repo-root`, no frame has a location.** A frame is sent with a path only when the
   collector marked it in-app; without a repository root every frame is sent with its function name
   alone, and the signature falls back to file basenames (section 3). `phargus serve` warns about it
@@ -815,7 +818,7 @@ Only the frame mapping in section 8 was checked on Vercel itself.
   `server.js`, the agent loads from `instrumentation.ts` `register()` (dynamic import, guarded by
   `NEXT_RUNTIME === 'nodejs'`), samples, and traces requests like any `node:http` server.
 - **On a serverless function (Vercel, AWS Lambda and the like) only errors, and request counts where
-  the code calls `countRequest`, are supported.** There is
+  the code calls `countRequest` or wraps its handler with `wrapHandler`, are supported.** There is
   no pipe into `phargus serve`: sample and span lines go to the function's log. A suspended instance
   runs no timer; the first sample after it resumes reports the suspension as `suspendedMs`, not as
   event-loop delay, when it lasted longer than the bound in section 9 (5 s at the default
@@ -851,9 +854,10 @@ Only the frame mapping in section 8 was checked on Vercel itself.
   - **A request that timed out can be counted twice.** The instance cannot tell whether the intake
     took it first, so its errors and counts are sent again, in a new body.
 - **Which deploys have an error rate.** One whose request counts are sent: a server piped into
-  `phargus serve` with a key (section 6), and a Next.js app on a function whose code calls
-  `countRequest` (`@pharn-dev/phargus/pharn`, CORE-1140). With `reportNextError` alone, in the Edge
-  runtime, or on a function without Next.js, no count is sent and there is no error rate. On a
+  `phargus serve` with a key (section 6), a Next.js app on a function whose code calls
+  `countRequest` (`@pharn-dev/phargus/pharn`, CORE-1140), and a function without Next.js whose handler
+  is in `wrapHandler` (CORE-1152). With `reportNextError` or `reportError` alone, or in the Edge
+  runtime, no count is sent and there is no error rate. On a
   function the rate is approximate:
   - **The last counts of an instance are lost.** There is no timer to rely on, so counts wait for the
     next error, or for a request counted a minute or more after the first unsent one. An instance
@@ -873,6 +877,30 @@ Only the frame mapping in section 8 was checked on Vercel itself.
     5xx, a 408 or a 429 go with a later one, and are counted twice when the intake had stored them
     before the timeout. Counts of a refused send (a 401, another 4xx) are lost with it.
   - The counts are tested against a local intake and were checked under `next start`, not on Vercel.
+- **AWS Lambda: `wrapHandler` and `reportError` (CORE-1152).** Tested with Lambda-style handlers against
+  a local intake, not measured on AWS itself.
+  - **The last minute's counts are lost when the instance is retired.** Nothing is sent then: there is
+    no Lambda extension and no SIGTERM handler.
+  - **Each failing invocation sends its own request.** The instance is frozen after it, so the second
+    that groups repeats ends early. In `wrapHandler` it sends two when something was already due: errors
+    held through a pause, or counts that have waited a minute. Those leave when the invocation is
+    counted, before its own error.
+  - **An intake that is slow or down delays an invocation that sends**, by up to `timeoutMs` (default
+    5 s). `wrapHandler` stops waiting 500 ms before the time the context says is left, also for an
+    error reported with `reportError` inside it. A request cut off then goes on when the instance runs
+    again, and the next invocation waits for it within the same limits; it is lost if the instance is
+    retired first. `reportError` without the wrapper has no such limit: set `timeoutMs` below the
+    function's timeout, which is 3 s by default. Where one process runs several invocations at once,
+    `reportError` in an unwrapped handler also resolves at once while a wrapped one is running.
+  - **Only what the handler throws, or the code reports, is sent.** An error while the module loads, a
+    timeout and a crash of the process are not.
+  - **An invocation that Lambda retries is counted again**, and so is its error.
+  - **Async handlers only.** One that answers through a callback is not supported.
+  - **Source maps.** Frames are mapped through the `.map` next to the bundle, as in section 8. A map
+    whose sources lie outside the root (`process.cwd()`) is refused and the frame stays `unmapped`: a
+    bundle built from `src/` into `dist/` and deployed without its `dist/` folder names `../src/`. Under
+    `node --enable-source-maps` the stack names source files, which have no map, so every frame is sent
+    `unmapped`.
 - **Frames point into bundled chunks.** They map back to the source file and line only through the
   chunk's `.map` file. Next.js writes server maps by default, but the standalone output and a Vercel
   function leave the chunk maps out unless a build step adds them (section 8).
@@ -919,7 +947,7 @@ a Vercel preview deployment; the evidence is in
   needs `repoRoot` set.
 - **In a monorepo, name the app's folder.** Paths are relative to the root, so for an app in
   `apps/web` they lack that folder. `PHARGUS_REPO_SUBDIR=apps/web` puts it before every in-app path
-  that `reportNextError` sends, and that `phargus serve` keeps and sends (there also
+  that `reportNextError`, `reportError` and `wrapHandler` send, and that `phargus serve` keeps and sends (there also
   `--repo-subdir`). Phargus does not check that the folder exists or that it is the right one.
   - The folder is always added, also when a path already starts with it. When the root is already
     the root of the repository, leave the setting unset, or the folder appears twice.

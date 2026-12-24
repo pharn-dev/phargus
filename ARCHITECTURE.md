@@ -186,7 +186,9 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
    `reportNextError` is that reporter for Next.js `onRequestError`: in the app's process, a
    request at once for a new error and one more for its repeats within a second, handed to the
    platform's `waitUntil` and never awaited by the hook. `countRequest` counts the instance's requests,
-   which go with the next error or on their own at most once a minute; both use the one send in
+   which go with the next error or on their own at most once a minute. `reportError` and `wrapHandler`
+   (`src/pharn/serverless.ts`) do both for a function without Next.js, such as AWS Lambda, and wait for
+   the send before the handler returns. All use the one send in
    `src/pharn/in-process.ts`, which also counts the repeats, limits the requests in flight, and after a
    failure worth another attempt puts the errors back and pauses. It imports agent files (the error
    record and commit readers) but not the agent entry, so it starts no sampler and no request tracing.
