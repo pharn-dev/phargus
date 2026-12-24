@@ -177,7 +177,9 @@ describe('reportNextError', () => {
   });
 
   it('never sends the message, the digest, the request path, a header or the route', async () => {
-    reportNextError(serverComponentError(), RENDER_REQUEST, RENDER_CONTEXT, options());
+    const request = { ...RENDER_REQUEST, path: '/blog/hello?user=42' };
+    const context = { ...RENDER_CONTEXT, routePath: '/blog/[slug]' };
+    reportNextError(serverComponentError(), request, context, options());
     await waitFor(
       () => intake.requests.length === 1,
       10_000,
@@ -187,8 +189,23 @@ describe('reportNextError', () => {
     for (const text of ['4242', 'example.com', '2401234567', 'digest', 'user=42', 'sid=1', ROOT]) {
       expect(body).not.toContain(text);
     }
-    expect(body).not.toContain('routePath');
-    expect(body).not.toContain('/boom');
+    for (const text of ['routePath', '/blog', 'slug', 'hello']) {
+      expect(body).not.toContain(text);
+    }
+  });
+
+  it('AC2 (CORE-1151): an error without a routePath reaches the receiver once', async () => {
+    const context = { routerKind: 'App Router', routeType: 'render' };
+    reportNextError(serverComponentError(), RENDER_REQUEST, context, options());
+    await waitFor(
+      () => intake.requests.length >= 1,
+      10_000,
+      () => 'one request',
+    );
+    await sleep(200);
+    expect(intake.requests).toHaveLength(1);
+    expect(bodies()[0]?.groups).toMatchObject([{ class: 'Error', origin: 'handled', count: 1 }]);
+    expect(warnings).toEqual([]);
   });
 
   it('with a receiver that answers after 2 s, a route handler 500 is not delayed by more than 50 ms', async () => {

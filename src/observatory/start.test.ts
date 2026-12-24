@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claimAgent } from '../agent/auto-start.js';
-import { setCaptureErrorSink } from '../agent/capture-error.js';
+import { capturesErrors, setCaptureErrorSink } from '../agent/capture-error.js';
 import { disable } from '../agent/http-tracing.js';
 import { setRecordRouteSink } from '../agent/record-route.js';
 import { stopRequestCounter } from '../agent/request-counter.js';
+import { reportNextError } from '../pharn/next.js';
+import { observatoryRuns } from '../shared/observatory-mark.js';
 import { FakeWorker } from './fixtures/fake-worker.js';
 import { close, startObservatory } from './start.js';
 
@@ -23,6 +25,7 @@ vi.mock('node:worker_threads', async (importOriginal) => {
 
 const AGENT_KEY = Symbol.for('phargus.agent');
 const OBSERVATORY_KEY = Symbol.for('phargus.observatory');
+const MARK_KEY = Symbol.for('phargus.observatory.runs');
 const globals = globalThis as Record<symbol, unknown>;
 
 let stderr: string[] = [];
@@ -58,6 +61,7 @@ afterEach(() => {
   stopRequestCounter();
   Reflect.deleteProperty(globals, AGENT_KEY);
   Reflect.deleteProperty(globals, OBSERVATORY_KEY);
+  Reflect.deleteProperty(globals, MARK_KEY);
 });
 
 describe('startObservatory', () => {
@@ -68,6 +72,8 @@ describe('startObservatory', () => {
       '[phargus] PHARGUS_PHARN_KEY is not set: the observatory is off and nothing is sent\n',
     ]);
     expect(claimAgent()).toBe(false);
+    // `reportNextError` still sends: nothing here does (CORE-1151).
+    expect(observatoryRuns()).toBe(false);
     await expect(close()).resolves.toBeUndefined();
   });
 
@@ -76,6 +82,7 @@ describe('startObservatory', () => {
     startObservatory();
     startObservatory();
     expect(FakeWorker.created).toHaveLength(1);
+    expect(observatoryRuns()).toBe(true);
     expect(stderr).toEqual([]);
     const [worker] = FakeWorker.created;
     const closed = close();
@@ -97,6 +104,27 @@ describe('startObservatory', () => {
     await expect(close()).resolves.toBeUndefined();
   });
 
+  it('once its worker has failed, reportNextError sends the error itself (CORE-1151)', async () => {
+    vi.stubEnv('PHARGUS_PHARN_KEY', 'test-key');
+    const fetched = vi.mocked(globalThis.fetch);
+    fetched.mockResolvedValue(new Response(null, { status: 202 }));
+    startObservatory();
+    await vi.waitFor(() => expect(capturesErrors()).toBe(true), 5000);
+    const [worker] = FakeWorker.created;
+    worker?.emit('error', new Error('no memory'));
+    await vi.waitFor(() => expect(capturesErrors()).toBe(false), 5000);
+    expect(observatoryRuns()).toBe(true);
+
+    reportNextError(new RangeError('after the failure'));
+    await vi.waitFor(() => expect(fetched).toHaveBeenCalledTimes(1), 5000);
+    expect(JSON.parse(String(fetched.mock.calls[0]?.[1]?.body))).toMatchObject({
+      groups: [{ class: 'RangeError', origin: 'handled', count: 1 }],
+    });
+    expect(worker?.lines.filter((line) => line.includes('"type":"error"'))).toEqual([]);
+    // Checked above; `afterEach` expects no other call.
+    fetched.mockClear();
+  });
+
   it('does nothing but warn when the agent entry was loaded first', () => {
     vi.stubEnv('PHARGUS_PHARN_KEY', 'test-key');
     claimAgent();
@@ -104,6 +132,7 @@ describe('startObservatory', () => {
     expect(FakeWorker.created).toEqual([]);
     expect(stderr).toHaveLength(1);
     expect(stderr[0]).toMatch(/^\[phargus\] warning: @pharn-dev\/phargus\/agent was loaded first/);
+    expect(observatoryRuns()).toBe(false);
   });
 
   it('starts nothing when the agent is off in the environment', async () => {
@@ -111,6 +140,7 @@ describe('startObservatory', () => {
     vi.stubEnv('PHARGUS_ENABLED', '0');
     startObservatory();
     expect(FakeWorker.created).toEqual([]);
+    expect(observatoryRuns()).toBe(false);
     await expect(close()).resolves.toBeUndefined();
   });
 
@@ -121,6 +151,7 @@ describe('startObservatory', () => {
     expect(FakeWorker.created).toEqual([]);
     expect(globals[OBSERVATORY_KEY]).toBeUndefined();
     expect(globals[AGENT_KEY]).toBeUndefined();
+    expect(observatoryRuns()).toBe(false);
     expect(stderr).toEqual([]);
     await expect(close()).resolves.toBeUndefined();
   });

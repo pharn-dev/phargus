@@ -82,6 +82,14 @@ export function setCaptureErrorSink(sink: Sink | undefined): void {
   }
 }
 
+/**
+ * Internal: whether an agent takes errors in this process now. False before it has opened its output
+ * and once it has stopped or turned itself off.
+ */
+export function capturesErrors(): boolean {
+  return typeof (globalThis as SinkGlobal)[SINK_KEY] === 'function';
+}
+
 export type HandledErrorRecorderOptions = {
   /** Writes one record; the agent's non-blocking output queue. */
   write(record: ErrorRecord): void;

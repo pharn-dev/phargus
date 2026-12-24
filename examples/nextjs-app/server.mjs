@@ -3,8 +3,8 @@ import { onRequestError, register } from './instrumentation.js';
 
 // A stand-in for the Next.js server, so the recipe in instrumentation.js runs without installing
 // Next: it sets NEXT_RUNTIME as Next's Node.js runtime does, calls register() once before serving,
-// and when a route handler throws it awaits onRequestError(error), then answers 500. Next also
-// passes the request and the route context; the recipe does not use them.
+// and when a route handler throws it awaits onRequestError(error, request, context) with arguments
+// shaped like Next's, then answers 500.
 
 const HOST = '127.0.0.1';
 const PREFIX = '[nextjs-app] ';
@@ -13,18 +13,21 @@ function log(line) {
   process.stderr.write(`${PREFIX}${line}\n`);
 }
 
-// app/api/boom/route.js in a Next.js app.
-const routeHandlers = {
-  '/api/boom': {
+// app/api/boom/[id]/route.js in a Next.js app.
+const routes = [
+  {
+    path: /^\/api\/boom\/[^/]+$/,
+    routePath: '/api/boom/[id]',
     GET() {
       throw new Error('payment provider timed out');
     },
   },
-};
+];
 
 async function serve(req, res) {
   const { pathname } = new URL(req.url ?? '/', `http://${HOST}`);
-  const handler = routeHandlers[pathname]?.[req.method ?? 'GET'];
+  const route = routes.find(({ path }) => path.test(pathname));
+  const handler = req.method === 'GET' ? route?.GET : undefined;
   if (handler === undefined) {
     res.writeHead(404).end('not found\n');
     return;
@@ -34,7 +37,11 @@ async function serve(req, res) {
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
   } catch (error) {
     // Next awaits the hook for a route handler error before it sends the 500.
-    await onRequestError(error);
+    await onRequestError(
+      error,
+      { path: req.url, method: req.method, headers: req.headers },
+      { routerKind: 'App Router', routePath: route.routePath, routeType: 'route' },
+    );
     res.writeHead(500).end('internal error\n');
   }
 }

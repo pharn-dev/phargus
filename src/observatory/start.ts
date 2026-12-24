@@ -1,5 +1,6 @@
 import { isMainThread } from 'node:worker_threads';
 import { claimAgent, startAgent } from '../agent/auto-start.js';
+import { markObservatoryRuns } from '../shared/observatory-mark.js';
 import { reasonOf, report } from './report.js';
 import { readSettings } from './settings.js';
 import { openWorkerOutput } from './worker-output.js';
@@ -43,6 +44,7 @@ export function startObservatory(): void {
     if (settings === undefined) return;
     const stop = startAgent(() => openWorkerOutput(settings, report));
     if (stop === undefined) return;
+    markObservatoryRuns();
     // A failed output has turned the agent off, which it reported.
     observatory.close = () => stop().catch(() => undefined);
   } catch (error) {
