@@ -22,8 +22,10 @@ All notable changes to Phargus are recorded here. The format follows
 - `@pharn-dev/phargus/fastify`: one Fastify plugin, `phargusPlugin` (CORE-1149). Registered on the root
   instance, it reports each error Fastify passes to `onError` hooks as `captureError` does, and records
   the matched route's template, plugin prefixes included (`/users/:id`), as `route` on the request's
-  span and errors. Fastify is not a dependency. CI tests Fastify 5; Fastify 4 was checked by hand, on
-  4.10.0 and 4.29.1. `examples/fastify-app` is now a Fastify app that uses it.
+  span and errors. An error whose `statusCode` or `status` is 400 to 499, such as a failed schema
+  validation, is left out. Fastify is not a dependency. CI tests Fastify 5 (5.12.10); the plugin's tests
+  were run once by hand on Fastify 4.29.1, 4.10.0 and 4.9.2, and `docs/API.md` says what differs there.
+  `examples/fastify-app` is now a Fastify app that uses it.
 
 ### Changed
 
@@ -47,6 +49,11 @@ All notable changes to Phargus are recorded here. The format follows
   For an app with several processes, `traffic`, the `error` and `requests` listeners and a window's
   `errors` now report more, and `collector.ignored` no longer counts other processes' errors and header
   lines. "New since this commit" counts every process on the followed process's commit.
+- `errorMiddleware` of `@pharn-dev/phargus/express` no longer reports an error whose `status` or
+  `statusCode` is 400 to 499 (CORE-1149), such as a body `express.json()` cannot parse. Any client can
+  cause these, and they shared the 10 handled error lines a second with real 500s. An error that carries
+  a 4xx status from an upstream call is left out too, even if the app answers 500: call
+  `captureError(err)` yourself for one you want reported. Responses do not change.
 
 ## [0.7.0] - 2026-12-24
 

@@ -43,8 +43,13 @@ implemented. These are the design's inherent limits and the known gaps in what i
   of CPU per request on Node 24.13 and 1.6 µs on Node 22.18. Most of that is Express running one
   more layer: an empty middleware adds about 0.3 and 1.6 µs.
 - **The Fastify integration adds one hook to every request.** The `onRequest` hook of `phargusPlugin`
-  creates one function and looks up the request, as `requestMiddleware` does. Its cost was not
-  measured.
+  creates one function and looks up the request, as `requestMiddleware` does, and the agent calls that
+  function once, when it writes the span. Measured in process on an Apple M2 laptop with other work
+  running (Fastify 5.12.10, one route, no network, median of 11 runs of 5 000 000 calls), the first part
+  takes about 0.014 µs of CPU on Node 24.13 and 0.017 µs on Node 22.18, the second about 0.043 and
+  0.048 µs. End to end (21 rounds of 30 720 requests, about 23 to 26 µs of CPU per request), the plugin,
+  an empty `onRequest` hook and no hook differ by less than the spread between rounds, about ±1 µs, so
+  the whole cost is below what that run can resolve.
 - **What a stalled response costs, measured.** On `large` (one 256 KiB `res.write()` per request,
   so nearly every response stalls), the nightly benchmark (`gh workflow run nightly.yml`, which
   runs `node bench/overhead.mjs` with its defaults: 3 rounds of 5 s) on a GitHub `ubuntu-latest`
@@ -542,8 +547,14 @@ implemented. These are the design's inherent limits and the known gaps in what i
   request's context ended) carries none. `errorMiddleware` of `@pharn-dev/phargus/express` and
   `phargusPlugin` of `@pharn-dev/phargus/fastify` go by the request they are given instead (see "Route
   templates" below). The plugin sees only what Fastify passes to `onError` hooks: not an error your own
-  error handler throws, nor one thrown after the response was sent. The Next.js recipe is
+  error handler throws, nor one thrown after the response was sent or in an `onResponse` hook, nor a
+  stream that fails after its first bytes went out (its span is marked `aborted`). The Next.js recipe is
   for a long-lived server; on a serverless function nothing reads the agent's output.
+- **The Express and Fastify integrations leave out client errors.** An error whose `statusCode` or
+  `status` is an integer from 400 to 499 gives no line and is not counted in `dropped.errors`; the
+  request's span keeps its status code. The rule reads the error, not the response: an error that carries
+  a 4xx status from an upstream call is left out even when the app answers 500, and an error with no
+  status is reported even when the app answers 400. Your own `captureError` call always reports.
 - **The same handled error is written once per trace, by object.** A trace is one request or one
   `runWithTrace` call, so in a long `runWithTrace` later repeats of one error object are neither
   written nor counted. An error object shared between requests is written once for each. These repeats
@@ -568,8 +579,9 @@ implemented. These are the design's inherent limits and the known gaps in what i
   - **In Fastify, the plugin covers the instance it is registered on** and the plugins registered
     there. Registered inside one plugin, it covers neither the root's routes nor those of a sibling
     plugin. A request that an `onRequest` hook added before it answers has no `route`.
-  - `app.inject()` in Fastify goes through no HTTP server, so such a request has no span, and its
-    errors have no `traceId` and no `route`.
+  - `app.inject()` in Fastify goes through no HTTP server, so such a request has no span. Its errors
+    have no `traceId` and no `route`, unless a handler calls `app.inject()` while serving a request: then
+    they carry the `traceId` and the `route` of that outer request, not the injected route's.
   - It needs tracing: with `PHARGUS_SPAN_BUFFER=0` neither spans nor errors carry it. As with
     `captureError`, nothing is recorded in the first milliseconds after the import.
   - The integrations find the request's trace from the request itself, in any async context, until the
@@ -577,8 +589,11 @@ implemented. These are the design's inherent limits and the known gaps in what i
     which can be another request's. Your own `captureError` always uses the trace it runs in, so
     outside the request's context its line has no `route`, or another request's, and inside
     `runWithTrace` it has none. An app that wraps `req` in another object before Express gets no `route`.
-  - CI tests Express 5 and Fastify 5. Express 4 and Fastify 4 (4.10.0 and 4.29.1) were checked by hand,
-    so another 4.x release could differ unseen. Before 4.10 Fastify gives the plugin no route.
+  - CI tests Express 5 and Fastify 5 (5.12.10). Express 4 was checked by hand. The Fastify plugin's tests
+    were run once by hand on Fastify 4.29.1, 4.10.0 and 4.9.2 (`API.md` says
+    [what differs](./API.md#pharn-devphargusfastify)), so another 4.x release could differ unseen. On
+    Fastify 4 the root route of a plugin with the prefix `/v1` reads `/v1/` for a request to `/v1/`.
+    Before 4.10 Fastify gives the plugin no route.
 - **An error's signature groups by function, not by line, and can merge or split bugs.** Each error
   a window lists carries a `signature` (`errorSignature`, docs/API.md "Error signature"): the
   class plus the source file and function name of its 3 innermost in-app frames. An edit that moves

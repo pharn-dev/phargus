@@ -123,7 +123,8 @@ Status legend:
   writes at most 10 lines a second (the rest counted in `dropped.errors`). For Express,
   `@pharn-dev/phargus/express` ships the error middleware; for Fastify, `@pharn-dev/phargus/fastify`
   ships a plugin; `docs/API.md` has a recipe for a Next.js `onRequestError`. Each has an example under
-  `examples/`. The dashboard lists handled errors with their origin.
+  `examples/`. The Express and Fastify integrations leave out an error whose `statusCode` or `status` is
+  400 to 499. The dashboard lists handled errors with their origin.
 
 ## 3. V8 / memory deep-dive
 

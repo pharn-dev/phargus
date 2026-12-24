@@ -36,8 +36,9 @@ function recordRouteOf(request: MatchedRequest): void {
 /**
  * Gives each request's span, and the errors recorded during it, the template of the route that
  * matched (`/users/:id`), and reports each error Fastify catches as `captureError` does, in the
- * trace of its request. The response stays the app's. Register it on the root instance, before your
- * hooks, routes and other plugins: `app.register(phargusPlugin)`.
+ * trace of its request, unless its `statusCode` or `status` is 400 to 499. The response stays the
+ * app's. Register it on the root instance, before your hooks, routes and other plugins:
+ * `app.register(phargusPlugin)`.
  */
 export function phargusPlugin(instance: object, _options: unknown, done: () => void): void {
   const app = instance as HookTarget;

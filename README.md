@@ -518,9 +518,10 @@ app.register(phargusPlugin); // before your hooks, routes and other plugins
 ```
 
 The Express middlewares and the Fastify plugin report the errors for you and add `route`, the matched
-route's pattern (`/users/:id`), to the request's span and errors. In Express a mounted router's mount
-path is left out; in Fastify a plugin's prefix is included. The rules are in `docs/API.md`, for
-[Express](./docs/API.md#pharn-devphargusexpress) and
+route's pattern (`/users/:id`), to the request's span and errors. They leave out an error whose
+`statusCode` or `status` is 400 to 499, such as a failed validation. In Express a mounted router's
+mount path is left out of `route`; in Fastify a plugin's prefix is included. The rules are in
+`docs/API.md`, for [Express](./docs/API.md#pharn-devphargusexpress) and
 [Fastify](./docs/API.md#pharn-devphargusfastify).
 
 For Next.js (15 and later), call `captureError` from `onRequestError` in `instrumentation.ts`. It

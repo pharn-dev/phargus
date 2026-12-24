@@ -135,6 +135,10 @@ const ok = (): string => 'ok';
 const fail = (): never => {
   throw new TypeError('failed');
 };
+/** A handler that throws an error with `statusCode`, as `http-errors` ones have. */
+const failWith = (statusCode: number) => (): never => {
+  throw Object.assign(new TypeError('failed'), { statusCode });
+};
 
 /** An app with the plugin on the root instance. */
 function appWithPlugin(): FastifyInstance {
@@ -144,10 +148,10 @@ function appWithPlugin(): FastifyInstance {
 }
 
 /** The answer has `status`, and the one error and the span share the trace id and `/users/:id`. */
-function expectOneError({ status, span, errors }: Outcome, expected = 500, name = 'TypeError') {
+function expectOneError({ status, span, errors }: Outcome, expected = 500) {
   expect(status).toBe(expected);
   expect(errors).toHaveLength(1);
-  expect(errors[0]).toMatchObject({ origin: 'handled', class: name, route: '/users/:id' });
+  expect(errors[0]).toMatchObject({ origin: 'handled', class: 'TypeError', route: '/users/:id' });
   expect(span).toMatchObject({
     statusCode: expected,
     path: '/users/s3cret',
@@ -156,6 +160,13 @@ function expectOneError({ status, span, errors }: Outcome, expected = 500, name 
   expect(errors[0]?.traceId).toMatch(/^[0-9a-f]{32}$/);
   expect(errors[0]?.traceId).toBe(span?.traceId);
   expect(JSON.stringify(errors)).not.toContain('s3cret');
+}
+
+/** The answer and the span have `expected`, the span has `/users/:id`, and no error was recorded. */
+function expectNoError({ status, span, errors }: Outcome, expected: number) {
+  expect(status).toBe(expected);
+  expect(span).toMatchObject({ statusCode: expected, route: '/users/:id' });
+  expect(errors).toEqual([]);
 }
 
 describe('AC-1: a handler error is reported once, with its route template and trace id', () => {
@@ -285,7 +296,7 @@ describe('AC-1: a handler error is reported once, with its route template and tr
     expectOneError(await run(app, '/users/s3cret'));
   });
 
-  it('reply.code(400).send(err): the 400 is reported too', async () => {
+  it('reply.code(400).send(err) is reported: the error itself has no status', async () => {
     const app = appWithPlugin();
     app.get('/users/:id', (_request, reply) => {
       reply.code(400).send(new TypeError('failed'));
@@ -293,18 +304,44 @@ describe('AC-1: a handler error is reported once, with its route template and tr
     expectOneError(await run(app, '/users/s3cret'), 400);
   });
 
-  it('a schema validation error', async () => {
+  it('a failed schema validation (400) is not reported', async () => {
     const app = appWithPlugin();
     const schema = { body: { type: 'object', required: ['age'] } };
     app.post('/users/:id', { schema }, ok);
-    expectOneError(await run(app, '/users/s3cret', 'POST', JSON_BODY), 400, 'Error');
+    expectNoError(await run(app, '/users/s3cret', 'POST', JSON_BODY), 400);
   });
 
-  it('a body of an unknown content type', async () => {
+  it('a body that is not valid JSON (400) is not reported', async () => {
+    const app = appWithPlugin();
+    app.post('/users/:id', ok);
+    const content = { type: 'application/json', text: '{"name":' };
+    expectNoError(await run(app, '/users/s3cret', 'POST', content), 400);
+  });
+
+  it('a body of an unknown content type (415) is not reported', async () => {
     const app = appWithPlugin();
     app.post('/users/:id', ok);
     const content = { type: 'application/x-unknown', text: 's3cret' };
-    expectOneError(await run(app, '/users/s3cret', 'POST', content), 415, 'FastifyError');
+    expectNoError(await run(app, '/users/s3cret', 'POST', content), 415);
+  });
+
+  it('an error thrown with a statusCode of 404 is not reported', async () => {
+    const app = appWithPlugin();
+    app.get('/users/:id', failWith(404));
+    expectNoError(await run(app, '/users/s3cret'), 404);
+  });
+
+  it('an error with a statusCode of 404 is not reported when the app answers 500 either', async () => {
+    const app = appWithPlugin();
+    app.setErrorHandler((_error, _request, reply) => reply.code(500).send('failed'));
+    app.get('/users/:id', failWith(404));
+    expectNoError(await run(app, '/users/s3cret'), 500);
+  });
+
+  it('an error thrown with a statusCode of 503 is reported', async () => {
+    const app = appWithPlugin();
+    app.get('/users/:id', failWith(503));
+    expectOneError(await run(app, '/users/s3cret'), 503);
   });
 
   it('reply.code(400).send() with a plain object is no error', async () => {

@@ -2,7 +2,13 @@ import { EventEmitter, once } from 'node:events';
 import { createServer, request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
-import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import express, {
+  type Express,
+  type NextFunction,
+  type Request,
+  type RequestHandler,
+  type Response,
+} from 'express';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   captureError,
@@ -142,13 +148,36 @@ describe('AC-a: a route error is reported once, with its route template and trac
     return app;
   }
 
-  function expectOneError({ status, span, errors }: Outcome): void {
-    expect(status).toBe(500);
+  function expectOneError({ status, span, errors }: Outcome, expected = 500): void {
+    expect(status).toBe(expected);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatchObject({ origin: 'handled', class: 'TypeError', route: '/users/:id' });
-    expect(span).toMatchObject({ statusCode: 500, path: '/users/s3cret', route: '/users/:id' });
+    expect(span).toMatchObject({
+      statusCode: expected,
+      path: '/users/s3cret',
+      route: '/users/:id',
+    });
     expect(errors[0]?.traceId).toMatch(/^[0-9a-f]{32}$/);
     expect(errors[0]?.traceId).toBe(span?.traceId);
+  }
+
+  /** `handlers` answer `expected`, the same as without the middlewares, and no error is recorded. */
+  async function expectNoError(
+    handlers: RequestHandler[],
+    expected: number,
+    content?: string,
+  ): Promise<void> {
+    const plain = quietApp();
+    plain.post('/users/:id', ...handlers);
+    const app = quietApp();
+    app.use(requestMiddleware);
+    app.post('/users/:id', ...handlers);
+    app.use(errorMiddleware);
+    const { body } = await run(plain, '/users/s3cret', 'POST', content);
+    const { span, errors, ...answer } = await run(app, '/users/s3cret', 'POST', content);
+    expect(answer).toEqual({ status: expected, body });
+    expect(span).toMatchObject({ statusCode: expected, route: '/users/:id' });
+    expect(errors).toEqual([]);
   }
 
   for (const [name, handler] of Object.entries(failing)) {
@@ -194,6 +223,24 @@ describe('AC-a: a route error is reported once, with its route template and trac
     expect(received).toBe(thrown);
     expect(errors).toHaveLength(1);
     expect(span?.route).toBe('/users/:id');
+  });
+
+  it('next(err) with a status of 404 is not reported', async () => {
+    const notFound = Object.assign(new TypeError('failed'), { status: 404 });
+    await expectNoError([(_req, _res, next) => next(notFound)], 404);
+  });
+
+  it('a body express.json() cannot parse (400) is not reported', async () => {
+    // `send` sets no content type, so the parser is told to take any.
+    await expectNoError([express.json({ type: () => true }), ok], 400, '{"name":');
+  });
+
+  it('next(err) with a status of 503 is reported', async () => {
+    const app = appWith((_req, _res, next) => {
+      next(Object.assign(new TypeError('failed'), { status: 503 }));
+    });
+    app.use(errorMiddleware);
+    expectOneError(await run(app, '/users/s3cret'), 503);
   });
 
   it('errorMiddleware alone still gives the error and its span the route', async () => {

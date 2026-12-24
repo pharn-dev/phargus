@@ -10,7 +10,7 @@ the agent in the Node.js runtime, and `onRequestError` hands every error Next ca
 request to `captureError`, which records it as an `error` line with origin `handled` and the trace id
 of the request.
 
-The example does not install Next: the repository adds no dependency for examples.
+The example for this recipe does not install Next:
 [`server.mjs`](./server.mjs) stands in for the Next.js server. It sets `NEXT_RUNTIME=nodejs`, calls
 `register()` before serving, and when its route handler (`GET /api/boom`) throws it awaits
 `onRequestError(error)`, then answers 500. Next also passes the request and the route context; the

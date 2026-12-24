@@ -280,7 +280,8 @@ request. `src/express` and `src/fastify` follow this contract, and so does any f
   a source that throws, and cuts the rest to 256 characters.
 - **Then call `captureRequestError(error, request)`** and pass the error on: the framework's own
   handling must not change. The line gets the request's trace id and route in any async context; once
-  the request's span is written it uses the current trace.
+  the request's span is written it uses the current trace. It leaves out an error whose `statusCode` or
+  `status` is 400 to 499, so an integration adds no filter of its own.
 - **A framework that does not hand over that request** (Next.js `onRequestError`, a Lambda handler)
   calls `captureError(error)`, from the same file: its line uses the current trace and names no route
   of its own.
