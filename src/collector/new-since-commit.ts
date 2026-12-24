@@ -1,5 +1,5 @@
 import type { ErrorRecord } from '../agent/error-record.js';
-import type { SpanRecord } from '../agent/span-record.js';
+import type { CommitRequests } from './commit-requests.js';
 import { errorSignature } from './error-signature.js';
 import type { AggregatedWindow } from './window.js';
 
@@ -10,7 +10,7 @@ import type { AggregatedWindow } from './window.js';
 // in memory (the first commit this collector sees, or the first after a restart without `persist`)
 // nothing is raised: that commit is the baseline.
 
-/** Requests (spans) a commit serves before its new signatures are raised: no alert on a cold start. */
+/** Requests a commit serves before its new signatures are raised: no alert on a cold start. */
 export const NEW_SINCE_COMMIT_MIN_REQUESTS = 100;
 
 /** Most signatures remembered per commit; a new one past this on a commit is not remembered. */
@@ -46,8 +46,8 @@ type CommitErrors = {
 export type NewSinceCommitTracker = {
   /** A window restored from disk: its commit and the errors it lists are remembered, never raised. */
   restore(window: AggregatedWindow): void;
-  /** One kept span: one request of its commit. */
-  span(span: SpanRecord): void;
+  /** Requests a commit served since the previous call. */
+  requests(added: CommitRequests): void;
   /** One kept error, after symbolization: its signature is remembered on its commit. */
   error(error: ErrorRecord): void;
   /** One closed window: the alerts now due on the window's commit, in the order first seen. */
@@ -84,10 +84,10 @@ export function createNewSinceCommitTracker(
         remember(window.commit, item.signature, item.class, true);
       }
     },
-    span(span) {
-      if (span.commit === undefined) return;
-      const entry = on(span.commit);
-      entry.requests = Math.min(Number.MAX_SAFE_INTEGER, entry.requests + 1);
+    requests({ commit, requests }) {
+      if (commit === undefined) return;
+      const entry = on(commit);
+      entry.requests = Math.min(Number.MAX_SAFE_INTEGER, entry.requests + requests);
     },
     error(error) {
       if (error.commit === undefined) return;

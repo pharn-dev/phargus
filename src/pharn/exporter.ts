@@ -52,7 +52,7 @@ export type PharnExporterOptions = PharnSenderOptions & {
 export type PharnExporter = {
   /**
    * For `collector.subscribe(exporter.listener)`: reads every error the collector records, and
-   * counts each commit's requests from its spans and windows.
+   * counts the requests each commit served.
    */
   readonly listener: CollectorListener;
   /** Scheme, host and port of the intake. */
@@ -106,11 +106,11 @@ function hasNoInAppFrame({ groups }: Pick<PharnPayload, 'groups'>): boolean {
 
 /**
  * The collector listener of the pharn.dev link: groups the errors of each interval by signature,
- * origin, code and commit, counts each commit's requests (its spans, and the spans the agent
- * dropped), and sends one request per interval through a bounded drop-oldest queue,
- * one request at a time, with retries and backoff. Memory is bounded by MAX_PAYLOAD_GROUPS groups
- * per interval plus `maxQueue` requests and the one in flight. `listener.error` is synchronous and
- * never waits on the network. Created only with a key: there is no exporter without one.
+ * origin, code and commit, counts each commit's requests, as the collector reports them, and sends
+ * one request per interval through a bounded drop-oldest queue, one request at a time, with retries
+ * and backoff. Memory is bounded by MAX_PAYLOAD_GROUPS groups per interval plus `maxQueue` requests
+ * and the one in flight. `listener.error` is synchronous and never waits on the network. Created
+ * only with a key: there is no exporter without one.
  */
 export function createPharnExporter(options: PharnExporterOptions): PharnExporter {
   const sender = createPharnSender(options);
@@ -346,11 +346,8 @@ export function createPharnExporter(options: PharnExporterOptions): PharnExporte
         nodeVersion = header.nodeVersion;
       },
       error: record,
-      span: (span) => {
-        if (!closed) traffic.span(span);
-      },
-      window: (window) => {
-        if (!closed) traffic.window(window);
+      requests: (added) => {
+        if (!closed) traffic.add(added);
       },
     },
     origin: sender.origin,

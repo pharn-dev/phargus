@@ -27,7 +27,8 @@ Status legend:
 - ✅ Tracing can be reduced or switched off without switching the samplers off:
   `PHARGUS_SPAN_BUFFER` (config key `spanBuffer`, 0 to 65536, default 1024) is the number of spans
   kept per sampling interval, and `PHARGUS_SPAN_BUFFER=0` turns HTTP tracing off (no `emit` wrap,
-  no diagnostics-channel subscription, no `AsyncLocalStorage`; `currentTraceId()` is `undefined`).
+  no `AsyncLocalStorage`; `currentTraceId()` is `undefined`; only the request counter stays
+  subscribed).
   The variable is read before anything is patched; `spanBuffer: 0` in a config file switches
   tracing off once the file is read. Measured costs: `docs/LIMITS.md` §1.
 - ✅ Each process names the commit it runs: the agent reads `PHARGUS_COMMIT` once at start, or
@@ -81,6 +82,8 @@ Status legend:
   declares it (`/users/:id`), not the path of the request. The commit comparison (§4), the
   dashboard and the OTLP `metadata` profile use it. Missing: the mount path of a mounted router and
   other frameworks.
+- ✅ Request counter: every sample line carries `requests`, the HTTP requests received since the
+  agent started, counted with or without tracing (CORE-1147).
 - ✅ Loss accounting: bounded output lanes with `dropped: { samples, spans }` on every sample line,
   plus `errors` (handled errors over `captureError`'s cap) once it is above 0.
 - ✅ Uncaught errors: an uncaught exception or unhandled rejection is written as one `error` line
@@ -173,8 +176,9 @@ Status legend:
   first and last seen, and the Node.js version, built from an allow-list and checked against
   `docs/schema/production-errors.v1.json` (or, when set, version 2, which adds a batch id and the
   Phargus version and names the app's own Node.js version). Each request also says, per commit, how many requests
-  the commit served and how many spans the agent dropped (a lower bound when any were), so a commit
-  with requests and no errors is reported too (CORE-527). Never messages, stack text, request paths or absolute
+  the commit served, from the agent's request counter (CORE-1147; from an older agent, its spans, a
+  lower bound when it dropped any), so a commit with requests and no errors is reported too
+  (CORE-527). Never messages, stack text, request paths or absolute
   paths. HTTPS only, no redirects, a bounded queue with retries and backoff, a 5-minute pause after
   a 401, and `pharn.dropped` on the `counts:` line. A key with neither `--repo-root` nor
   `PHARGUS_REPO_ROOT` gives one warning at start, and `noInAppFrames` counts the accepted requests

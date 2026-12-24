@@ -1,3 +1,4 @@
+import { hasSubscribers } from 'node:diagnostics_channel';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, get } from 'node:http';
 import type { IncomingMessage } from 'node:http';
@@ -11,6 +12,7 @@ import { captureError, captureRequestError, setCaptureErrorSink } from './captur
 import { currentTraceId, runWithTrace } from './context.js';
 import { disable, drainSpans } from './http-tracing.js';
 import { recordRoute, setRecordRouteSink } from './record-route.js';
+import { stopRequestCounter } from './request-counter.js';
 
 // What the running agent installs for `captureError` and the framework integrations.
 
@@ -27,6 +29,7 @@ afterEach(() => {
   setCaptureErrorSink(undefined);
   setRecordRouteSink(undefined);
   disable();
+  stopRequestCounter();
   drainSpans();
   delete (globalThis as AgentGlobal)[AGENT_KEY];
 });
@@ -92,17 +95,19 @@ describe('startAgentOnce: captureError and recordRoute sinks (CORE-1135)', () =>
     ]);
   });
 
-  it('removes both sinks when the agent disables itself', async () => {
+  it('removes both sinks and the request counter when the agent disables itself', async () => {
     const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     const output = join(dir, 'broken.ndjson');
     // The second line needs a rotation, and a directory with a file in it cannot be replaced.
     mkdirSync(rotatedOutputPath(output));
     writeFileSync(join(rotatedOutputPath(output), 'file'), '');
     await startWith(output, { PHARGUS_OUTPUT_MAX_BYTES: '1' });
+    expect(hasSubscribers('http.server.request.start')).toBe(true);
     captureError(new Error('first'));
     captureError(new Error('second'));
     await until(() => stderr.mock.calls.length > 0, 'the agent reported the failure');
     expect(String(stderr.mock.calls[0]?.[0])).toContain('[phargus] agent disabled: cannot rotate');
     expect(installed()).toEqual([false, false]);
+    expect(hasSubscribers('http.server.request.start')).toBe(false);
   });
 });

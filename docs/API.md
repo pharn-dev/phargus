@@ -41,7 +41,9 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `AgentSample` — one combined sampler reading. The first sample after the process was stopped
   and resumed also carries `suspendedMs`, how long it was stopped in integer milliseconds, and
   its `eventLoop` figures are all 0 (see [`LIMITS.md`](./LIMITS.md) §9)
-- `AgentSampleLine` — the NDJSON line shape for a sample
+- `AgentSampleLine` — the NDJSON line shape for a sample: an `AgentSample` plus the writer's `pid`,
+  `requests` (HTTP requests received since the agent started, cumulative, counted with tracing on or
+  off; older agents write none) and `dropped`
 - `AllocationSamplingOptions` — options for `sampleAllocations`
 - `AllocationSite` — one allocation site in an allocation profile
 - `BackpressureHotspot` — one stream with recorded backpressure stalls
@@ -219,14 +221,18 @@ framework's exact signature and is called the way the framework calls it.
   `window`, `alert`, `span`, and `error`, called once for every error line the collector keeps (with
   the run's commit and, with `symbolizeErrorFrames`, its symbolized frames), before it goes into a
   window. A window lists only its first 10 errors; `error` sees all of them. `regression` is called
-  after each window for which `collector.regression` holds a report, with that report. `header` is
-  called with the followed process's header line, before its samples, spans and handled errors (an
+  after each window for which `collector.regression` holds a report, with that report. `requests` is
+  called with a `CommitRequests` each time the followed process reports requests it served. `header`
+  is called with the followed process's header line, before its samples, spans and handled errors (an
   uncaught error can come first)
 - `CommitComparison` — one measure of a `CommitRegressionReport`: `measure`, `verdict`, `previous`
   and `current`
 - `CommitMeasure` — one commit's side of a comparison: `commit`, `value` (the median) and `windows`
 - `CommitRegressionReport` — `collector.regression`: `{ advisory: true, comparisons, routes? }`; see
   "Commit comparison" below
+- `CommitRequests` — requests served since the previous `requests` call:
+  `{ commit?, requests, dropped }`. With an older agent, which has no request counter, they are its
+  spans, and `dropped` the spans it dropped; otherwise `dropped` is 0
 - `CommitRouteReport` — the report's `routes`: `comparisons` (a `RouteComparison` each), and the
   counts `notEnoughData` and `dropped`
 - `CollectorOptions` — options for `createCollector`
@@ -331,8 +337,8 @@ rule from the command line, with unit suffixes (see the README).
 
 **New since this commit.** Besides the rules, the collector raises one alert when an error signature
 (see "Error signature" below) is seen on a commit and was not seen on the previous commit, once the
-new commit has served 100 requests (100 spans of the process the collector follows, one per incoming
-HTTP request). It needs no rule and no option, and goes to `collector.alerts`, the `alert` listener
+new commit has served 100 requests (requests of the process the collector follows; tracing may be
+off). It needs no rule and no option, and goes to `collector.alerts`, the `alert` listener
 and every sink, the webhook included:
 
 ```json
@@ -987,14 +993,15 @@ usual cause is a missing or wrong `--repo-root`; errors raised wholly in depende
 code count too. A request with `groups: []` does not. Memory is bounded by 100 groups plus `maxQueue` requests and the one in
 flight.
 
-The listener also counts each commit's requests in the interval (CORE-527): one per span the
-collector keeps (the agent writes one per incoming HTTP request), plus the spans the agent dropped,
-read from the cumulative `dropped.spans` counter of each window of that commit (a counter that goes
-down is a new process, counted from 0). An interval with requests and no error is still sent, with
-`groups: []`, so the receiver can tell a commit that served requests without errors from one that
-reported nothing; an interval with neither sends nothing. At most 100 commits are counted per
-interval. `sent` and `dropped` count errors only: a request that carries only counts adds nothing
-to either.
+The listener also counts each commit's requests in the interval (CORE-527), from the request counter
+on the agent's sample lines (CORE-1147). With an older agent, which writes none, it counts one per
+span plus the spans the agent dropped. A header line means a new process, counted from 0, and so
+does a counter that goes down. Without a header line the count starts at the first sample line read,
+and before that line only the spans read count ([`LIMITS.md`](./LIMITS.md) §6). An interval with
+requests and no error is still sent, with `groups: []`, so the receiver can tell a commit that
+served requests without errors from one that reported nothing; an interval with neither sends
+nothing. At most 100 commits are counted per interval. `sent` and `dropped` count errors only: a
+request that carries only counts adds nothing to either.
 
 **The payload.** `buildPharnPayload(groups, runtime?, traffic?)` returns the version 1 body, or `undefined`
 when no group and no commit's requests can be sent. Each field is copied by name; nothing is built by removing fields from a larger
@@ -1065,15 +1072,16 @@ object:
   environment name are never sent: they are not on the allow-list, whatever `PHARGUS_ERROR_MESSAGES` says.
   The signature's `flags` are not sent either; a receiver can tell an `unmapped` frame from the
   frame itself.
-- `traffic` (optional) holds, per commit, counts only: `requests`, the spans the collector received
-  from the process it follows, and `dropped`, the spans the agent dropped because its span buffer or
-  output queue was full, with `lowerBound: true` when `dropped` is above 0 (the commit served at
-  least `requests` requests). No path, method or status is sent. A commit with no request data in
-  the interval has no entry, and a payload with none has no `traffic` field: absent means "no
-  request data" (a worker or queue consumer that serves no HTTP, or an idle interval), never 0
-  requests. From a serverless function `requests` is the number of `countRequest` calls and `dropped`
-  is 0. An entry whose commit is outside the commit grammar, or whose counts are not safe
-  integers, is not sent; `commit` is absent for a process that named none.
+- `traffic` (optional) holds, per commit, counts only: `requests`, the HTTP requests the followed
+  process served, and `dropped`, always 0 with an agent that counts its requests. With an older
+  agent they are the spans received and the spans dropped because the agent's span buffer or output
+  queue was full, with `lowerBound: true` when `dropped` is above 0 (the commit served at least
+  `requests` requests). No path, method or status is sent. A commit with no request data in the
+  interval has no entry, and a payload with none has no `traffic` field: absent means "no request
+  data" (a worker or queue consumer that serves no HTTP, or an idle interval), never 0 requests.
+  From a serverless function `requests` is the number of `countRequest` calls and `dropped` is 0. An
+  entry whose commit is outside the commit grammar, or whose counts are not safe integers, is not
+  sent; `commit` is absent for a process that named none.
 
 **Version 2.** The body `createPharnExporter`, `reportNextError` and `countRequest` send with schema
 version 2. `groups` and `traffic` are those of version 1; three things differ:

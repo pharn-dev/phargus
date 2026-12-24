@@ -23,6 +23,7 @@ import {
 import { createNdjsonExporter } from './ndjson-exporter.js';
 import { assertPermission } from './permission.js';
 import { setRecordRouteSink } from './record-route.js';
+import { requestCount, startRequestCounter, stopRequestCounter } from './request-counter.js';
 import { createSamplerController } from './sampler-controller.js';
 import type { AgentSample } from './sampler-controller.js';
 import type { SpanDrain } from './span-buffer.js';
@@ -378,7 +379,12 @@ export function createAgentExport(
       }
     },
     exportSample(sample: AgentSample): void {
-      const line: AgentSampleLine = { ...sample, pid: process.pid, dropped: lossCounters() };
+      const line: AgentSampleLine = {
+        ...sample,
+        pid: process.pid,
+        requests: requestCount(),
+        dropped: lossCounters(),
+      };
       exporter.export(line);
     },
     captureError(error: unknown, request?: object): void {
@@ -434,10 +440,11 @@ async function start(errors: ErrorMonitor): Promise<void> {
   if (!config.enabled || config.output === 'none') {
     errors.remove();
     disableTracing();
+    stopRequestCounter();
     return;
   }
   // 0 (here only from the config file: in the environment it never enabled tracing) switches
-  // tracing off; the samplers still run.
+  // tracing off; the samplers and the request counter still run.
   if (config.spanBuffer === 0) {
     disableTracing();
   } else {
@@ -501,6 +508,7 @@ async function start(errors: ErrorMonitor): Promise<void> {
     errors.remove();
     controller.stop();
     disableTracing();
+    stopRequestCounter();
     process.off('beforeExit', onBeforeExit);
     destination.removeListener('error', disable);
     reportOnce(err);
@@ -516,6 +524,7 @@ function failStart(err: unknown, errors?: ErrorMonitor): void {
   try {
     errors?.remove();
     disableTracing();
+    stopRequestCounter();
   } catch (disableError) {
     reportOnce(new AggregateError([err, disableError], 'start failed and tracing stayed on'));
     return;
@@ -544,9 +553,10 @@ export function startAgentOnce(): void {
     if (fromEnv.enabled === false || fromEnv.output === 'none') {
       return;
     }
+    startRequestCounter();
     // Trace from the first tick: requests that arrive while the config loads still get spans.
     // The buffer is bounded, and tracing is switched off again if the agent ends up disabled.
-    // PHARGUS_SPAN_BUFFER=0 means no tracing at all: nothing is patched or subscribed.
+    // PHARGUS_SPAN_BUFFER=0 means no tracing at all; the request counter still runs.
     if (fromEnv.spanBuffer !== 0) {
       enableTracing({ spanBufferSize: fromEnv.spanBuffer ?? DEFAULT_SPAN_BUFFER_SIZE });
     }

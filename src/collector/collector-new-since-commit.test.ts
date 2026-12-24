@@ -9,6 +9,7 @@ import { makeSample } from '../../test/support.js';
 import type { Alert } from './alert-evaluator.js';
 import type { AlertSink } from './alert-sink.js';
 import { createCollector, type CollectorOptions } from './collector.js';
+import type { CommitRequests } from './commit-requests.js';
 import { errorSignature } from './error-signature.js';
 import { NEW_SINCE_COMMIT_MIN_REQUESTS, type NewSinceCommitAlert } from './new-since-commit.js';
 import { createStdoutSink } from './stdout-sink.js';
@@ -135,6 +136,33 @@ describe('a new-since-commit alert', () => {
     await c.consume(Readable.from(capture(COMMIT_B, 30_000, [], 1)));
     expect(newSince(c.alerts.snapshot()).map((a) => [a.commit, a.requests])).toEqual([
       [COMMIT_B, NEW_SINCE_COMMIT_MIN_REQUESTS],
+    ]);
+  });
+
+  it('counts the requests from the agent’s counter, with no span at all (CORE-1147)', async () => {
+    /** `capture` with no spans and the counter on every sample. */
+    const counted = (commit: string, t0: number, errors: readonly string[]): unknown[] =>
+      capture(commit, t0, errors, 0).map((line) =>
+        'eventLoop' in (line as object)
+          ? { ...(line as object), requests: NEW_SINCE_COMMIT_MIN_REQUESTS }
+          : line,
+      );
+    const c = collector();
+    const added: CommitRequests[] = [];
+    c.subscribe({ requests: (value) => added.push(value) });
+    await c.consume(Readable.from(counted(COMMIT_A, 10_000, [])));
+    await c.consume(Readable.from(counted(COMMIT_B, 20_000, ['fresh'])));
+    expect(c.spans.snapshot()).toEqual([]);
+    expect(added).toEqual([
+      { commit: COMMIT_A, requests: NEW_SINCE_COMMIT_MIN_REQUESTS, dropped: 0 },
+      { commit: COMMIT_B, requests: NEW_SINCE_COMMIT_MIN_REQUESTS, dropped: 0 },
+    ]);
+    expect(newSince(c.alerts.snapshot())).toMatchObject([
+      {
+        signature: signatureOf('fresh'),
+        commit: COMMIT_B,
+        requests: NEW_SINCE_COMMIT_MIN_REQUESTS,
+      },
     ]);
   });
 

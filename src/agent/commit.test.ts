@@ -127,7 +127,12 @@ describe('the header line', () => {
 
   it('names the Node.js version with no commit and nothing ignored, before the sample alone', async () => {
     const output = await linesFor({ ignored: 0 });
-    const line = JSON.stringify({ ...SAMPLE, pid: process.pid, dropped: { samples: 0, spans: 0 } });
+    const line = JSON.stringify({
+      ...SAMPLE,
+      pid: process.pid,
+      requests: 0,
+      dropped: { samples: 0, spans: 0 },
+    });
     expect(output).toBe(`${JSON.stringify(writer)}\n${line}\n`);
   });
 

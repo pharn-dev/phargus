@@ -23,8 +23,9 @@ import { createPharnExporter, type PharnExporter } from './exporter.js';
 import type { PharnPayload } from './payload.js';
 
 // CORE-527: "no errors since the deploy" is good news only if requests arrived. The export carries,
-// per commit, the requests the collector saw and the spans the agent dropped, marks a count with
-// drops as a lower bound, and says nothing (rather than 0) about a process with no request data.
+// per commit, the requests the agent counted, and says nothing (rather than 0) about a process with no
+// request data. For an older agent, which counts none, they are the spans the collector saw, with the
+// spans the agent dropped, and a count with drops is marked as a lower bound (CORE-1147).
 
 /** A test value, not a credential: built so no secret scanner reads it as one. */
 const KEY = ['test', 'key', 'traffic'].join('-');
@@ -90,6 +91,30 @@ function link(intervalMs = 3_600_000): PharnExporter {
 
 function bodies(): PharnPayload[] {
   return intake.requests.map((request) => JSON.parse(request.body) as PharnPayload);
+}
+
+/** The `traffic` one export of `lines` sends, from a new collector; undefined when it sends none. */
+async function trafficOf(lines: readonly unknown[]): Promise<PharnPayload['traffic']> {
+  const before = intake.requests.length;
+  const exporter = link();
+  const collector = createCollector({ windowMs: 1000, capacity: 10 });
+  collector.subscribe(exporter.listener);
+  await collector.consume(Readable.from(lines));
+  await exporter.flush();
+  const body = bodies()[before];
+  if (body === undefined) return undefined;
+  expect(schemaErrors(body)).toEqual([]);
+  expect(body.groups).toEqual([]);
+  return body.traffic;
+}
+
+/** The lines as an agent from before the request counter wrote them. */
+function withoutCounter(lines: readonly Record<string, unknown>[]): Record<string, unknown>[] {
+  return lines.map((line) => {
+    const old = { ...line };
+    delete old['requests'];
+    return old;
+  });
 }
 
 describe('the pharn.dev export carries per-commit request counts (CORE-527)', () => {
@@ -161,12 +186,16 @@ describe('the pharn.dev export carries per-commit request counts (CORE-527)', ()
     ]);
   });
 
-  it('says "no request data" for a process with no spans: errors are sent without a traffic part', async () => {
+  it('says "no request data" for a process with no requests: errors are sent without a traffic part', async () => {
     const exporter = link();
     const collector = createCollector({ windowMs: 1000, capacity: 10 });
     collector.subscribe(exporter.listener);
     await collector.consume(
-      Readable.from([{ type: 'header', pid: 7, commit: COMMIT_A }, sample(T0), errorLine()]),
+      Readable.from([
+        { type: 'header', pid: 7, commit: COMMIT_A },
+        { ...sample(T0), requests: 0 },
+        errorLine(),
+      ]),
     );
     await exporter.flush();
 
@@ -176,7 +205,7 @@ describe('the pharn.dev export carries per-commit request counts (CORE-527)', ()
     expect(body).not.toHaveProperty('traffic');
   });
 
-  it('AC3: with the span buffer forced to overflow, the real agent’s count is marked as a lower bound', async () => {
+  it('AC3: with the span buffer forced to overflow, the real agent counts every request; without its counter the count is a lower bound', async () => {
     const dir = tempDir('phargus-pharn-traffic-');
     const app = join(dir, 'app.mjs');
     // 100 requests at once against a span buffer of 4 per 200 ms interval, then a pause long
@@ -210,18 +239,11 @@ describe('the pharn.dev export carries per-commit request counts (CORE-527)', ()
       .stdout()
       .split('\n')
       .filter((line) => line.length > 0)
-      .map((line) => JSON.parse(line) as unknown);
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
 
-    const exporter = link();
-    const collector = createCollector({ windowMs: 1000, capacity: 10 });
-    collector.subscribe(exporter.listener);
-    await collector.consume(Readable.from(lines));
-    await exporter.flush();
+    expect(await trafficOf(lines)).toEqual([{ commit: COMMIT_A, requests: 100, dropped: 0 }]);
 
-    const [body] = bodies();
-    expect(schemaErrors(body)).toEqual([]);
-    expect(body?.groups).toEqual([]);
-    const [traffic] = body?.traffic ?? [];
+    const [traffic] = (await trafficOf(withoutCounter(lines))) ?? [];
     expect(traffic?.commit).toBe(COMMIT_A);
     expect(traffic?.lowerBound).toBe(true);
     expect(traffic?.dropped).toBeGreaterThan(0);
@@ -339,5 +361,141 @@ describe('the pharn.dev export carries per-commit request counts (CORE-527)', ()
       'skipped samples and spans from 1 other process',
     );
     warn.mockRestore();
+  }, 60_000);
+});
+
+describe('requests are counted by the agent, not from spans (CORE-1147)', () => {
+  const REQUESTS = 1000;
+  // Sends the requests to itself, then waits until its own output holds a whole sample line from after
+  // them, and every span line. It does not read the counter, so a wrong count fails the test's own
+  // assertion.
+  const APP = [
+    "import { readFileSync } from 'node:fs';",
+    "import { Agent, createServer, get } from 'node:http';",
+    'const [requests, spans] = process.argv.slice(2).map(Number);',
+    'const written = (since) => {',
+    '  try {',
+    "    const text = readFileSync(process.env.PHARGUS_OUTPUT, 'utf8');",
+    '    return (',
+    '      [...text.matchAll(/"timestamp":(\\d+),.*\\n/g)].some(([, at]) => Number(at) > since) &&',
+    '      text.split(\'"type":"span"\').length - 1 === spans',
+    '    );',
+    '  } catch {',
+    '    return false; // The agent has not created its output file yet.',
+    '  }',
+    '};',
+    "const server = createServer((_req, res) => res.end('ok'));",
+    "server.listen(0, '127.0.0.1', async () => {",
+    '  const { port } = server.address();',
+    '  const agent = new Agent({ keepAlive: true, maxSockets: 25 });',
+    '  const one = () => new Promise((resolve, reject) => {',
+    "    get({ host: '127.0.0.1', port, path: '/', agent }, (res) => {",
+    "      res.resume(); res.on('end', resolve);",
+    "    }).on('error', reject);",
+    '  });',
+    '  await Promise.all(Array.from({ length: requests }, one));',
+    '  const served = Date.now();',
+    '  for (let i = 0; !written(served); i += 1) {',
+    "    if (i === 400) throw new Error('the agent did not write every line');",
+    '    await new Promise((resolve) => setTimeout(resolve, 25));',
+    '  }',
+    '  agent.destroy();',
+    '  server.close();',
+    '});',
+    '',
+  ].join('\n');
+
+  /** The lines the real agent writes while its process serves the requests. */
+  function capture(env: Record<string, string>, spans: number): Record<string, unknown>[] {
+    const dir = tempDir('phargus-pharn-counter-');
+    const app = join(dir, 'app.mjs');
+    writeFileSync(app, APP);
+    const output = join(dir, 'out.ndjson');
+    const child = spawnSync(
+      process.execPath,
+      ['--import', AGENT, app, String(REQUESTS), String(spans)],
+      {
+        cwd: dir,
+        env: cliEnv({
+          PHARGUS_COMMIT: COMMIT_A,
+          PHARGUS_INTERVAL_MS: '50',
+          PHARGUS_OUTPUT: output,
+          ...env,
+        }),
+        encoding: 'utf8',
+        timeout: RUN_TIMEOUT_MS,
+      },
+    );
+    expect(child.status, child.stderr).toBe(0);
+    return readFileSync(output, 'utf8')
+      .split('\n')
+      .filter((line) => line.length > 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+  }
+
+  let tracedLines: Record<string, unknown>[] | undefined;
+  /** The run with tracing on, captured once. */
+  const traced = (): Record<string, unknown>[] => (tracedLines ??= capture({}, REQUESTS));
+  const isSpan = (line: Record<string, unknown>): boolean => line['type'] === 'span';
+  const SERVED = [{ commit: COMMIT_A, requests: REQUESTS, dropped: 0 }];
+
+  it('AC1: with tracing off, traffic equals the 1,000 requests served', async () => {
+    const lines = capture({ PHARGUS_SPAN_BUFFER: '0' }, 0);
+    expect(lines.filter(isSpan)).toEqual([]);
+    expect(await trafficOf(lines)).toEqual(SERVED);
+  }, 60_000);
+
+  it('AC2: with tracing on, traffic is the same', async () => {
+    expect(traced().filter(isSpan)).toHaveLength(REQUESTS);
+    expect(await trafficOf(traced())).toEqual(SERVED);
+  }, 60_000);
+
+  it('AC3: with Phargus’s HTTP spans skipped, traffic is unchanged', async () => {
+    expect(await trafficOf(traced().filter((line) => !isSpan(line)))).toEqual(SERVED);
+  }, 60_000);
+
+  it('AC4: an agent without the counter: traffic still comes from spans', async () => {
+    const lines = withoutCounter(traced());
+    expect(lines.some((line) => 'requests' in line)).toBe(false);
+    expect(await trafficOf(lines)).toEqual(SERVED);
+  }, 60_000);
+
+  it('counts the requests a clean exit reports only as spans, after spans were dropped', async () => {
+    const dir = tempDir('phargus-pharn-exit-');
+    const app = join(dir, 'app.mjs');
+    // A burst past the span buffer, one sample line (after 1 s), then 2 requests and the end.
+    writeFileSync(
+      app,
+      [
+        "import { createServer, get } from 'node:http';",
+        "const server = createServer((_req, res) => res.end('ok'));",
+        "server.listen(0, '127.0.0.1', () => {",
+        '  const { port } = server.address();',
+        '  const serve = (count) => Promise.all(Array.from({ length: count }, () => new Promise((resolve, reject) => {',
+        "    get({ host: '127.0.0.1', port, path: '/', agent: false }, (res) => {",
+        "      res.resume(); res.on('end', resolve);",
+        "    }).on('error', reject);",
+        '  })));',
+        '  serve(50).then(() => setTimeout(() => serve(2).then(() => server.close()), 1300));',
+        '});',
+        '',
+      ].join('\n'),
+    );
+    const child = startNode(
+      ['--import', AGENT, app],
+      cliEnv({ PHARGUS_COMMIT: COMMIT_A, PHARGUS_SPAN_BUFFER: '4', PHARGUS_INTERVAL_MS: '1000' }),
+      dir,
+    );
+    const exit = await waitForExit(child, RUN_TIMEOUT_MS);
+    expect(exit.code, diagnostics(child)).toBe(0);
+    const lines = child
+      .stdout()
+      .split('\n')
+      .filter((line) => line.length > 0)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    // The last sample line came before the last two requests: only their spans report them.
+    const reported = lines.filter((line) => 'requests' in line).at(-1)?.['requests'];
+    expect(reported).toBeLessThan(52);
+    expect(await trafficOf(lines)).toEqual([{ commit: COMMIT_A, requests: 52, dropped: 0 }]);
   }, 60_000);
 });

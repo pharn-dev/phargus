@@ -68,7 +68,8 @@ export const MAX_SPAN_STRING_LENGTH = 1024;
 const TRACE_ID_PATTERN = /^[0-9a-f]{32}$/;
 const SPAN_ID_PATTERN = /^[0-9a-f]{16}$/;
 
-function nonNegativeInt(value: unknown): number | undefined {
+/** `value` when it is a non-negative safe integer, else undefined. */
+export function nonNegativeInt(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
@@ -236,9 +237,10 @@ function warnOtherProcesses(followed: number | undefined, others: number): void 
  * Object-mode Transform that forwards sample records unchanged and each well-formed error line as
  * the fresh object `parseErrorRecord` builds, forwards each `DeoptLine` the decoder built, hands
  * each well-formed span to `onSpan` as the fresh object `parseSpanRecord` builds and each
- * well-formed header to `onHeader`, and hands every other record to `onSkip`. A throw from any of
- * them errors the Transform, so the pipeline rejects. A span with a route template is then forwarded
- * too, in stream order, so that it is tallied in the right window; other spans and headers are not.
+ * well-formed header to `onHeader`, shows each kept sample to `onSample` before forwarding it, and
+ * hands every other record to `onSkip`. A throw from any of them errors the Transform, so the
+ * pipeline rejects. A span with a route template is then forwarded too, in stream order, so that it
+ * is tallied in the right window; other spans and headers are not.
  *
  * One guard serves one `consume()` run and follows one process: the first `pid` it sees on a
  * sample, span, error or header. Any of them with another `pid` is skipped as `other-process`;
@@ -250,6 +252,7 @@ export function createRecordGuard(
   onSkip: (record: unknown, reason: IgnoredReason) => void,
   onSpan: (span: SpanRecord) => void,
   onHeader: (header: HeaderRecord) => void = () => {},
+  onSample: (sample: Record<string, unknown>) => void = () => {},
 ): Transform {
   let followed: number | undefined;
   const others = new Set<number>();
@@ -283,12 +286,14 @@ export function createRecordGuard(
           }
         }
       }
-      if (kind === 'sample' || kind === 'error') {
-        callback(null, error ?? chunk);
+      if (kind === 'error') {
+        callback(null, error);
         return;
       }
       try {
-        if (kind === 'span') {
+        if (kind === 'sample') {
+          onSample(chunk as Record<string, unknown>);
+        } else if (kind === 'span') {
           onSpan(span as SpanRecord);
         } else if (kind === 'header') {
           onHeader(header as HeaderRecord);
@@ -297,6 +302,10 @@ export function createRecordGuard(
         }
       } catch (error) {
         callback(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
+      if (kind === 'sample') {
+        callback(null, chunk);
         return;
       }
       // A span of another process has a route too, but `kind` is then `other-process`.

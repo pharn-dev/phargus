@@ -1,3 +1,4 @@
+import { hasSubscribers } from 'node:diagnostics_channel';
 import { Server } from 'node:http';
 import { Writable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,7 +13,7 @@ vi.mock('node:worker_threads', async (importOriginal) => {
 });
 
 describe('auto-start outside the main thread', () => {
-  it('startAgentOnce() in a worker thread starts nothing: no start-once flag, no http patch', () => {
+  it('startAgentOnce() in a worker thread starts nothing: no start-once flag, no http patch, no request counter', () => {
     const agentKey = Symbol.for('phargus.agent');
     const emitBefore = Object.getOwnPropertyDescriptor(Server.prototype, 'emit');
     expect((globalThis as Record<symbol, unknown>)[agentKey]).toBeUndefined();
@@ -21,6 +22,7 @@ describe('auto-start outside the main thread', () => {
 
     expect((globalThis as Record<symbol, unknown>)[agentKey]).toBeUndefined();
     expect(Object.getOwnPropertyDescriptor(Server.prototype, 'emit')).toEqual(emitBefore);
+    expect(hasSubscribers('http.server.request.start')).toBe(false);
   });
 
   it("each sample line carries the writer's integer process.pid", async () => {
