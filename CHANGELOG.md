@@ -7,6 +7,18 @@ All notable changes to Phargus are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
+Versions 0.5.0, 0.6.0 and 0.7.0 were not published to npm. Upgrading from 0.4.0 also brings the changes
+listed under 0.7.0, 0.6.0 and 0.5.0 in `CHANGELOG.md`, which include one breaking TypeScript change
+(`Alert`) and one security fix.
+
+What this release does not do yet: the address `phargus serve --otlp-observatory` sends to,
+`https://pharn.dev/api/v1/otlp`, is provisional until pharn.dev's OTLP intake exists. The errors sent to
+pharn.dev carry no route template, because their payload has no field for one. The Hono, NestJS and
+Next.js helpers record a route for failed requests only. The AWS Lambda helpers were tested against a
+local intake, not on AWS. A request sent with `node:http2` gets no span.
+
 ### Added
 
 - `@pharn-dev/phargus/observatory`, an opt-in entry that sends production errors to pharn.dev from inside
@@ -21,11 +33,9 @@ All notable changes to Phargus are recorded here. The format follows
 - Spans of the HTTP requests the app sends while it serves one (CORE-1134), made with `node:http`,
   `node:https`, `fetch` or `undici`: the span line has `kind: 'client'`, the method, the status, the time
   to the response headers, and the request's span as `parentSpanId`. The dashboard's waterfall shows them
-  under the request with an arrow, and OTLP sends them with the kind CLIENT; both mark one as an error
-  from status 400. They are not counted as
-  requests. The span buffer (`PHARGUS_SPAN_BUFFER`) now holds them too, so an app that makes many calls
-  per request fills it sooner. A `phargus serve` older than the agent reads them as requests the app
-  received: update both.
+  under the request with an arrow, and OTLP sends them with the kind CLIENT (`SPAN_KIND_CLIENT`, a new
+  export of `@pharn-dev/phargus/otel`); both mark one as an error from status 400. They are not counted as
+  requests. What they change when you upgrade is under Changed.
 - `PHARGUS_TRACEPARENT_HOSTS` (config key `traceparentHosts`, empty by default): the host names whose
   requests get a W3C `traceparent` header, so that one trace covers both services (CORE-1134). `*` is
   every host, and an IPv6 address goes in brackets (`[fd00::7]`). By default no request is changed. A header the app sets itself is kept, and none is added
@@ -51,7 +61,8 @@ All notable changes to Phargus are recorded here. The format follows
   were run once by hand on Fastify 4.29.1, 4.10.0 and 4.9.2, and `docs/API.md` says what differs there.
   `examples/fastify-app` is now a Fastify app that uses it.
 - `@pharn-dev/phargus/hono`: `errorHandler(routePath, handler?)` for Hono's `app.onError`, on Node.js with
-  `@hono/node-server` (CORE-1578). It reports each error as `captureError` does, records the matched
+  `@hono/node-server` (CORE-1578). It reports each error as `captureError` does, unless its `status` or
+  `statusCode` is 400 to 499 (a 4xx `HTTPException`), records the matched
   route's template (`/users/:id`) as `route` on the failed request's span and error, then answers with
   your handler or as Hono does by default. You pass it `routePath` from `hono/route`. Hono is not a
   dependency. CI tests Hono 5; Hono 4.13.28 and 4.9.9 were checked by hand.
@@ -65,13 +76,14 @@ All notable changes to Phargus are recorded here. The format follows
   function without Next.js, AWS Lambda first. The wrapper counts each invocation, so the commit has an
   error rate, reports an error the handler throws, and waits for the request to end before it returns;
   the handler's result or error stays the same. `reportError` is for a handler that catches its errors
-  itself. Nothing is sent without a key, and nothing of the event or the context ever (CORE-1152).
+  itself. Nothing is sent without a key, and nothing of the event or the context ever (CORE-1152). It was
+  tested against a local intake, not on AWS.
 - Errors that Next.js passes to `onRequestError` carry `route`, the route template (`/blog/[slug]`, never
   the path requested), on the error line and on the failed request's span (CORE-1151). It comes from
   `context.routePath`, when `reportNextError(error, request, context)` is called in a process that runs the
   agent. When the hook runs after the response, the span is written by then and only the error line has
   it. An error without a `routePath` gets no route of its own: one that another integration recorded for
-  the request stays. The route is not sent to pharn.dev.
+  the request stays. The errors sent to pharn.dev do not carry the route.
   Checked by hand on Next.js 16.4.6; CI runs no Next.js.
 - `phargus serve` can send redacted error messages to an address you name, as OTLP log records linked
   to the error group's signature and commit. It is off until `PHARGUS_PHARN_MESSAGES=1`,
@@ -85,6 +97,12 @@ All notable changes to Phargus are recorded here. The format follows
 
 ### Changed
 
+- The agent writes one more span line for each HTTP request the app sends while it serves one
+  (CORE-1134), with nothing to turn on. These spans share the span buffer (`PHARGUS_SPAN_BUFFER`, 1024 per
+  sampling interval) with those of the requests received, so an app that makes many calls per request
+  fills it sooner: raise it when `dropped.spans` grows. A `phargus serve` older than the agent reads them
+  as requests the app received: update both. In a collector of your own, `collector.spans` and the `span`
+  listener get them too; `kind: 'client'` tells them apart.
 - `reportNextError` also hands the error to the agent when one runs in the process, as `captureError`
   does (CORE-1151). While the agent of `@pharn-dev/phargus/observatory` takes errors, the observatory sends the
   error and `reportNextError` does not, so it is sent once, within the agent's limit of 10 handled errors a
@@ -106,7 +124,8 @@ All notable changes to Phargus are recorded here. The format follows
   different errors are held and leave with the next request. After a network error, a timeout, a 5xx,
   a 408 or a 429 the errors of that request are held and sent again; they used to be lost. Sending
   pauses first, for 5 s or for a 429's `retry-after` (1 s to 60 s). The first error, or request counted
-  with `countRequest`, after the pause sends what was held.
+  with `countRequest`, after the pause sends what was held. A repeat can keep the function running up to
+  1 s longer, through `waitUntil`.
 - The collector keeps the errors and request counts of every process on a stream, each on the commit
   that process named (CORE-1127). It kept those of the first process only, so a `node:cluster` app's
   worker errors never reached the dashboard or pharn.dev. Windows and spans still follow one process.
@@ -117,7 +136,8 @@ All notable changes to Phargus are recorded here. The format follows
   `statusCode` is 400 to 499 (CORE-1149), such as a body `express.json()` cannot parse. Any client can
   cause these, and they shared the 10 handled error lines a second with real 500s. An error that carries
   a 4xx status from an upstream call is left out too, even if the app answers 500: call
-  `captureError(err)` yourself for one you want reported. Responses do not change.
+  `captureError(err)` yourself for one you want reported. Responses do not change. The Fastify, Hono and
+  NestJS helpers follow the same rule; `reportNextError`, `reportError` and `wrapHandler` do not.
 
 ## [0.7.0] - 2026-12-24
 

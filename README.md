@@ -290,8 +290,8 @@ phargus serve [options] [file|-]
   OTLP goes to one destination. `--otlp-endpoint` next to `--otlp-observatory` or
   `PHARGUS_OBSERVATORY=1` exits with code 2; `PHARGUS_OBSERVATORY=0` turns the observatory off for one
   run. Next to `OTEL_EXPORTER_OTLP_ENDPOINT` the observatory wins: that endpoint and
-  `OTEL_EXPORTER_OTLP_HEADERS` are ignored, with a warning. `PHARGUS_OBSERVATORY_URL` replaces the
-  pharn.dev address.
+  `OTEL_EXPORTER_OTLP_HEADERS` are ignored, with a warning. The pharn.dev address is provisional until
+  pharn.dev's OTLP intake exists; `PHARGUS_OBSERVATORY_URL` replaces it.
 
   `OTEL_EXPORTER_OTLP_ENDPOINT` is a standard variable, which 0.6.0 and earlier did not read. When it is
   already set for the app, `phargus serve` in the same environment exports there too, with
@@ -322,6 +322,9 @@ phargus serve [options] [file|-]
   `collector.persistDropped` and `collector.persistFailed` (windows not written to the file), and with
   `--rules`, `collector.ruleFailed` (failed runs) and `collector.ruleSkippedWindows` (windows no run
   saw, because the rules were too slow, the last one was turned off, or `serve` was stopped first).
+  With `PHARGUS_PHARN_KEY`, `pharn.dropped` counts the errors that were not delivered to pharn.dev, and
+  with `PHARGUS_PHARN_MESSAGES` on, `pharn.messagesSent` and `pharn.messagesDropped` count the redacted
+  messages.
   With OTLP on, `otlp.sent` counts the windows and spans in batches the endpoint accepted whole, and
   `otlp.dropped` the windows and spans not delivered plus the spans or data points the endpoint rejected
   in a batch it accepted in part.
@@ -447,7 +450,7 @@ working directory. The file is JSON only and is parsed,
 never executed: a `phargus.config.js` is not read, and the agent prints one warning naming
 `phargus.config.json` when it finds one. An unknown `PHARGUS_*` variable prints one warning on
 stderr that lists the valid names, and is ignored; `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR`,
-`PHARGUS_OBSERVATORY`, `PHARGUS_OBSERVATORY_URL` and `PHARGUS_DEBUG`, which belong to `phargus serve`, are ignored without a warning. When `PHARGUS_CONFIG` is set,
+`PHARGUS_OBSERVATORY`, `PHARGUS_OBSERVATORY_URL`, `PHARGUS_DEBUG` and the `PHARGUS_PHARN_*` variables of `phargus serve` are ignored without a warning. When `PHARGUS_CONFIG` is set,
 `phargus.config.json` in the working directory is not read, and a problem with the pinned file
 (including an extension other than `.json`) disables the agent like any invalid value. An invalid value disables the agent with one
 `[phargus] agent disabled: ...` line on stderr; your app keeps running. `PHARGUS_ENABLED=false`
@@ -528,8 +531,9 @@ mount path is left out of `route`; in Fastify a plugin's prefix is included. The
 [Fastify](./docs/API.md#pharn-devphargusfastify).
 
 For Hono on Node.js, `app.onError(errorHandler(routePath))`, with `errorHandler` from
-`@pharn-dev/phargus/hono` and `routePath` from `hono/route`, reports each error and adds `route` to the
-requests that fail; see [`docs/API.md`](./docs/API.md#pharn-devphargushono).
+`@pharn-dev/phargus/hono` and `routePath` from `hono/route`, reports each error, except one with a 4xx
+status, and adds `route` to the requests that fail; see
+[`docs/API.md`](./docs/API.md#pharn-devphargushono).
 
 For NestJS, on its Express or Fastify adapter, wrap the exception filter that answers with
 `exceptionFilter` from `@pharn-dev/phargus/nestjs`:
@@ -547,8 +551,8 @@ the `phargus serve` that reads the app's output: the error would be counted twic
 `captureError` accepts any value, never throws, and does nothing while the agent is not running. It never
 waits on the output, and it writes at most 10 lines a second: the rest are counted in the sample line's
 `dropped.errors`. The recipes, the Next.js one included, are in
-[`docs/API.md`](./docs/API.md#reporting-handled-errors-captureerror); each has a runnable example
-under [`examples/`](./examples/).
+[`docs/API.md`](./docs/API.md#reporting-handled-errors-captureerror); each but Hono's and NestJS's has a
+runnable example under [`examples/`](./examples/).
 
 ### Requests your app sends
 
@@ -565,7 +569,8 @@ PHARGUS_TRACEPARENT_HOSTS=orders.internal,10.0.0.7 node --import @pharn-dev/phar
 
 Requests to those hosts then carry the trace id and the span's id, and both services report one trace.
 A host is an exact name, without a port, a path or a wildcard; an IPv6 address goes in brackets
-(`[fd00::7]`); `*` alone is every host, third parties included. By default no request is changed. Phargus never replaces a `traceparent` your app set.
+(`[fd00::7]`); `*` alone is every host, third parties included. This allowlist is also the switch: it is
+empty by default, and then no request is changed. Phargus never replaces a `traceparent` your app set.
 
 `PHARGUS_OUTBOUND_TARGETS=1` also records the host and the path, without the query, of each request.
 It is off by default, because they can name your customers and internal services. What is not covered is
@@ -677,19 +682,19 @@ that name: change the dashboards and alerts that filter on `service.name=phargus
 
 Both exporters take `profile: 'default'` (the default) or `profile: 'metadata'`:
 
-| Sent                                              | `default`                              | `metadata`                                                                                                     |
-| ------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Span name                                         | method and path                        | the method, then `http.route` when it is sent                                                                  |
-| `http.request.method`                             | yes                                    | yes; anything that is not an HTTP method is `_OTHER`, in a span `HTTP`                                         |
-| `url.path` (the raw path, first 256 characters)   | yes                                    | no                                                                                                             |
-| `server.address` (the host a request was sent to) | only with `PHARGUS_OUTBOUND_TARGETS=1` | no                                                                                                             |
-| `http.route` (`/users/:id`)                       | no                                     | when the span has one ([Express, Fastify](#report-errors-your-app-handled)) that does not look private (below) |
-| Span ids, start, end, status                      | yes                                    | yes                                                                                                            |
-| `service.name`, commit (`vcs.ref.head.revision`)  | yes                                    | yes; a commit only when it is 7 to 40 hexadecimal characters                                                   |
-| `service.version`                                 | when set                               | when set, unless it looks like a random token and is not a commit                                              |
-| `service.instance.id` (metrics)                   | yes                                    | yes; one you set goes as a hash of it, unless it is a UUID of version 4, 5, 7 or 8                             |
-| `host.name`, `process.pid` (metrics)              | yes                                    | no                                                                                                             |
-| The metrics above                                 | yes                                    | yes                                                                                                            |
+| Sent                                              | `default`                              | `metadata`                                                                                                           |
+| ------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Span name                                         | method and path                        | the method, then `http.route` when it is sent                                                                        |
+| `http.request.method`                             | yes                                    | yes; anything that is not an HTTP method is `_OTHER`, in a span `HTTP`                                               |
+| `url.path` (the raw path, first 256 characters)   | yes                                    | no                                                                                                                   |
+| `server.address` (the host a request was sent to) | only with `PHARGUS_OUTBOUND_TARGETS=1` | no                                                                                                                   |
+| `http.route` (`/users/:id`)                       | no                                     | when the span has one ([framework integrations](#report-errors-your-app-handled)) that does not look private (below) |
+| Span ids, start, end, status                      | yes                                    | yes                                                                                                                  |
+| `service.name`, commit (`vcs.ref.head.revision`)  | yes                                    | yes; a commit only when it is 7 to 40 hexadecimal characters                                                         |
+| `service.version`                                 | when set                               | when set, unless it looks like a random token and is not a commit                                                    |
+| `service.instance.id` (metrics)                   | yes                                    | yes; one you set goes as a hash of it, unless it is a UUID of version 4, 5, 7 or 8                                   |
+| `host.name`, `process.pid` (metrics)              | yes                                    | no                                                                                                                   |
+| The metrics above                                 | yes                                    | yes                                                                                                                  |
 
 The span of a request your app sent is named by its method alone, without `url.path`, unless the agent ran
 with `PHARGUS_OUTBOUND_TARGETS=1`.
@@ -864,8 +869,8 @@ From the app's folder:
 node --import @pharn-dev/phargus/agent app.mjs | PHARGUS_PHARN_KEY=<key> npx phargus serve --repo-root . --repo-subdir apps/web
 ```
 
-`PHARGUS_REPO_SUBDIR` does the same, for `phargus serve`, the observatory entry and `reportNextError`
-(below). On Vercel,
+`PHARGUS_REPO_SUBDIR` does the same, for `phargus serve`, the observatory entry, `reportNextError`,
+`reportError` and `wrapHandler` (below). On Vercel,
 set it to the project's Root Directory, then look at the paths of the first error: this was not yet
 checked on a real deployment ([`docs/LIMITS.md`](./docs/LIMITS.md) section 8). Leave it unset when the root (`--repo-root`, or
 `reportNextError`'s `root`) is already the root of the repository: the folder is always added, so it

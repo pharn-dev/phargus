@@ -20,7 +20,7 @@ Status legend:
 - ✅ Zero external dependencies in the agent (Node core only; enforced by ESLint).
 - ✅ Dual package: ESM + CJS, twelve subpath exports.
 - ✅ Config via env vars (`PHARGUS_OUTPUT`, `PHARGUS_OUTPUT_MAX_BYTES`, `PHARGUS_INTERVAL_MS`,
-  `PHARGUS_QUEUE_BOUND`, `PHARGUS_SPAN_BUFFER`, `PHARGUS_ERROR_MESSAGES`, `PHARGUS_SPANS_WITH_OTEL`, `PHARGUS_TRACEPARENT_HOSTS`, `PHARGUS_OUTBOUND_TARGETS`, `PHARGUS_ENABLED`) + `phargus.config.json`, or one explicit `.json` file pinned with `PHARGUS_CONFIG`. A config file is parsed, never executed: a `phargus.config.js` is not read and gets one warning. Unknown `PHARGUS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR` and `PHARGUS_DEBUG` are ignored silently).
+  `PHARGUS_QUEUE_BOUND`, `PHARGUS_SPAN_BUFFER`, `PHARGUS_ERROR_MESSAGES`, `PHARGUS_SPANS_WITH_OTEL`, `PHARGUS_TRACEPARENT_HOSTS`, `PHARGUS_OUTBOUND_TARGETS`, `PHARGUS_ENABLED`) + `phargus.config.json`, or one explicit `.json` file pinned with `PHARGUS_CONFIG`. A config file is parsed, never executed: a `phargus.config.js` is not read and gets one warning. Unknown `PHARGUS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR`, `PHARGUS_OBSERVATORY`, `PHARGUS_OBSERVATORY_URL`, `PHARGUS_DEBUG` and `PHARGUS_PHARN_*` are ignored silently).
 - ✅ A file output has a size bound (`PHARGUS_OUTPUT_MAX_BYTES`, default 64 MiB, `0` = none): at
   the bound it is renamed to `<file>.1` and a new `0600` file is started, so at most twice the
   bound is on disk.
@@ -52,7 +52,8 @@ Status legend:
   Loopback by default; a non-loopback `--host` requires a token. ESM-only, not an `exports` subpath.
 - 🟡 Works the same locally and in production. The agent does; the dashboard needs a collector
   process (`phargus serve`, or one you wire yourself as in `examples/express-app`), and the
-  default output is the app's stdout.
+  default output is the app's stdout. Sending errors to pharn.dev needs neither: see
+  `@pharn-dev/phargus/observatory` in §4.
 - ✅ Published to npm: `@pharn-dev/phargus` (first release 0.1.0 on 2026-10-12; `CHANGELOG.md` lists every release). Changes on `main` since the latest release are under `Unreleased` in `CHANGELOG.md`; build from source to get them before the next release.
 
 ## 2. Runtime metrics (the headline diagnostics)
@@ -81,8 +82,9 @@ Status legend:
 - 🟡 Request tracing with an automatic `traceId` — **no user-code instrumentation**, powered by
   AsyncLocalStorage. Covers incoming requests to `node:http` and `node:https` servers, honouring
   an incoming W3C `traceparent`. A request aborted by the client or destroyed (a timeout) leaves a
-  span marked `aborted: true`, shown as an error in the waterfall and in OTLP. Other entry
-  points get no span. Next to an OpenTelemetry SDK no request spans are written (§1).
+  span marked `aborted: true`, shown as an error in the waterfall and in OTLP. Next to an
+  OpenTelemetry SDK no request spans are written (§1). Missing: other entry points, such as an HTTP/2
+  server or a queue consumer, get no span.
 - ✅ Outgoing HTTP requests (CORE-1134): each one the app sends with `node:http`, `node:https`, `fetch` or
   `undici` while it serves a request gets a client span under that request's span, with method, status
   and the time to the response headers. The host and the path (no query) are recorded only with
@@ -123,7 +125,8 @@ Status legend:
   `addNextServerSourceMapsToTraces` in `next.config` ships the server chunk maps (without
   `sourcesContent`) with the function, checked on a Vercel preview (`docs/LIMITS.md` section 8).
   For an app in a folder of a monorepo, `PHARGUS_REPO_SUBDIR` (or `phargus serve --repo-subdir`)
-  puts that folder before every in-app `path`, in `phargus serve` and in `reportNextError`.
+  puts that folder before every in-app `path`, in `phargus serve`, in the observatory entry and in
+  `reportNextError`, `reportError` and `wrapHandler`.
 - ✅ Handled errors: `captureError(error)`, exported from `@pharn-dev/phargus/agent`, writes the same
   `error` line with origin `handled` and the trace id of the request in progress. It accepts any
   value, never throws, is a no-op while the agent is not running, queues the line without waiting on
@@ -133,8 +136,8 @@ Status legend:
   ships a plugin; for Hono on Node.js, `@pharn-dev/phargus/hono` ships a handler for `app.onError`;
   for NestJS, `@pharn-dev/phargus/nestjs` wraps an exception filter;
   `docs/API.md` has a recipe for a Next.js `onRequestError` (with `reportNextError`). Each but Hono and NestJS has an example under
-  `examples/`. The integrations leave out an error whose `statusCode` or `status` is 400 to 499. The
-  dashboard lists handled errors with their origin.
+  `examples/`. The Express, Fastify, Hono and NestJS integrations leave out an error whose `statusCode` or
+  `status` is 400 to 499; `reportNextError` does not. The dashboard lists handled errors with their origin.
 
 ## 3. V8 / memory deep-dive
 
@@ -180,7 +183,8 @@ Status legend:
 - ✅ OTLP from the command line (CORE-1128): `phargus serve --otlp-endpoint <url>` (or
   `OTEL_EXPORTER_OTLP_ENDPOINT`, with `OTEL_EXPORTER_OTLP_HEADERS`) sends windows and spans to a backend,
   and `--otlp-observatory` (or `PHARGUS_OBSERVATORY=1`) with `PHARGUS_PHARN_KEY` sends them to pharn.dev in
-  the `metadata` profile; the key alone does not. `--otlp-endpoint` next to the opt-in is a usage error.
+  the `metadata` profile; the key alone does not. The pharn.dev address is provisional until its OTLP
+  intake exists. `--otlp-endpoint` next to the opt-in is a usage error.
   `otlp.sent` and `otlp.dropped` are on the `counts:` line.
 - ✅ Every window field but the backpressure hotspots, `dropped`, `errors`, `suspended`, `deopts` and
   `routes` exported as an OTLP metric: event loop lag and memory gauges, GC count, counts by kind and
@@ -232,7 +236,7 @@ Status legend:
   For a function without Next.js, AWS Lambda first, `wrapHandler(handler)` counts each invocation and
   reports the error it throws, and `reportError(error)` reports one the handler caught; the request is
   waited for before the handler returns, by the wrapper where there is one, since the instance is
-  frozen then (CORE-1152).
+  frozen then (CORE-1152). It was tested against a local intake, not on AWS.
 - ✅ Redacted error messages, off by default: with `PHARGUS_PHARN_MESSAGES=1`, a key and
   `PHARGUS_PHARN_CONTENT_URL`, and the app run with `PHARGUS_ERROR_MESSAGES=1`, `phargus serve` sends
   the first message of each error group in each 10 s window to that address, as OTLP log records with
@@ -328,6 +332,8 @@ Status legend:
 
 - ✅ `examples/express-app` — agent in the app, collector and dashboard in a second process.
 - ✅ `examples/fastify-app` — a Fastify app with the plugin of `@pharn-dev/phargus/fastify`.
+- ✅ `examples/nextjs-app` — a Next.js `onRequestError` hook with `reportNextError`, on a server and, in
+  `serverless/`, on a serverless function.
 - ✅ `examples/worker-pool` — Worker Threads, a heap snapshot and analysis on the analyzer pool.
 
 ## 11. Measurement
