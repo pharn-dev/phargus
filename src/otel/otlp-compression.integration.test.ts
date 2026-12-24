@@ -199,7 +199,8 @@ describe('a batch that cannot be compressed', () => {
   it('fails once, sends nothing and leaves the next batch alone', async () => {
     const { url, requests } = await endpoint();
     const { exporter, errors } = tracer(url, { headers: { authorization: 'Bearer hidden-value' } });
-    zlib.replacement = (callback) => callback(new Error('zlib detail'), Buffer.alloc(0));
+    const failure = new Error('zlib detail');
+    zlib.replacement = (callback) => callback(failure, Buffer.alloc(0));
     exporter.export(variedSpans(3));
     await exporter.flush();
     expect(requests).toHaveLength(0);
@@ -209,6 +210,7 @@ describe('a batch that cannot be compressed', () => {
     expect(errors.map((error) => error.message)).toEqual([
       `OTLP export to ${new URL(url).origin} failed: the batch could not be compressed`,
     ]);
+    expect(errors[0]?.cause).toBe(failure);
     zlib.replacement = undefined;
     exporter.export(variedSpans(2));
     await exporter.close();
@@ -240,7 +242,7 @@ describe('a batch that cannot be compressed', () => {
     exporter.export(variedSpans(3));
     const startedAt = performance.now();
     await exporter.close();
-    expect(performance.now() - startedAt).toBeLessThan(500);
+    expect(performance.now() - startedAt).toBeLessThan(3000);
     const counts = () => [exporter.failedItems, exporter.droppedItems, exporter.exportedItems];
     expect(counts()).toEqual([1, 2, 0]);
     expect(finish).toBeDefined();

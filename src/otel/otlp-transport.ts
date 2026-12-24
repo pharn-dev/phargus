@@ -93,7 +93,7 @@ async function readPartialSuccess(response: Response): Promise<number | undefine
 /**
  * Compresses one body in libuv's thread pool. Rejects when zlib fails, after `timeoutMs`, or when
  * `abort` fires, whichever is first; a result that comes later is ignored. Only the origin and a
- * fixed text appear in the message.
+ * fixed text appear in the message; zlib's own error, which never quotes the body, is the `cause`.
  */
 export async function gzipBody(
   target: OtlpTarget,
@@ -103,8 +103,8 @@ export async function gzipBody(
   const limit = createRequestSignal(target.timeoutMs, abort);
   try {
     return await new Promise<Buffer>((resolve, reject) => {
-      const fail = (message: string): void => {
-        reject(new Error(`OTLP export to ${target.origin} failed: ${message}`));
+      const fail = (message: string, options?: ErrorOptions): void => {
+        reject(new Error(`OTLP export to ${target.origin} failed: ${message}`, options));
       };
       limit.signal.addEventListener(
         'abort',
@@ -119,7 +119,7 @@ export async function gzipBody(
       );
       gzip(json, (error, body) => {
         if (error === null) resolve(body);
-        else fail('the batch could not be compressed');
+        else fail('the batch could not be compressed', { cause: error });
       });
     });
   } finally {

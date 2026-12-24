@@ -4,7 +4,10 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'bench/**/*.test.mjs'],
-    // Builds dist/ once per run when it is older than src/ (integration tests spawn the build).
+    // Builds dist/ once per run when it is older than src/, package.json or scripts/build.mjs
+    // (integration tests spawn the build).
     globalSetup: ['test/global-setup.ts'],
+    // Empty counts as unset: the developer's shell must not decide how the OTLP tests send bodies.
+    env: { OTEL_EXPORTER_OTLP_COMPRESSION: '' },
   },
 });

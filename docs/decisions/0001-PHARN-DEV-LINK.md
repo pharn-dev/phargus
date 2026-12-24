@@ -121,4 +121,7 @@ added to version 1 before this rule.
     `src/pharn/pharn-payload-v2.integration.test.ts`;
   - secrets, emails, tokens and paths planted in requests and errors, class, code and function name
     included, never sent: `src/release/privacy-markers.integration.test.ts`;
-  - HTTPS only, no redirect, the key in a header only: `src/pharn/pharn-sender.test.ts`.
+  - HTTPS only, no redirect, the key in a header only: `src/pharn/pharn-sender.test.ts`;
+  - the `user-agent` names the two versions and nothing else: `src/pharn/pharn-sender.test.ts` (the
+    header is `USER_AGENT`), `src/otel/otlp-user-agent.test.ts` and
+    `src/release/sdk-version.integration.test.ts` (what `USER_AGENT` holds).
