@@ -3,6 +3,7 @@ import {
   createRequestSignal,
   discardResponseBody,
   isRedirect,
+  parseRetryAfter,
 } from '../collector/http-response.js';
 import { isHttpsOrLoopback } from '../shared/https-or-loopback.js';
 import { markPharnKey } from '../shared/pharn-key.js';
@@ -39,6 +40,8 @@ export type PharnSendResult =
       retry: boolean;
       /** A 401 or 403: the key was refused. */
       unauthorized: boolean;
+      /** A 429's `retry-after`, in ms, when the intake sent a usable one. */
+      retryAfterMs?: number;
       reason: string;
     };
 
@@ -106,11 +109,14 @@ export function createPharnSender(options: PharnSenderOptions): PharnSender {
       // a 2xx into a failure (the same errors sent again) or a refusal into one worth another try.
       await discardResponseBody(response).catch(() => undefined);
       if (status >= 200 && status < 300) return { ok: true, status };
+      const retryAfterMs =
+        status === 429 ? parseRetryAfter(response.headers.get('retry-after')) : undefined;
       const failed = (reason: string, retry: boolean): PharnSendResult => ({
         ok: false,
         status,
         retry,
         unauthorized: status === 401 || status === 403,
+        ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
         reason: `sending to ${origin} failed: ${reason}`,
       });
       if (isRedirect(response))

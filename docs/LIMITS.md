@@ -737,16 +737,32 @@ Only the frame mapping in section 8 was checked on Vercel itself.
 - **Errors need the send to finish before the instance is suspended.** Next.js awaits
   `onRequestError` before a route handler's response, so a slow send delays the 500, and does not
   await it for a Server Component error, so the send outlives the response. `reportNextError`
-  (`@pharn-dev/phargus/pharn`, CORE-548) therefore never makes the hook wait: it hands its one
-  request to the platform's `waitUntil` (`@vercel/request-context`). Where a platform offers no
-  `waitUntil`, the request runs on its own for at most 5 s and an instance frozen first loses it.
-  It sends at most 10 errors at once per instance; an error past that is not sent. It maps its
-  frames in-process through the `.map` next to each chunk, which the function has only when
+  (`@pharn-dev/phargus/pharn`, CORE-548) therefore never makes the hook wait: it hands its
+  requests to the platform's `waitUntil` (`@vercel/request-context`). Where a platform offers no
+  `waitUntil`, a request runs on its own for at most 5 s and an instance frozen first loses it.
+  It maps its frames in-process through the `.map` next to each chunk, which the function has only when
   `addNextServerSourceMapsToTraces` ran at build time; without it every chunk frame is sent at its
   built position, flagged `unmapped` (section 8). From a Vercel
   deployment whose `VERCEL_ENV` is not `production` it sends nothing without a separate preview key.
   Checked locally under `next start` (examples/nextjs-app); the send and the mapping were also run
   on a Vercel preview (section 8).
+- **A burst of errors is counted, within limits (CORE-1142).** Each instance sends an error at once
+  and its repeats within a second as one group with their count, keeps at most 10 requests in flight,
+  and pauses after a network error, a timeout, a 5xx, a 408 or a 429: for 5 s, or for a 429's
+  `retry-after` (1 s to 60 s).
+  - **A repeat can hold the function up to 1 s longer**, plus its send, through `waitUntil`. So can an
+    error held back by the 10 requests in flight or by a pause.
+  - **Held errors can be lost.** No timer runs across a pause, so what was held waits for the first
+    error or counted request after it. An instance reclaimed before that loses it.
+  - **At most 50 different errors are held.** One past that is reported on the instance (`onError` or
+    a process warning, once per failure streak) and not sent. Its count is not sent either: the
+    payload schema has no field for it, so pharn.dev cannot tell that errors are missing.
+  - **Some failures lose the errors.** After a network error, a timeout, a 5xx, a 408 or a 429 the
+    errors of that request are held and sent again, unless 50 other errors are waiting by then: those
+    that no longer fit are lost, and the report of the failure says how many. After any other failure
+    (a redirect, a 400, a 401 or another 4xx) they are lost.
+  - **A request that timed out can be counted twice.** The instance cannot tell whether the intake
+    took it first, so its errors and counts are sent again, in a new body.
 - **Which deploys have an error rate.** One whose request counts are sent: a server piped into
   `phargus serve` with a key (section 6), and a Next.js app on a function whose code calls
   `countRequest` (`@pharn-dev/phargus/pharn`, CORE-1140). With `reportNextError` alone, in the Edge

@@ -130,6 +130,33 @@ describe('createPharnSender', () => {
   });
 
   it.each([
+    ['seconds', '7', 7000],
+    ['a passed HTTP date', 'Thu, 01 Jan 2026 00:00:00 GMT', 0],
+    ['nothing', undefined, undefined],
+    ['garbage', 'soon', undefined],
+  ])('gives a 429’s retry-after in ms: %s', async (_name, value, retryAfterMs) => {
+    intake.respond((res) => {
+      res.writeHead(429, value === undefined ? {} : { 'retry-after': value }).end();
+    });
+    const result = await createPharnSender({ key: KEY, url: intake.url }).send(PAYLOAD);
+    expect(result).toEqual({
+      ok: false,
+      status: 429,
+      retry: true,
+      unauthorized: false,
+      reason: expect.stringContaining('status 429') as string,
+      ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+    });
+  });
+
+  it('gives no retryAfterMs for a 503, whatever its retry-after', async () => {
+    intake.respond((res) => res.writeHead(503, { 'retry-after': '7' }).end());
+    const result = await createPharnSender({ key: KEY, url: intake.url }).send(PAYLOAD);
+    expect(result).toMatchObject({ ok: false, status: 503 });
+    expect(result).not.toHaveProperty('retryAfterMs');
+  });
+
+  it.each([
     { status: 307, retry: false, unauthorized: false },
     { status: 400, retry: false, unauthorized: false },
     { status: 401, retry: false, unauthorized: true },

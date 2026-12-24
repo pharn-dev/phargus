@@ -3,28 +3,26 @@ import { fileURLToPath } from 'node:url';
 import { buildErrorRecord, type ErrorFrame } from '../agent/error-record.js';
 import { mapErrorFramesInProcess } from '../analyzer/error-frames-in-process.js';
 import {
-  handToWaitUntil,
+  holdError,
+  MAX_IN_FLIGHT,
   openLink,
   PHARN_KEY_VARIABLE,
   PHARN_PREVIEW_KEY_VARIABLE,
   PHARN_URL_VARIABLE,
   report,
-  startSend,
   type InProcessOptions,
 } from './in-process.js';
 import { REPO_SUBDIR_VARIABLE, repoSubdirPrefixer } from '../shared/repo-subdir.js';
-import { toPayloadGroup, type PharnGroupInput } from './payload.js';
+import { toPayloadGroup, type PharnError } from './payload.js';
 
 // The in-process reporter of the pharn.dev link (CORE-548), for a Next.js app on a serverless
 // function: there is no pipe into `phargus serve` and no timer is guaranteed after the response, so
-// `onRequestError` builds the payload for its one error and starts one request. The hook never
-// waits on it: the promise goes to the platform's `waitUntil` when there is one, else it runs on
-// its own with a short timeout. Importing this file starts nothing: no sampler, no request tracing.
+// `onRequestError` hands its error to `in-process.ts`, which starts a request at once and counts the
+// repeats within a second into one more. The hook never waits on it: the promise goes to the
+// platform's `waitUntil` when there is one, else it runs on its own with a short timeout. Importing
+// this file starts nothing: no sampler, no request tracing.
 
-export { PHARN_KEY_VARIABLE, PHARN_PREVIEW_KEY_VARIABLE, PHARN_URL_VARIABLE };
-
-/** Sends that may be in flight at once in this process; an error past it is not sent. */
-export const MAX_IN_FLIGHT = 10;
+export { MAX_IN_FLIGHT, PHARN_KEY_VARIABLE, PHARN_PREVIEW_KEY_VARIABLE, PHARN_URL_VARIABLE };
 
 export type NextErrorReporterOptions = InProcessOptions & {
   /**
@@ -34,7 +32,6 @@ export type NextErrorReporterOptions = InProcessOptions & {
   root?: string;
 };
 
-let inFlight = 0;
 /** True after the warning about a bad `PHARGUS_REPO_SUBDIR`: it is a setting, so one is enough. */
 let subdirWarned = false;
 
@@ -110,48 +107,49 @@ function repoPaths(
   });
 }
 
+/**
+ * The error `identity` names, as it is sent: frames mapped, in-app paths from the repository's root.
+ * It reads the identity alone, so an error waiting to be sent keeps no message or stack alive.
+ */
+async function errorFrom(
+  identity: string,
+  options: NextErrorReporterOptions,
+  commit: string | undefined,
+): Promise<PharnError> {
+  const [name, code, frames] = JSON.parse(identity) as [string, string | null, ErrorFrame[]];
+  const mapped = await mappedFrames(frames, options.root ?? process.cwd(), options.onError);
+  return {
+    class: name,
+    origin: 'handled',
+    frames: repoPaths(options)(mapped),
+    ...(code === null ? {} : { code }),
+    ...(commit === undefined ? {} : { commit }),
+  };
+}
+
 function start(error: unknown, options: NextErrorReporterOptions): void {
   const link = openLink(options);
   // No key: no sender, no request, no fetch.
   if (link === undefined) return;
-  const { onError } = options;
-  if (inFlight >= MAX_IN_FLIGHT) {
-    report(`${String(MAX_IN_FLIGHT)} sends in flight; an error was not sent`, onError);
-    return;
-  }
   const record = buildErrorRecord(error, {
     origin: 'handled',
     pid: process.pid,
     timestamp: Date.now(),
   });
-  const inRepo = repoPaths(options);
-  const root = options.root ?? process.cwd();
-  const groupOf = (frames: ErrorFrame[]): PharnGroupInput => ({
-    error: {
-      class: record.class,
-      origin: record.origin,
-      frames: inRepo(frames),
-      ...(record.code === undefined ? {} : { code: record.code }),
-      ...(link.commit === undefined ? {} : { commit: link.commit }),
-    },
-    count: 1,
-    firstSeen: record.timestamp,
-    lastSeen: record.timestamp,
-  });
+  const { timestamp } = record;
   // Checked here, in the hook, so an error the payload cannot carry is reported at once and takes
   // no request counts with it. Mapping changes only the frames, which never make a group unsendable.
-  if (toPayloadGroup(groupOf(record.frames)) === undefined) {
+  if (
+    toPayloadGroup({ error: record, count: 1, firstSeen: timestamp, lastSeen: timestamp }) ===
+    undefined
+  ) {
     // The class is not quoted: it may be what looked like a secret.
-    report('an error whose class name cannot be sent was not sent', onError);
+    report('an error whose class name cannot be sent was not sent', link.onError);
     return;
   }
-  inFlight += 1;
-  const sending = startSend(link, async () => [
-    groupOf(await mappedFrames(record.frames, root, onError)),
-  ]).finally(() => {
-    inFlight -= 1;
-  });
-  handToWaitUntil(sending);
+  const identity = JSON.stringify([record.class, record.code ?? null, record.frames]);
+  const { commit } = link;
+  holdError(link, identity, timestamp, () => errorFrom(identity, options, commit));
 }
 
 /**
@@ -163,6 +161,12 @@ function start(error: unknown, options: NextErrorReporterOptions): void {
  * handed to the platform's `waitUntil` (`@vercel/request-context`) when there is one, so the
  * function is not frozen mid-send; elsewhere it runs on its own, bounded by `timeoutMs`. The requests
  * counted by `countRequest` since the last send go with it, as the payload's `traffic`.
+ *
+ * Repeats of the error within a second go in one more request, as one group with their count. At most
+ * MAX_IN_FLIGHT requests are in flight. After a network error, a timeout, a 5xx, a 408 or a 429 the
+ * errors of that request are held again and sending pauses for 5 s, or for a 429's `retry-after`
+ * (1 s to 60 s). Errors reported meanwhile, up to 50 different ones, are counted and leave with a
+ * later request: the next error's, or the next one `countRequest` counts.
  *
  * `request` and `context` are taken so the hook's arguments can be passed through; nothing of
  * them is sent (no path, header or route). Nothing is sent without a key, nor, without a preview

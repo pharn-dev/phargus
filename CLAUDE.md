@@ -115,8 +115,8 @@ phargus/
   a key is set; a collector listener that sends allow-listed error groups
   (`docs/schema/production-errors.v1.json`), plus the payload builder and sender for in-process use,
   and `reportNextError`, the in-process reporter for Next.js `onRequestError` on a serverless function
-  (one request per error, handed to `waitUntil`; importing it starts no sampler or tracing).
-  Node core only, outside the agent.
+  (an error at once and its repeats within a second as one count, handed to `waitUntil`; importing it
+  starts no sampler or tracing). Node core only, outside the agent.
 - **express** — optional. Two Express middlewares that run in the monitored process: `requestMiddleware`
   records the matched route's pattern on the request's span and errors (`route`), `errorMiddleware`
   passes errors to `captureError`. The contract for further framework integrations is in

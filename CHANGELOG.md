@@ -11,6 +11,8 @@ All notable changes to Phargus are recorded here. The format follows
 
 - `PHARGUS_SPANS_WITH_OTEL=1` (config key `spansWithOtel`, off by default) keeps Phargus's request
   spans next to an OpenTelemetry SDK (CORE-1133); see the change below.
+- `PharnSendResult.retryAfterMs`: a 429's `retry-after` in ms, when the intake sent a usable one
+  (CORE-1142).
 
 ### Changed
 
@@ -22,6 +24,12 @@ All notable changes to Phargus are recorded here. The format follows
   `createOtlpTraceExporter`; in 0.7.0 a backend that also gets the SDK's traces had each request twice.
   A provider that does not trace HTTP, such as one registered by an error tracker, has the same effect:
   set `PHARGUS_SPANS_WITH_OTEL=1` to keep Phargus's spans. Nothing changes without a registered provider.
+- `reportNextError` no longer sends one request per error (CORE-1142). Repeats of an error within 1 s
+  leave as one group with their count. An error past 10 sends in flight is no longer dropped: up to 50
+  different errors are held and leave with the next request. After a network error, a timeout, a 5xx,
+  a 408 or a 429 the errors of that request are held and sent again; they used to be lost. Sending
+  pauses first, for 5 s or for a 429's `retry-after` (1 s to 60 s). The first error, or request counted
+  with `countRequest`, after the pause sends what was held.
 
 ## [0.7.0] - 2026-12-24
 
