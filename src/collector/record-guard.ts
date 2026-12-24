@@ -6,13 +6,15 @@ import {
   type HeaderRecord,
   type SpanRecord,
 } from '../agent/span-record.js';
-import { isErrorRecord } from '../agent/error-record.js';
+import { isErrorRecord, type ErrorRecord } from '../agent/error-record.js';
 import { DeoptLine } from './deopts.js';
 import { parseErrorRecord } from './error-record.js';
 
 /**
- * Why a record was skipped: not agent data at all, agent-shaped but unusable, or a record from a
- * process other than the one this `consume()` run follows (the first `pid` it saw on any line).
+ * Why a record was skipped: not agent data at all, agent-shaped but unusable, or a sample or span
+ * from a process other than the one this `consume()` run follows (the first `pid` it saw on any
+ * line). Errors and headers of another process are used, not skipped, and so are the request counts
+ * on its samples and spans.
  */
 export type IgnoredReason = 'foreign' | 'malformed' | 'other-process';
 
@@ -22,7 +24,10 @@ export type IgnoredRecordHandler = (record: unknown, reason: IgnoredReason) => v
 /** The keys the agent always writes on a sample line and `addSample` reads. */
 const SAMPLE_KEYS = ['timestamp', 'eventLoop', 'memory', 'gc', 'backpressure'] as const;
 
-/** Distinct other pids counted for a run's warning; from this many on it says "or more". */
+/**
+ * Most other processes one run keeps apart: the pids counted for its warning, which from this many on
+ * says "or more", and the processes whose commit and request count `createRunProcesses` remembers.
+ */
 export const MAX_COUNTED_OTHER_PIDS = 1024;
 
 /** How far ahead of the collector's clock a sample's timestamp may be: 24 hours, in ms. */
@@ -234,86 +239,90 @@ function warnOtherProcesses(followed: number | undefined, others: number): void 
 }
 
 /**
- * Object-mode Transform that forwards sample records unchanged and each well-formed error line as
- * the fresh object `parseErrorRecord` builds, forwards each `DeoptLine` the decoder built, hands
- * each well-formed span to `onSpan` as the fresh object `parseSpanRecord` builds and each
- * well-formed header to `onHeader`, shows each kept sample to `onSample` before forwarding it, and
- * hands every other record to `onSkip`. A throw from any of them errors the Transform, so the
- * pipeline rejects. A span with a route template is then forwarded too, in stream order, so that it
- * is tallied in the right window; other spans and headers are not.
+ * What a guard does with each record. `other` is the writer's `pid` when it is not the process the
+ * run follows, else undefined.
+ */
+export type RecordGuardHandlers = {
+  skip(record: unknown, reason: IgnoredReason): void;
+  header(header: HeaderRecord, other: number | undefined): void;
+  sample(sample: Record<string, unknown>, other: number | undefined): void;
+  span(span: SpanRecord, other: number | undefined): void;
+  /** Returns the error to forward: with the commit of the process that wrote it. */
+  error(error: ErrorRecord, other: number | undefined): ErrorRecord;
+};
+
+/**
+ * Object-mode Transform that hands each record to its handler: a well-formed span, header or error as
+ * the fresh object its parser builds, a sample as it came, anything else to `skip`. It forwards the
+ * followed process's samples, every error `handlers.error` returns, and each `DeoptLine` the decoder
+ * built. A span with a route template is forwarded too, in stream order, so that it is tallied in the
+ * right window; other spans and headers are not. A throw from a handler errors the Transform, so the
+ * pipeline rejects.
  *
  * One guard serves one `consume()` run and follows one process: the first `pid` it sees on a
- * sample, span, error or header. Any of them with another `pid` is skipped as `other-process`;
- * samples and spans without a `pid` (an older agent) pass. When the guard is destroyed
- * (its run ended, failed or was aborted) it emits one process warning saying how many other
- * processes it skipped, if any.
+ * sample, span, error or header. Errors and headers of another process are used like its own. A
+ * sample or span of another process goes to its handler and is then skipped as `other-process`;
+ * samples and spans without a `pid` (an older agent) pass. When the guard is destroyed (its run
+ * ended, failed or was aborted) it emits one process warning saying how many other processes it
+ * skipped samples or spans from, if any.
  */
-export function createRecordGuard(
-  onSkip: (record: unknown, reason: IgnoredReason) => void,
-  onSpan: (span: SpanRecord) => void,
-  onHeader: (header: HeaderRecord) => void = () => {},
-  onSample: (sample: Record<string, unknown>) => void = () => {},
-): Transform {
+export function createRecordGuard(handlers: RecordGuardHandlers): Transform {
   let followed: number | undefined;
   const others = new Set<number>();
+
+  /** Hands one record to its handlers; returns what goes on to the windows, if anything. */
+  const handle = (chunk: unknown): unknown => {
+    const span = parseSpanRecord(chunk);
+    const header = span === undefined ? parseHeaderRecord(chunk) : undefined;
+    const error = span === undefined && header === undefined ? parseErrorRecord(chunk) : undefined;
+    if (span === undefined && header === undefined && error === undefined) {
+      const kind = classifyRecord(chunk);
+      if (kind !== 'sample') {
+        handlers.skip(chunk, kind === 'foreign' ? 'foreign' : 'malformed');
+        return undefined;
+      }
+    }
+    // Not one of the three parsed above: a sample.
+    const sample = chunk as Record<string, unknown>;
+    const pid = span?.pid ?? header?.pid ?? error?.pid ?? samplePid(sample);
+    followed ??= pid;
+    const other = pid === followed ? undefined : pid;
+    if (error !== undefined) {
+      return handlers.error(error, other);
+    }
+    if (header !== undefined) {
+      handlers.header(header, other);
+      return undefined;
+    }
+    if (span !== undefined) {
+      handlers.span(span, other);
+    } else {
+      handlers.sample(sample, other);
+    }
+    if (other !== undefined) {
+      if (others.size < MAX_COUNTED_OTHER_PIDS) {
+        others.add(other);
+      }
+      handlers.skip(chunk, 'other-process');
+      return undefined;
+    }
+    if (span !== undefined) {
+      return span.route === undefined ? undefined : span;
+    }
+    return sample;
+  };
+
   return new Transform({
     objectMode: true,
     transform(chunk: unknown, _encoding, callback): void {
-      if (chunk instanceof DeoptLine) {
-        callback(null, chunk);
-        return;
-      }
-      const span = parseSpanRecord(chunk);
-      const header = span === undefined ? parseHeaderRecord(chunk) : undefined;
-      const error =
-        span === undefined && header === undefined ? parseErrorRecord(chunk) : undefined;
-      let kind: ReturnType<typeof classifyRecord> | 'other-process' =
-        span !== undefined
-          ? 'span'
-          : header !== undefined
-            ? 'header'
-            : error !== undefined
-              ? 'error'
-              : classifyRecord(chunk);
-      if (kind !== 'foreign' && kind !== 'malformed') {
-        const pid =
-          span?.pid ?? header?.pid ?? error?.pid ?? samplePid(chunk as Record<string, unknown>);
-        followed ??= pid;
-        if (pid !== undefined && pid !== followed) {
-          kind = 'other-process';
-          if (others.size < MAX_COUNTED_OTHER_PIDS) {
-            others.add(pid);
-          }
-        }
-      }
-      if (kind === 'error') {
-        callback(null, error);
-        return;
-      }
+      let forwarded: unknown;
       try {
-        if (kind === 'sample') {
-          onSample(chunk as Record<string, unknown>);
-        } else if (kind === 'span') {
-          onSpan(span as SpanRecord);
-        } else if (kind === 'header') {
-          onHeader(header as HeaderRecord);
-        } else {
-          onSkip(chunk, kind);
-        }
+        forwarded = chunk instanceof DeoptLine ? chunk : handle(chunk);
       } catch (error) {
         callback(error instanceof Error ? error : new Error(String(error)));
         return;
       }
-      if (kind === 'sample') {
-        callback(null, chunk);
-        return;
-      }
-      // A span of another process has a route too, but `kind` is then `other-process`.
-      if (kind === 'span' && span?.route !== undefined) {
-        callback(null, span);
-        return;
-      }
-      callback();
+      callback(null, forwarded);
     },
     destroy(error, callback): void {
       if (others.size > 0) {

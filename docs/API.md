@@ -57,7 +57,10 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `ErrorFrame` — one stack frame of an error line: `file`, `line`, `column` and, when named,
   `function`
 - `ErrorOrigin` — how an error reached the agent: `uncaught`, `rejection` or `handled`
-- `ErrorRecord` — an error as it appears in the NDJSON stream (`type: "error"`). `route` is the
+- `ErrorRecord` — an error as it appears in the NDJSON stream (`type: "error"`). `causes` holds the
+  class names of the errors behind it, nearest first, at most 3: each is an error's `cause`, or the
+  first of an `AggregateError`'s `errors`. It is absent without one, and never holds a message.
+  `route` is the
   request's route template, present only when an integration recorded one (see
   [`@pharn-dev/phargus/express`](#pharn-devphargusexpress) and
   [`@pharn-dev/phargus/fastify`](#pharn-devphargusfastify))
@@ -97,8 +100,9 @@ that request's span. While an OpenTelemetry span is active, `traceId` is that sp
 
 - accepts any value and never throws. A value that is not an `Error` is recorded by its type:
   `captureError('text')` has class `string`, `captureError(undefined)` class `undefined`, a plain
-  object class `Object`. Only the value's constructor, `code`, `stack` and (with `errorMessages` on)
-  `message` are read, so a circular object is fine.
+  object class `Object`. Only the value's constructor, `code`, `stack`, `cause`, `name`, `errors` and
+  (with `errorMessages` on) `message` are read, and of at most 3 causes the constructor, `cause`,
+  `name` and `errors`, so a circular object is fine.
 - does nothing while the agent is not running: not imported, disabled (`PHARGUS_ENABLED=false`,
   `PHARGUS_OUTPUT=none`), in a worker thread, or in the first milliseconds after the import, before
   the agent has read its config and opened its output. Calling code needs no check.
@@ -117,6 +121,9 @@ that request's span. While an OpenTelemetry span is active, `traceId` is that sp
 - works from either format: a `require()`d copy reaches the agent an `import` started.
 
 The message is left out unless `errorMessages` is on, as for uncaught errors.
+
+The Express and Fastify integrations below report errors for you, except an error whose `statusCode` or
+`status` is 400 to 499. Your own `captureError` call always reports.
 
 **Express** — two middlewares from `@pharn-dev/phargus/express`, which also record the route
 template:
@@ -227,19 +234,19 @@ hook has the framework's exact signature and is called the way the framework cal
 - `NewSinceCommitAlert` — an error signature first seen on a new commit
 - `Collector` — the collector
 - `CollectorListener` — callbacks for collector events, given to `collector.subscribe()`:
-  `window`, `alert`, `span`, and `error`, called once for every error line the collector keeps (with
-  the run's commit and, with `symbolizeErrorFrames`, its symbolized frames), before it goes into a
-  window. A window lists only its first 10 errors; `error` sees all of them. `regression` is called
+  `window`, `alert`, `span`, and `error`, called once for every error line the collector keeps, from
+  every process on the stream (with the commit that process named and, with `symbolizeErrorFrames`,
+  its symbolized frames), before it goes into a window. A window lists only its first 10 errors; `error` sees all of them. `regression` is called
   after each window for which `collector.regression` holds a report, with that report. `requests` is
-  called with a `CommitRequests` each time the followed process reports requests it served. `header`
-  is called with the followed process's header line, before its samples, spans and handled errors (an
+  called with a `CommitRequests` each time a process on the stream reports requests it served.
+  `header` is called with the followed process's header line only, before its samples, spans and handled errors (an
   uncaught error can come first)
 - `CommitComparison` — one measure of a `CommitRegressionReport`: `measure`, `verdict`, `previous`
   and `current`
 - `CommitMeasure` — one commit's side of a comparison: `commit`, `value` (the median) and `windows`
 - `CommitRegressionReport` — `collector.regression`: `{ advisory: true, comparisons, routes? }`; see
   "Commit comparison" below
-- `CommitRequests` — requests served since the previous `requests` call:
+- `CommitRequests` — requests one process served since its previous report, on the commit it named:
   `{ commit?, requests, dropped }`. With an older agent, which has no request counter, they are its
   spans, and `dropped` the spans it dropped; otherwise `dropped` is 0
 - `CommitRouteReport` — the report's `routes`: `comparisons` (a `RouteComparison` each), and the
@@ -254,7 +261,9 @@ hook has the framework's exact signature and is called the way the framework cal
 - `ErrorSignatureFlag` — a known weakness of a signature: `anonymous`, `unmapped`, `no-in-app-frames`
 - `SignableError` — what `errorSignature` reads: `class` and `frames`
 - `FileSinkOptions` — options for `createFileSink`
-- `IgnoredReason` — why the collector ignored a record
+- `IgnoredReason` — why the collector ignored a record: `foreign` (not agent data), `malformed`
+  (agent-shaped but unusable) or `other-process` (a sample or span of a process other than the one
+  the windows follow; its request count, its errors and its header line are used)
 - `IgnoredRecordHandler` — a callback for ignored records
 - `NdjsonDecoder` — the NDJSON decoder
 - `NdjsonDecoderOptions` — options for `createNdjsonDecoder`: `maxLineBytes`, `onSkipped`,
@@ -346,8 +355,8 @@ rule from the command line, with unit suffixes (see the README).
 
 **New since this commit.** Besides the rules, the collector raises one alert when an error signature
 (see "Error signature" below) is seen on a commit and was not seen on the previous commit, once the
-new commit has served 100 requests (requests of the process the collector follows; tracing may be
-off). It needs no rule and no option, and goes to `collector.alerts`, the `alert` listener
+new commit has served 100 requests (tracing may be off). The commit is that of the process the
+collector follows; errors and requests of other processes count when they are on it too. It needs no rule and no option, and goes to `collector.alerts`, the `alert` listener
 and every sink, the webhook included:
 
 ```json
@@ -377,7 +386,8 @@ The collector remembers the signatures of the current commit and the previous on
   nothing; after a restart without `persist` the alert fires only once the collector has itself
   seen the commit change, and "not seen on the previous commit" means not seen since it started.
 
-A process that writes no commit, or serves no HTTP, raises none. `docs/LIMITS.md` says what one
+A followed process that writes no commit raises none, nor does a commit whose processes serve no HTTP.
+`docs/LIMITS.md` says what one
 collector cannot see.
 
 **Window rules.** Each entry in `rules` is `{ id, run(windows) }`. When a window closes, the collector
@@ -984,7 +994,8 @@ or `reportNextError` also makes every OTLP exporter in the process use its
 - `createPharnExporter` — creates the collector listener that sends each interval's error groups
 - `createPharnSender` — creates a sender that POSTs one body, for use inside the app's own process
 - `reportNextError` — reports one error from Next.js `onRequestError` in the app's own process (a
-  serverless function): builds its payload and starts one request, handed to `waitUntil`
+  serverless function): starts one request, handed to `waitUntil`; its repeats within a second go in
+  one more, with their count
 
 **Types**
 
@@ -1000,7 +1011,8 @@ or `reportNextError` also makes every OTLP exporter in the process use its
 - `PharnPayloadGroup` — one group as sent
 - `PharnPayloadTraffic` — one commit's requests as sent: `{ commit?, requests, dropped, lowerBound? }`
 - `PharnTrafficInput` — one commit's requests for `buildPharnPayload`: `{ commit?, requests, dropped }`
-- `PharnSendResult` — how one request ended
+- `PharnSendResult` — how one request ended; `retryAfterMs` is a 429's `retry-after`, when it sent a
+  usable one
 - `PharnSender` — the sender: `origin` and `send(payload, signal?)`
 - `PharnSenderOptions` — options for `createPharnSender`
 
@@ -1125,12 +1137,12 @@ object:
   function name that looks like a random token (20 or more letters and digits in a row, with digits
   in at least two places, that are not words and numbers such as `Base64ToUtf8ConversionError`) is
   treated as outside its grammar. The check does not cover frame paths.
-- The message, the stack text, `traceId`, `pid`, `route`, request paths, variable values and an
+- The message, the stack text, `causes`, `traceId`, `pid`, `route`, request paths, variable values and an
   environment name are never sent: they are not on the allow-list, whatever `PHARGUS_ERROR_MESSAGES` says.
   The signature's `flags` are not sent either; a receiver can tell an `unmapped` frame from the
   frame itself.
-- `traffic` (optional) holds, per commit, counts only: `requests`, the HTTP requests the followed
-  process served, and `dropped`, always 0 with an agent that counts its requests. With an older
+- `traffic` (optional) holds, per commit, counts only: `requests`, the HTTP requests served by every
+  process on the stream, the same processes the errors come from, and `dropped`, always 0 with an agent that counts its requests. With an older
   agent they are the spans received and the spans dropped because the agent's span buffer or output
   queue was full, with `lowerBound: true` when `dropped` is above 0 (the commit served at least
   `requests` requests). No path, method or status is sent. A commit with no request data in the
@@ -1145,8 +1157,8 @@ version 2. `groups` and `traffic` are those of version 1; three things differ:
 
 - `batchId` — 32 random hex characters, made with the body and derived from nothing. Every attempt to
   send that body carries the same one, so a receiver drops a second body with a `batchId` it already
-  has. Counts put back after a failed `countRequest` send leave later in a new body, with a new
-  `batchId`.
+  has. Errors and counts that `reportNextError` or `countRequest` puts back after a failed send leave
+  later in a new body, with a new `batchId`.
 - `sdk` — what built the body: `{ "name": "phargus", "version": "…" }`, this package's version.
 - `runtime.version` — the app's Node.js version: from the agent's header line in a collector, the
   process's own in `reportNextError` and `countRequest`. It is absent when the sender does not know it
@@ -1156,26 +1168,28 @@ version 2. `groups` and `traffic` are those of version 1; three things differ:
 
 **`createPharnSender({ key, url?, timeoutMs? })`** sends one body with `send(payload, signal?)`:
 one POST, no retry, no redirect followed, and a promise that never rejects and resolves with
-`{ ok: true, status }` or `{ ok: false, status?, retry, unauthorized, reason }`. It is the piece an
-in-process reporter uses where there is no pipe into `phargus serve` (a serverless function): build
-the body with `buildPharnPayload`, call `send`, and hand the promise to the platform's `waitUntil`
-so the instance is not frozen mid-request. `reportNextError` does exactly that for Next.js. Every
-request to pharn.dev carries `user-agent: phargus/<version> node/<version>`; the body is not compressed.
+`{ ok: true, status }` or `{ ok: false, status?, retry, unauthorized, retryAfterMs?, reason }`. It is
+the piece an in-process reporter uses where there is no pipe into `phargus serve` (a serverless
+function): build the body with `buildPharnPayload`, call `send`, and hand the promise to the
+platform's `waitUntil` so the instance is not frozen mid-request. `reportNextError` does exactly
+that for Next.js. Every request to pharn.dev carries `user-agent: phargus/<version> node/<version>`;
+the body is not compressed.
 
 **`reportNextError(error, request?, context?, options?)`** reports one error from Next.js's
 `onRequestError` hook inside the app's own process, for a serverless function (Vercel and the
 like), where there is no pipe into `phargus serve` and no timer is guaranteed after the response.
-It builds the payload for that one error (origin `handled`, count 1, through the same allow-list
-as above) and starts one request. It returns `undefined` at once and never throws; the hook must
-not await anything for it, because Next.js awaits `onRequestError` before a route handler's 500.
-The request is handed to the platform's `waitUntil`, read the way `@vercel/functions` reads it
+It builds the payload for that error (origin `handled`, through the same allow-list as above) and
+starts one request; repeats of the error go in a later one ("Bursts" below). It returns `undefined`
+at once and never throws; the hook must not await anything for it, because Next.js awaits
+`onRequestError` before a route handler's 500. The request is handed to the platform's `waitUntil`,
+read the way `@vercel/functions` reads it
 (`globalThis[Symbol.for('@vercel/request-context')]?.get?.()?.waitUntil?.(promise)`, no dependency),
 so the function is not frozen mid-send; where there is none, it runs on its own, bounded by
-`timeoutMs`. It starts on the next turn of the event loop, so not even the first `fetch` call runs
-inside the hook. Importing `@pharn-dev/phargus/pharn` starts no sampler and no request tracing (only
-`@pharn-dev/phargus/agent` does), so on a function the reporter costs nothing until a request
-fails. `request` and `context` are accepted so the hook's arguments pass straight through; nothing
-of them is sent (no path, header or route). Covered by
+`timeoutMs` for each request. It starts on the next turn of the event loop, so not even the first
+`fetch` call runs inside the hook. Importing `@pharn-dev/phargus/pharn` starts no sampler and no
+request tracing (only `@pharn-dev/phargus/agent` does), so on a function the reporter costs nothing
+until a request fails. `request` and `context` are accepted so the hook's arguments pass straight
+through; nothing of them is sent (no path, header or route). Covered by
 [`examples/nextjs-app`](../examples/nextjs-app/README.md#on-a-serverless-function):
 
 ```ts
@@ -1218,9 +1232,27 @@ sent with its source path and line (`lib/thrower.ts`, line 3), which needs
 `addNextServerSourceMapsToTraces` in `next.config` (see "Error frames on a serverless function"
 under the collector); any other frame is sent at its built position (a Next.js chunk such as
 `.next/server/chunks/ssr/[root-of-the-server]__….js`, line 1) with `unmapped: true`, never a guessed
-source line. At most 10 error sends are in flight in one process; an
-error past that is not sent, and reported through `onError`. The requests counted by `countRequest`
-and not yet sent go with the error, as the payload's `traffic`.
+source line. The requests counted by `countRequest` and not yet sent go with the error, as the
+payload's `traffic`.
+
+**Bursts.** Each instance limits what it sends:
+
+- The first error of a kind (one class, code and stack) leaves at once. Its repeats leave together
+  when the running second ends, as one group with their `count`, `firstSeen` and `lastSeen`. The
+  promise handed to `waitUntil` for a repeat lasts until then. The second is one per instance and
+  starts with the first error after the last one ended, so an error first seen late in it has a
+  shorter one. A request that leaves earlier, for another error, takes the repeats counted so far.
+- At most 10 requests are in flight. An error past that is held and counted, and leaves with the next
+  request.
+- After a network error, a timeout, a 5xx, a 408 or a 429 the errors of that request are held again,
+  and nothing is sent for 5 s, request counts included. A 429's usable `retry-after` replaces the
+  5 s: at least 1 s, at most 60 s. No timer runs for the pause: what was held leaves with the first
+  error reported or request counted after it. If the second after an earlier error is still running,
+  a counted request leaves it to that second's end.
+- At most 50 different errors are held at once. One past that is not sent, and is reported through
+  `onError` like any failure.
+- After any other failure (a redirect, a 400, a 401 or another 4xx) the errors of that request are not
+  sent again, and sending does not pause.
 
 **`countRequest()`** counts one request the function instance serves. Without it pharn.dev gets errors
 from a serverless function but cannot tell "no errors since the deploy" from "no requests". Call it
@@ -1240,7 +1272,8 @@ export async function GET(): Promise<Response> {
 - It is synchronous, never throws, starts no timer and makes no network request of its own per call.
   The count leaves with the next `reportNextError`, or on its own when a request is counted a minute
   or more after the first unsent one: at most one such request a minute, handed to `waitUntil` like
-  an error's.
+  an error's. When errors wait after a pause ("Bursts" above), the first request counted after it
+  sends them, with the count.
 - Two calls in one request count it twice, and the error rate reads low. A Server Action that calls
   `revalidatePath` or sets a cookie renders its page again in the same request, so leave the call
   out of that action when the page has it.
@@ -1251,8 +1284,10 @@ export async function GET(): Promise<Response> {
   called; nothing is counted during `next build` either.
 - The count belongs to the instance, whichever copy of the module a bundler gave each route.
 - After a network error, a timeout, a 5xx, a 408 or a 429 the counts go with a later send. Any
-  other failure loses them. A failure is a process warning, once until a send succeeds;
-  `reportNextError`'s `onError` is not called for it.
+  other failure loses them. A failed send of counts is a process warning, once until a send succeeds;
+  `reportNextError`'s `onError` is not called for it. When a counted request sends errors that waited
+  after a pause, a failure goes to the `onError` those errors were reported with, unless the counts
+  were due on their own by then (a minute after the first unsent one): then it is a process warning.
 - Node.js runtime only. Do not use it in an app whose output goes to `phargus serve` with a key: its
   requests would be counted twice.
 
@@ -1317,18 +1352,12 @@ to Express's default one. The rules of [`captureError`](#reporting-handled-error
 at most 10 handled error lines per second, and the same error object once per request or
 `runWithTrace` call.
 
-Every error that reaches the middleware is reported, those that end as a 4xx included. They share the
-10 lines a second, so a burst of bad requests can push out a 500 (counted in `dropped.errors`). To
-leave them out, register this instead:
-
-```js
-app.use((err, req, res, next) =>
-  err.status >= 400 && err.status < 500 ? next(err) : errorMiddleware(err, req, res, next),
-);
-```
-
-It goes by `err.status`, so it also leaves out an error that carries a 4xx status from an upstream
-call, even if your app answers 500.
+An error whose `status` or `statusCode` is an integer from 400 to 499 is left out: a body that
+`express.json()` cannot parse, a 404 made with `http-errors`. Any client can cause these, and they would
+use up the 10 lines a second that your 500s need. An error that carries a 4xx status from an upstream
+call (an HTTP client's error, an SDK's) is left out too, even if your app answers 500: call
+`captureError(err)` yourself for one you want reported. An error with no status of its own is reported,
+also when your app answers it with a 4xx. The span keeps the status code either way.
 
 **The route template.** `route` is the path of the matched route as your code declares it
 (`req.route.path`), cut to 256 characters. It is absent when no route matched, or when the path is not
@@ -1400,33 +1429,40 @@ is still reported, with its route.
 
 **Errors.** A handler that throws, one whose promise rejects and `reply.send(error)` each give one
 `error` line with origin `handled`, the request's `traceId` and its `route`. So does every other error
-Fastify passes to `onError` hooks: one from another hook, a failed schema validation, a body it cannot
-parse. The response does not change: your error handler, or Fastify's default one, gets the same error.
+Fastify passes to `onError` hooks, such as one from another hook, unless it has a 4xx status (below).
+The response does not change: your error handler, or Fastify's default one, gets the same error.
 The rules of [`captureError`](#reporting-handled-errors-captureerror) apply: at most 10 handled error
 lines per second, and the same error object once per request or `runWithTrace` call.
 
-Errors that end as a 4xx are included. They share the 10 lines a second, so a burst of bad requests can
-push out a 500 (counted in `dropped.errors`).
+An error whose `statusCode` or `status` is an integer from 400 to 499 is left out: a failed schema
+validation, a body Fastify cannot parse, an unknown content type, a 404 made with `http-errors`. Any
+client can cause these, and they would use up the 10 lines a second that your 500s need. An error that
+carries a 4xx status from an upstream call (an HTTP client's error, an SDK's) is left out too, even if
+your app answers 500: call `captureError(error)` yourself for one you want reported. An error with no
+status of its own is reported whatever the reply's status, as in
+`reply.code(400).send(new Error('bad id'))`. The span keeps the status code either way.
 
 Fastify does not pass these to `onError`, so they are not reported:
 
 - an error your own error handler throws; the error it was handling is reported
-- an error thrown after the response was sent
+- an error thrown after the response was sent, or in an `onResponse` hook
+- a stream sent with `reply.send(stream)` that fails after its first bytes went out: the client's read
+  fails and the span is marked `aborted`. A stream that fails before any byte is sent is reported
 - a plain object sent with an error status, as in `reply.code(400).send({ error: 'bad id' })`
 
 **The route template.** `route` is the URL of the matched route as your code declares it, with the
 prefixes of the plugins around it (`request.routeOptions.url`), cut to 256 characters. It is absent when
 no route matched:
 
-| Case                                                                                                                          | `route`                                                        |
-| ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `app.get('/users/:id')`                                                                                                       | `/users/:id`                                                   |
-| `app.get('/:id')` in a plugin with the prefix `/users`                                                                        | `/users/:id`                                                   |
-| `app.get('/orders/:orderId')` in a plugin with the prefix `/users/:userId`                                                    | `/users/:userId/orders/:orderId`                               |
-| `app.get('/')` in a plugin with the prefix `/v1`                                                                              | `/v1`, for a request to `/v1/` too                             |
-| `app.get('/files/*')`, `app.get('/posts/:id?')`, `app.get('/orders/:id(^[0-9]+$)')`                                           | as declared                                                    |
-| An automatic `HEAD` answer                                                                                                    | that of the `GET` route                                        |
-| A 404 where no route matched, a path that has only a route of another method, `reply.callNotFound()`, a URL that is malformed | absent, also when your own not-found handler answers or throws |
+| Case                                                                                                                          | `route`                                                                 |
+| ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `app.get('/users/:id')`                                                                                                       | `/users/:id`                                                            |
+| `app.get('/:id')` in a plugin with the prefix `/users`                                                                        | `/users/:id`                                                            |
+| `app.get('/orders/:orderId')` in a plugin with the prefix `/users/:userId`                                                    | `/users/:userId/orders/:orderId`                                        |
+| `app.get('/')` in a plugin with the prefix `/v1`                                                                              | `/v1`, for a request to `/v1/` too (on Fastify 4 that one reads `/v1/`) |
+| `app.get('/files/*')`, `app.get('/posts/:id?')`, `app.get('/orders/:id(^[0-9]+$)')`                                           | as declared                                                             |
+| An automatic `HEAD` answer                                                                                                    | that of the `GET` route                                                 |
+| A 404 where no route matched, a path that has only a route of another method, `reply.callNotFound()`, a URL that is malformed | absent, also when your own not-found handler answers or throws          |
 
 The plugin never reads `request.url`, `request.originalUrl` or `request.params`, so `route` holds no
 value from the request, unless your code declares a route from request text. The span still has the raw
@@ -1434,6 +1470,13 @@ value from the request, unless your code declares a route from request text. The
 
 **Where it goes.** As with [the Express middlewares](#pharn-devphargusexpress).
 
-CI tests Fastify 5; Fastify 4 was checked by hand, on 4.10.0 and 4.29.1. Before 4.10 Fastify has no
-`request.routeOptions`: errors are reported, without a `route`. [`LIMITS.md`](./LIMITS.md) section 3
-says what a route template cannot tell you.
+CI tests Fastify 5 (5.12.10). The plugin's tests were also run once by hand, not in CI, on three
+releases of Fastify 4, whose types accept the plugin too (checked on 4.29.1 and 4.10.0):
+
+- 4.29.1: as on Fastify 5, except the `/v1/` row above
+- 4.10.0: as on 4.29.1. One response differs, which is Fastify's own doing: when an error handler throws
+  another error, 4.10 answers with the first error's body. The plugin still reports one error
+- 4.9.2: errors are reported with the request's `traceId`, but no span and no error has a `route`:
+  `request.routeOptions` came with 4.10
+
+[`LIMITS.md`](./LIMITS.md) section 3 says what a route template cannot tell you.

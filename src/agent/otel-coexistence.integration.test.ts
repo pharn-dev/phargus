@@ -11,12 +11,14 @@ afterAll(cleanup, 60_000);
 const dir = tempDir('phargus-otel-');
 const AGENT = join(repoRoot, 'dist', 'cjs', 'agent', 'auto.js');
 const OTEL_SDK = join(repoRoot, 'src', 'agent', 'fixtures', 'otel-sdk.cjs');
+const FAILING_WORKER = join(repoRoot, 'src', 'agent', 'fixtures', 'failing-worker.cjs');
 
-// Four requests, then, once the agent has had time to write their spans, one that ends the process.
+// Five requests, then, once the agent has had time to write their spans, one that ends the process.
 const APP = `
 const { readFileSync } = require('node:fs');
 const { get } = require('node:http');
 const { setTimeout: delay } = require('node:timers/promises');
+const { Worker } = require('node:worker_threads');
 const express = require('express');
 const { captureError } = require('@pharn-dev/phargus/agent');
 const { errorMiddleware, requestMiddleware } = require('@pharn-dev/phargus/express');
@@ -52,6 +54,11 @@ app.get('/late', (req, res, next) => {
   req.resume();
   req.on('end', () => next(new SyntaxError('late')));
 });
+app.get('/worker', (req, res) => {
+  const worker = new Worker(${JSON.stringify(FAILING_WORKER)});
+  worker.on('error', () => res.end('ok'));
+  worker.postMessage('fail');
+});
 app.get('/crash', () => {
   setImmediate(() => {
     throw new EvalError('crash');
@@ -69,7 +76,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       }).on('error', reject);
     });
   await nextSamples(1);
-  for (const path of ['/ok', '/captured', '/thrown', '/late']) await send(path);
+  for (const path of ['/ok', '/captured', '/thrown', '/late', '/worker']) await send(path);
   // A tick writes its sample before its spans, so the spans of the last request are written by the
   // time the second sample is.
   await nextSamples(2);
@@ -77,11 +84,12 @@ const server = app.listen(0, '127.0.0.1', async () => {
 });
 `;
 
-const PATHS = ['/ok', '/captured', '/thrown', '/late', '/crash'];
+const PATHS = ['/ok', '/captured', '/thrown', '/late', '/worker', '/crash'];
 const ERROR_CLASSES: Record<string, string> = {
   '/captured': 'RangeError',
   '/thrown': 'TypeError',
   '/late': 'SyntaxError',
+  '/worker': 'URIError',
   '/crash': 'EvalError',
 };
 
@@ -173,6 +181,7 @@ describe('the agent beside an OpenTelemetry SDK (CORE-1133)', () => {
         expect(errorOf(path)?.['traceId'], path).toBe(otelIdOf(path));
       }
       expect(errorOf('/thrown')).toMatchObject({ origin: 'handled', route: '/thrown' });
+      expect(errorOf('/worker')).toMatchObject({ origin: 'uncaught' });
       expect(errorOf('/crash')).toMatchObject({ origin: 'uncaught' });
     }, 60_000);
 
@@ -193,7 +202,13 @@ describe('the agent beside an OpenTelemetry SDK (CORE-1133)', () => {
     const idOf = (path: string): unknown =>
       spans.find((span) => span['path'] === path)?.['traceId'];
     // The request that crashed the process never finished, so it has no span.
-    expect(spans.map((span) => span['path'])).toEqual(['/ok', '/captured', '/thrown', '/late']);
+    expect(spans.map((span) => span['path'])).toEqual([
+      '/ok',
+      '/captured',
+      '/thrown',
+      '/late',
+      '/worker',
+    ]);
     expect(idOf('/thrown')).toBe(otelIdOf('/thrown'));
     expect(errorOf('/thrown')?.['traceId']).toBe(otelIdOf('/thrown'));
     // Nothing asked for the id of this request, so its span still has the one Phargus gave it.

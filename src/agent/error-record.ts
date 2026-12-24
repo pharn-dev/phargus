@@ -45,6 +45,11 @@ export type ErrorRecord = {
   origin: ErrorOrigin;
   /** The constructor's name (`TypeError`, a subclass's name), or the `typeof` of a non-object. */
   class: string;
+  /**
+   * The class names of the errors behind this one, nearest first, at most MAX_ERROR_CAUSES: each
+   * link is an error's `cause`, or the first of an `AggregateError`'s `errors`. Absent without one.
+   */
+  causes?: string[];
   /** The error's own `code`, only when it is a string of letters, digits and `_`. */
   code?: string;
   /** The message, cut to MAX_ERROR_MESSAGE_LENGTH; written only when error messages are on. */
@@ -79,6 +84,9 @@ export const MAX_ERROR_MESSAGE_LENGTH = 1024;
 
 /** Longest class name kept, in UTF-16 code units. */
 export const MAX_ERROR_CLASS_LENGTH = 128;
+
+/** Causes kept from one error's chain. */
+export const MAX_ERROR_CAUSES = 3;
 
 /** A `code` the record keeps: letters, digits and `_`, at most 64 of them. */
 export const ERROR_CODE_PATTERN = /^[A-Za-z0-9_]{1,64}$/;
@@ -196,6 +204,39 @@ function className(value: unknown): string {
   }
 }
 
+function isObject(value: unknown): value is object {
+  return (typeof value === 'object' && value !== null) || typeof value === 'function';
+}
+
+/**
+ * The error behind `value`: its `cause`, else the first of an `AggregateError`'s `errors`. Matched by
+ * `name`, not by class: an aggregate that crossed a worker or realm boundary is another class here.
+ */
+function nextCause(value: unknown): unknown {
+  if (!isObject(value)) {
+    return undefined;
+  }
+  const cause = read(value, 'cause') ?? undefined;
+  if (cause !== undefined || read(value, 'name') !== 'AggregateError') {
+    return cause;
+  }
+  const errors = read(value, 'errors');
+  return isObject(errors) ? (read(errors, '0') ?? undefined) : undefined;
+}
+
+/** The class names along `value`'s cause chain, up to MAX_ERROR_CAUSES or a value already seen. */
+function causeClasses(value: unknown): string[] {
+  const classes: string[] = [];
+  const seen = new Set<unknown>([value]);
+  let cause = nextCause(value);
+  while (cause !== undefined && !seen.has(cause) && classes.length < MAX_ERROR_CAUSES) {
+    classes.push(className(cause));
+    seen.add(cause);
+    cause = nextCause(cause);
+  }
+  return classes;
+}
+
 export type BuildErrorRecordOptions = {
   origin: ErrorOrigin;
   pid: number;
@@ -210,21 +251,23 @@ export type BuildErrorRecordOptions = {
 
 /**
  * The error line for a thrown or rejected value of any type. Never throws: a property that cannot
- * be read is left out. Reads `constructor`, `code`, `stack` and, only with `includeMessage`,
- * `message`; never calls `Error.prepareStackTrace` or anything else on the value.
+ * be read is left out. Reads `constructor`, `code`, `stack`, `cause`, `name`, `errors` and, only with
+ * `includeMessage`, `message`; of a cause only its class name is kept. Never calls
+ * `Error.prepareStackTrace` or anything else on the value.
  */
 export function buildErrorRecord(value: unknown, options: BuildErrorRecordOptions): ErrorRecord {
-  const isObject = (typeof value === 'object' && value !== null) || typeof value === 'function';
-  const code = isObject ? read(value, 'code') : undefined;
+  const code = isObject(value) ? read(value, 'code') : undefined;
   const message =
-    options.includeMessage !== true ? undefined : isObject ? read(value, 'message') : value;
-  const stack = isObject ? read(value, 'stack') : undefined;
+    options.includeMessage !== true ? undefined : isObject(value) ? read(value, 'message') : value;
+  const stack = isObject(value) ? read(value, 'stack') : undefined;
+  const causes = causeClasses(value);
   return {
     type: ERROR_RECORD_TYPE,
     pid: options.pid,
     timestamp: options.timestamp,
     origin: options.origin,
     class: className(value),
+    ...(causes.length === 0 ? {} : { causes }),
     ...(typeof code === 'string' && ERROR_CODE_PATTERN.test(code) ? { code } : {}),
     ...(typeof message === 'string' ? { message: cut(message, MAX_ERROR_MESSAGE_LENGTH) } : {}),
     ...(options.traceId === undefined ? {} : { traceId: options.traceId }),

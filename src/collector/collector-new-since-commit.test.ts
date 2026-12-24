@@ -213,6 +213,117 @@ describe('a new-since-commit alert', () => {
     ]);
   });
 
+  describe('with other processes on the stream (CORE-1127)', () => {
+    const OTHER_PID = PID + 1;
+    const counted = (pid: number, timestamp: number, requests: number): unknown => ({
+      ...makeSample(timestamp),
+      pid,
+      requests,
+    });
+    const by = (pid: number, line: Record<string, unknown>): unknown => ({ ...line, pid });
+
+    it('requests and errors of a process on the same commit count towards the followed one’s', async () => {
+      const c = collector();
+      await c.consume(Readable.from(capture(COMMIT_A, 10_000, ['known'])));
+      await c.consume(
+        Readable.from([
+          { type: 'header', pid: PID, commit: COMMIT_B },
+          { type: 'header', pid: OTHER_PID, commit: COMMIT_B },
+          counted(PID, 20_100, 40),
+          counted(OTHER_PID, 20_200, NEW_SINCE_COMMIT_MIN_REQUESTS - 40),
+          by(OTHER_PID, error('fresh', 20_300)),
+          counted(PID, 21_100, 40),
+        ]),
+      );
+      expect(newSince(c.alerts.snapshot())).toMatchObject([
+        {
+          signature: signatureOf('fresh'),
+          commit: COMMIT_B,
+          previousCommit: COMMIT_A,
+          requests: NEW_SINCE_COMMIT_MIN_REQUESTS,
+        },
+      ]);
+    });
+
+    it('a process on another commit raises nothing and does not start the memory over', async () => {
+      const c = collector();
+      await c.consume(Readable.from(capture(COMMIT_A, 10_000, ['known'])));
+      // A rolling restart: the followed process is on B, the other one moves on to C between its lines.
+      await c.consume(
+        Readable.from([
+          { type: 'header', pid: PID, commit: COMMIT_B },
+          { type: 'header', pid: OTHER_PID, commit: COMMIT_C },
+          counted(PID, 20_100, NEW_SINCE_COMMIT_MIN_REQUESTS - 1),
+          counted(OTHER_PID, 20_200, 5 * NEW_SINCE_COMMIT_MIN_REQUESTS),
+          by(OTHER_PID, error('only-on-c', 20_300)),
+          error('fresh', 20_400),
+          counted(PID, 20_500, NEW_SINCE_COMMIT_MIN_REQUESTS),
+          counted(PID, 21_100, NEW_SINCE_COMMIT_MIN_REQUESTS),
+        ]),
+      );
+      expect(newSince(c.alerts.snapshot())).toMatchObject([
+        {
+          signature: signatureOf('fresh'),
+          commit: COMMIT_B,
+          previousCommit: COMMIT_A,
+          requests: NEW_SINCE_COMMIT_MIN_REQUESTS,
+        },
+      ]);
+    });
+
+    it('an error restored from a window of another commit is not remembered on the window’s', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'phargus-new-since-commit-'));
+      dirs.push(dir);
+      const persist = { path: join(dir, 'windows.ndjson'), maxBytes: 1_000_000 };
+
+      const before = collector({ persist });
+      await before.consume(
+        Readable.from([
+          ...capture(COMMIT_A, 10_000, ['known']),
+          { type: 'header', pid: OTHER_PID, commit: COMMIT_B },
+          by(OTHER_PID, error('fresh', 12_200)),
+        ]),
+      );
+      await before.close();
+      const [last] = before.windows.snapshot().slice(-1);
+      expect([last?.commit, last?.errors?.items[0]?.commit]).toEqual([COMMIT_A, COMMIT_B]);
+
+      // On B it is new: the restored window lists it, but as B's error, not as one A had too.
+      const restarted = collector({ persist });
+      await restarted.consume(Readable.from(capture(COMMIT_B, 20_000, ['known', 'fresh'])));
+      await restarted.close();
+      expect(newSince(restarted.alerts.snapshot()).map((a) => a.signature)).toEqual([
+        signatureOf('fresh'),
+      ]);
+    });
+
+    it('an error restored from a process that named no commit is not remembered on the window’s', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'phargus-new-since-commit-'));
+      dirs.push(dir);
+      const persist = { path: join(dir, 'windows.ndjson'), maxBytes: 1_000_000 };
+
+      const before = collector({ persist });
+      await before.consume(
+        Readable.from([
+          ...capture(COMMIT_A, 10_000, ['known']),
+          // This process wrote no header line.
+          by(OTHER_PID, error('fresh', 12_200)),
+        ]),
+      );
+      await before.close();
+      const [last] = before.windows.snapshot().slice(-1);
+      expect(last?.commit).toBe(COMMIT_A);
+      expect(last?.errors?.items.map((item) => item.commit)).toEqual([undefined]);
+
+      const restarted = collector({ persist });
+      await restarted.consume(Readable.from(capture(COMMIT_B, 20_000, ['known', 'fresh'])));
+      await restarted.close();
+      expect(newSince(restarted.alerts.snapshot()).map((a) => a.signature)).toEqual([
+        signatureOf('fresh'),
+      ]);
+    });
+  });
+
   it('carries no message and no path, and goes through every sink, the webhook included', async () => {
     const bodies: string[] = [];
     const server = createServer((request, response) => {

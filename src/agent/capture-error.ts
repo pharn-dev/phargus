@@ -36,9 +36,29 @@ export function captureError(error: unknown): void {
  * (the object the HTTP server emitted). The line belongs to that request's trace, whatever
  * async context the framework reports from. Once the request's span is written, the current trace is
  * used. An agent of an older version ignores `request`.
+ * A client error (`isClientError`) is left out: any client can cause those at will, and they would use
+ * up the lines a second that server errors need.
  */
 export function captureRequestError(error: unknown, request: object): void {
-  send(error, request);
+  if (!isClientError(error)) {
+    send(error, request);
+  }
+}
+
+/**
+ * Whether the error's `statusCode` or `status` is an integer from 400 to 499. Express and Fastify
+ * take the status of their default answer from these.
+ */
+function isClientError(error: unknown): boolean {
+  try {
+    const { statusCode, status } = error as { statusCode?: unknown; status?: unknown };
+    return [statusCode, status].some(
+      (code) => typeof code === 'number' && Number.isInteger(code) && code >= 400 && code <= 499,
+    );
+  } catch {
+    // `null` and `undefined` have no properties, and a getter or a Proxy can throw: report those.
+    return false;
+  }
 }
 
 function send(error: unknown, request?: object): void {

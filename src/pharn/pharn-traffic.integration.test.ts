@@ -265,7 +265,7 @@ describe('the pharn.dev export carries per-commit request counts (CORE-527)', ()
     expect(collector.ignored).toBe(0);
   });
 
-  it('CORE-1139: two real processes on one stream: requests and errors are both counted for the followed pid only', async () => {
+  it('CORE-1127: two real processes on one stream: requests and errors are both counted for both, spans are kept for the followed pid only', async () => {
     const dir = tempDir('phargus-pharn-two-pids-');
     const app = join(dir, 'app.mjs');
     writeFileSync(
@@ -346,8 +346,8 @@ describe('the pharn.dev export carries per-commit request counts (CORE-527)', ()
 
     const [body] = bodies();
     expect(schemaErrors(body)).toEqual([]);
-    expect(body?.traffic).toEqual([{ commit: COMMIT_A, requests: 3, dropped: 0 }]);
-    expect(body?.groups.map((group) => group.count)).toEqual([3]);
+    expect(body?.traffic).toEqual([{ commit: COMMIT_A, requests: 8, dropped: 0 }]);
+    expect(body?.groups.map((group) => group.count)).toEqual([8]);
     expect(collector.spans.snapshot().map((span) => span.pid)).toEqual([
       followed,
       followed,
@@ -356,7 +356,13 @@ describe('the pharn.dev export carries per-commit request counts (CORE-527)', ()
     expect(skipped.filter((s) => (s as string[])[0] === 'span')).toEqual(
       Array.from({ length: 5 }, () => ['span', 'other-process']),
     );
-    expect(collector.ignored).toBe(lines.filter((line) => line['pid'] === other).length);
+    // Its errors and its header line are used, not skipped.
+    expect(collector.ignored).toBe(
+      lines.filter((line) => line['pid'] === other).length -
+        count('error', other) -
+        count('header', other),
+    );
+    expect(count('header', other)).toBe(1);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]?.[0])).toContain(
       'skipped samples and spans from 1 other process',

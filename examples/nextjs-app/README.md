@@ -10,7 +10,7 @@ the agent in the Node.js runtime, and `onRequestError` hands every error Next ca
 request to `captureError`, which records it as an `error` line with origin `handled` and the trace id
 of the request.
 
-The example does not install Next: the repository adds no dependency for examples.
+The example for this recipe does not install Next:
 [`server.mjs`](./server.mjs) stands in for the Next.js server. It sets `NEXT_RUNTIME=nodejs`, calls
 `register()` before serving, and when its route handler (`GET /api/boom`) throws it awaits
 `onRequestError(error)`, then answers 500. Next also passes the request and the route context; the
@@ -79,9 +79,10 @@ export async function GET(): Promise<Response> {
 - In a monorepo, set `PHARGUS_REPO_SUBDIR` to the app's folder in the repository, the project's Root
   Directory on Vercel (`apps/web`), so frame paths start at the root of the repository. Leave it unset
   when the app is at that root.
-- `reportNextError` returns at once and is never awaited: its one request goes to the platform's
+- `reportNextError` returns at once and is never awaited: its request goes to the platform's
   `waitUntil`, so a route handler's 500 is not held back by the send, and a Server Component
-  error's send is not frozen half-way after the response.
+  error's send is not frozen half-way after the response. Repeats of an error within a second go in one
+  more request, with their count.
 - Nothing here imports `@pharn-dev/phargus/agent`: no sampler, no request tracing. Keep the `NEXT_RUNTIME` check: the reporter needs Node core and must not load in
   the Edge runtime.
 - Frames are sent with their source path and line (`lib/thrower.ts:3`) when the server chunk maps
@@ -132,8 +133,8 @@ curl -s -o /dev/null -w '%{http_code} in %{time_total}s\n' http://127.0.0.1:3200
 ```
 
 Observed on Next.js 16.4.6, Node 24.13.1, macOS (2026-11-29): both answer 500 at once although the
-receiver holds each report for 2 s, and the receiver gets exactly one request per error, each with
-the commit and the frame mapped to the line that threw:
+receiver holds each report for 2 s, and the receiver gets one request for each of the two errors,
+each with the commit and the frame mapped to the line that threw:
 
 ```
 500 in 0.075369s
@@ -169,6 +170,6 @@ request 3 traffic commit=0123456789abcdef0123456789abcdef01234567 requests=3
 With `VERCEL_ENV=preview` and no `PHARGUS_PHARN_PREVIEW_KEY`, the receiver gets nothing.
 
 `next start` has no `waitUntil`, so here each report runs on its own. The `waitUntil` hand-off, the
-2 s receiver against the route handler's 500, one request per error and the no-key case are also
-checked on every CI run by `src/pharn/next-reporter.integration.test.ts`, which calls
+2 s receiver against the route handler's 500, one request for each of two errors and the no-key
+case are also checked on every CI run by `src/pharn/next-reporter.integration.test.ts`, which calls
 `reportNextError` with the arguments Next passes.

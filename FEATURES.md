@@ -93,11 +93,12 @@ Status legend:
 - ✅ Loss accounting: bounded output lanes with `dropped: { samples, spans }` on every sample line,
   plus `errors` (handled errors over `captureError`'s cap) once it is above 0.
 - ✅ Uncaught errors: an uncaught exception or unhandled rejection is written as one `error` line
-  (class, `code` when it is letters, digits and `_`, origin `uncaught` or `rejection`, up to 32
+  (class, the class names of up to 3 causes, `code` when it is letters, digits and `_`, origin `uncaught` or `rejection`, up to 32
   frames parsed from the stack with file, line, column and function, the trace id of the request in
   progress, a timestamp), synchronously, before the process exits. The agent listens on
   `uncaughtExceptionMonitor` only, so whether the process dies, its exit code and its stderr are
-  what they are without the agent. No message unless `PHARGUS_ERROR_MESSAGES=1`. Collector windows
+  what they are without the agent. An error that ends a worker thread is written the same way, by the
+  main thread, through an `events.errorMonitor` listener on the worker (CORE-1127). No message unless `PHARGUS_ERROR_MESSAGES=1`. Collector windows
   count the error lines they receive and list the first 10; the dashboard lists them.
 - ✅ Error signatures that survive a deploy: each error a window lists, uncaught or handled, carries a versioned
   `signature` (`v1:` + SHA-256) of its class and the source file and function of its 3 innermost
@@ -122,7 +123,8 @@ Status legend:
   writes at most 10 lines a second (the rest counted in `dropped.errors`). For Express,
   `@pharn-dev/phargus/express` ships the error middleware; for Fastify, `@pharn-dev/phargus/fastify`
   ships a plugin; `docs/API.md` has a recipe for a Next.js `onRequestError`. Each has an example under
-  `examples/`. The dashboard lists handled errors with their origin.
+  `examples/`. The Express and Fastify integrations leave out an error whose `statusCode` or `status` is
+  400 to 499. The dashboard lists handled errors with their origin.
 
 ## 3. V8 / memory deep-dive
 
@@ -150,6 +152,8 @@ Status legend:
 - ✅ Collector pipeline: raw samples → aggregated time windows → alerts (Transform streams via
   `stream/promises` `pipeline()`).
 - ✅ Integer-math aggregation (no float drift in counters).
+- ✅ Several processes on one stream (a `node:cluster` app): errors and request counts are kept from
+  every process, each on the commit that process named (CORE-1127). Windows and spans follow one.
 - ✅ A runtime regression tied to the commit it started on: `collector.regression` compares the
   running commit's median event-loop p99 and heap after GC with the previous commit's, over the
   windows the collector keeps, and says `regression`, `no-regression` or `not-enough-data` (under 20
@@ -198,7 +202,9 @@ Status legend:
   `PHARGUS_REPO_ROOT` gives one warning at start, and `noInAppFrames` counts the accepted requests
   that carried errors but no in-app frame. The payload builder and a one-request sender are
   exported for an in-process reporter, and `reportNextError` is that reporter for Next.js
-  `onRequestError` on a serverless function: one request per error, handed to the platform's
+  `onRequestError` on a serverless function: an error leaves at once and its repeats within a
+  second as one group with their count, at most 10 requests in flight, a pause after a network error, a
+  timeout, a 5xx, a 408 or a 429 and the errors sent again after it, handed to the platform's
   `waitUntil` (`@vercel/request-context`) and never awaited by the hook, the commit from
   `VERCEL_GIT_COMMIT_SHA`, frames mapped in-process to their source path and line when the chunk
   maps were shipped (`addNextServerSourceMapsToTraces`), else at their built position flagged

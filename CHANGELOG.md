@@ -11,11 +11,21 @@ All notable changes to Phargus are recorded here. The format follows
 
 - `PHARGUS_SPANS_WITH_OTEL=1` (config key `spansWithOtel`, off by default) keeps Phargus's request
   spans next to an OpenTelemetry SDK (CORE-1133); see the change below.
+- `PharnSendResult.retryAfterMs`: a 429's `retry-after` in ms, when the intake sent a usable one
+  (CORE-1142).
+- An error that ends a worker thread is recorded also when the app listens for the worker's `error`
+  event (CORE-1127): one `error` line from the main thread, origin `uncaught`, with the worker's frames.
+  The app's listeners, exit code and stderr are what they are without the agent.
+- Error lines carry `causes`, the class names of up to 3 errors behind the error, from `cause` or the
+  first of an `AggregateError`'s `errors` (CORE-1127). They are in the dashboard's data and persisted
+  windows, never in the pharn.dev payload.
 - `@pharn-dev/phargus/fastify`: one Fastify plugin, `phargusPlugin` (CORE-1149). Registered on the root
   instance, it reports each error Fastify passes to `onError` hooks as `captureError` does, and records
   the matched route's template, plugin prefixes included (`/users/:id`), as `route` on the request's
-  span and errors. Fastify is not a dependency. CI tests Fastify 5; Fastify 4 was checked by hand, on
-  4.10.0 and 4.29.1. `examples/fastify-app` is now a Fastify app that uses it.
+  span and errors. An error whose `statusCode` or `status` is 400 to 499, such as a failed schema
+  validation, is left out. Fastify is not a dependency. CI tests Fastify 5 (5.12.10); the plugin's tests
+  were run once by hand on Fastify 4.29.1, 4.10.0 and 4.9.2, and `docs/API.md` says what differs there.
+  `examples/fastify-app` is now a Fastify app that uses it.
 
 ### Changed
 
@@ -27,6 +37,23 @@ All notable changes to Phargus are recorded here. The format follows
   `createOtlpTraceExporter`; in 0.7.0 a backend that also gets the SDK's traces had each request twice.
   A provider that does not trace HTTP, such as one registered by an error tracker, has the same effect:
   set `PHARGUS_SPANS_WITH_OTEL=1` to keep Phargus's spans. Nothing changes without a registered provider.
+- `reportNextError` no longer sends one request per error (CORE-1142). Repeats of an error within 1 s
+  leave as one group with their count. An error past 10 sends in flight is no longer dropped: up to 50
+  different errors are held and leave with the next request. After a network error, a timeout, a 5xx,
+  a 408 or a 429 the errors of that request are held and sent again; they used to be lost. Sending
+  pauses first, for 5 s or for a 429's `retry-after` (1 s to 60 s). The first error, or request counted
+  with `countRequest`, after the pause sends what was held.
+- The collector keeps the errors and request counts of every process on a stream, each on the commit
+  that process named (CORE-1127). It kept those of the first process only, so a `node:cluster` app's
+  worker errors never reached the dashboard or pharn.dev. Windows and spans still follow one process.
+  For an app with several processes, `traffic`, the `error` and `requests` listeners and a window's
+  `errors` now report more, and `collector.ignored` no longer counts other processes' errors and header
+  lines. "New since this commit" counts every process on the followed process's commit.
+- `errorMiddleware` of `@pharn-dev/phargus/express` no longer reports an error whose `status` or
+  `statusCode` is 400 to 499 (CORE-1149), such as a body `express.json()` cannot parse. Any client can
+  cause these, and they shared the 10 handled error lines a second with real 500s. An error that carries
+  a 4xx status from an upstream call is left out too, even if the app answers 500: call
+  `captureError(err)` yourself for one you want reported. Responses do not change.
 
 ## [0.7.0] - 2026-12-24
 

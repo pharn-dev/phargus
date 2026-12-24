@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   HANDLED_ERRORS_PER_SECOND,
   captureError,
@@ -294,5 +294,63 @@ describe('captureRequestError', () => {
       throw new Error('sink failed');
     });
     expect(captureRequestError(new Error('x'), {}) === undefined).toBe(true);
+  });
+
+  describe('leaves out an error whose statusCode or status is an integer from 400 to 499', () => {
+    /** The errors the sink was given. */
+    let passed: unknown[] = [];
+
+    beforeEach(() => {
+      passed = [];
+      setCaptureErrorSink((error) => {
+        passed.push(error);
+      });
+    });
+
+    const withFields = (fields: object): Error => Object.assign(new Error('x'), fields);
+
+    for (const fields of [
+      { statusCode: 400 },
+      { statusCode: 404 },
+      { statusCode: 499 },
+      { status: 400 },
+      { status: 404 },
+      { statusCode: 500, status: 404 },
+    ]) {
+      it(`${JSON.stringify(fields)}: left out, and captureError still reports it`, () => {
+        const error = withFields(fields);
+        captureRequestError(error, {});
+        expect(passed.length).toBe(0);
+        captureError(error);
+        expect(passed.length).toBe(1);
+      });
+    }
+
+    const throwingGetter = Object.defineProperty(new Error('x'), 'statusCode', {
+      get: () => {
+        throw new Error('getter');
+      },
+    });
+    const reported: [string, unknown][] = [
+      ['no status', new Error('x')],
+      ['statusCode 399', withFields({ statusCode: 399 })],
+      ['statusCode 500', withFields({ statusCode: 500 })],
+      ['status 503', withFields({ status: 503 })],
+      ["statusCode '404'", withFields({ statusCode: '404' })],
+      ['statusCode 404.5', withFields({ statusCode: 404.5 })],
+      ['statusCode NaN', withFields({ statusCode: Number.NaN })],
+      ['a statusCode getter that throws', throwingGetter],
+      ['a Proxy whose traps throw', hostile()],
+      ['a thrown string', 'text'],
+      ['null', null],
+      ['undefined', undefined],
+    ];
+    for (const [name, error] of reported) {
+      it(`${name}: reported`, () => {
+        captureRequestError(error, {});
+        expect(passed.length).toBe(1);
+        expect(Object.is(passed[0], error)).toBe(true);
+      });
+    }
   });
 });

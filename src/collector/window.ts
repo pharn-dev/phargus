@@ -23,7 +23,10 @@ export type WindowError = Omit<ErrorRecord, 'type' | 'pid'> & {
   signatureFlags?: ErrorSignatureFlag[];
 };
 
-/** The errors a window received: how many, and the first MAX_WINDOW_ERRORS of them. */
+/**
+ * The errors a window received, from every process on the stream: how many, and the first
+ * MAX_WINDOW_ERRORS of them, each with the commit its own process named.
+ */
 export type WindowErrors = { count: number; items: WindowError[] };
 
 /** Hotspots a closed window keeps: the top ones by `totalStall`. */
@@ -72,9 +75,12 @@ export type AggregatedWindow = {
   };
   /** The agent's cumulative drop counters from the window's last sample (0 when missing). */
   dropped: AgentLossCounters;
-  /** The commit the process ran, from its header line; absent when it named none. */
+  /** The commit the followed process ran, from its header line; absent when it named none. */
   commit?: string;
-  /** Error lines received while the window was open; absent when there were none. */
+  /**
+   * Error lines received while the window was open, from every process on the stream; absent when
+   * there were none.
+   */
   errors?: WindowErrors;
   /**
    * Samples taken right after the process resumed from a stop (they carry `suspendedMs`), and the

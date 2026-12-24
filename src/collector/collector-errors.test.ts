@@ -76,6 +76,10 @@ describe('collector — error lines', () => {
       { traceId: 'C'.repeat(32) },
       { route: 7 },
       { route: null },
+      { causes: 'Error' },
+      { causes: null },
+      { causes: [''] },
+      { causes: ['Error', 1] },
       { frames: 'x' },
       { frames: [{ file: '/a.js', line: 0, column: 1 }] },
       { frames: [{ file: '/a.js', line: 1, column: 1, function: 1 }] },
@@ -100,6 +104,25 @@ describe('collector — error lines', () => {
     expect(items[0]?.route).toBe('/users/:id');
     expect(items[1]?.route).toHaveLength(MAX_ERROR_STRING_LENGTH);
     expect(items[2]).not.toHaveProperty('route');
+    expect(parseWindowLine(serializeWindow(window as AggregatedWindow))).toEqual(window);
+  });
+
+  it('keeps the first causes, cut to the string cap, through a window and its persisted line', async () => {
+    const long = 'C'.repeat(MAX_ERROR_STRING_LENGTH + 1);
+    const [window] = await windowsOf([
+      makeSample(NOW),
+      makeError(NOW, { causes: [long, 'DatabaseError', 'Error', 'Fourth'] }),
+      makeError(NOW, { causes: [] }),
+    ]);
+    const items = window?.errors?.items ?? [];
+    expect(items[0]?.causes).toEqual([
+      long.slice(0, MAX_ERROR_STRING_LENGTH),
+      'DatabaseError',
+      'Error',
+    ]);
+    expect(items[1]).not.toHaveProperty('causes');
+    // The cause chain does not change which group an error belongs to.
+    expect(items[0]?.signature).toBe(items[1]?.signature);
     expect(parseWindowLine(serializeWindow(window as AggregatedWindow))).toEqual(window);
   });
 
@@ -154,7 +177,7 @@ describe('collector — error lines', () => {
     expect(windows[0]?.errors?.items).toHaveLength(MAX_WINDOW_ERRORS);
   });
 
-  it('skips a malformed error line and one from another process, counting them as ignored', async () => {
+  it('skips and counts a malformed error line, and keeps one from another process', async () => {
     const reasons: string[] = [];
     const collector = createCollector({
       windowMs: 1000,
@@ -164,8 +187,9 @@ describe('collector — error lines', () => {
     await collector.consume(
       Readable.from([makeSample(NOW), makeError(NOW, { pid: 8 }), makeError(NOW, { class: '' })]),
     );
-    expect(reasons).toEqual(['other-process', 'malformed']);
-    expect(collector.windows.snapshot()[0]).not.toHaveProperty('errors');
+    expect(reasons).toEqual(['malformed']);
+    expect(collector.ignored).toBe(1);
+    expect(collector.windows.snapshot()[0]?.errors?.count).toBe(1);
   });
 
   it('a persisted window keeps its errors, and a line with bad errors is rejected', async () => {
