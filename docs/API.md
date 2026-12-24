@@ -64,7 +64,8 @@ import: then nothing is patched and no config file is read. A worker thread neve
   request's route template, present only when an integration recorded one (see
   [`@pharn-dev/phargus/express`](#pharn-devphargusexpress),
   [`@pharn-dev/phargus/fastify`](#pharn-devphargusfastify),
-  [`@pharn-dev/phargus/hono`](#pharn-devphargushono) and, for Next.js, `reportNextError` under
+  [`@pharn-dev/phargus/hono`](#pharn-devphargushono),
+  [`@pharn-dev/phargus/nestjs`](#pharn-devphargusnestjs) and, for Next.js, `reportNextError` under
   [`@pharn-dev/phargus/pharn`](#pharn-devpharguspharn))
 - `EventLoopSample` — one event loop delay reading
 - `GcSample` — one garbage collection reading
@@ -129,7 +130,7 @@ that request's span. While an OpenTelemetry span is active, `traceId` is that sp
 
 The message is left out unless `errorMessages` is on, as for uncaught errors.
 
-The Express, Fastify and Hono integrations below report errors for you, except an error whose `statusCode` or
+The Express, Fastify, Hono and NestJS integrations below report errors for you, except an error whose `statusCode` or
 `status` is 400 to 499. Your own `captureError` call always reports.
 
 **Express** — two middlewares from `@pharn-dev/phargus/express`, which also record the route
@@ -177,6 +178,21 @@ app.onError(errorHandler(routePath)); // or errorHandler(routePath, yourHandler)
 
 The response stays your handler's, or Hono's default one. See
 [`@pharn-dev/phargus/hono`](#pharn-devphargushono).
+
+**NestJS** — a wrapper for the exception filter that answers, from `@pharn-dev/phargus/nestjs`, which also
+records the route template of the request that failed:
+
+```js
+import '@pharn-dev/phargus/agent'; // first, so the agent is running
+import { exceptionFilter } from '@pharn-dev/phargus/nestjs';
+import { BaseExceptionFilter } from '@nestjs/core';
+
+// before your other global filters
+app.useGlobalFilters(exceptionFilter(new BaseExceptionFilter(app.getHttpAdapter())));
+```
+
+The response stays that of the filter you wrap. Wrap your own filters too: Nest runs one filter per
+exception. See [`@pharn-dev/phargus/nestjs`](#pharn-devphargusnestjs).
 
 **Next.js** (15 and later) — `onRequestError` in `instrumentation.ts` at the project root, or in
 `src/` when the app uses a `src/app` or `src/pages` layout. Next passes
@@ -535,7 +551,7 @@ value per window is the template's `medianNs` in the window's `routes`, over the
 then by route; `notEnoughData` is how many templates had fewer on either, and `dropped` how many
 requests the windows of both commits left out because they already listed 64 templates. Only a span's
 `route` is read, which an app with a framework integration records (`@pharn-dev/phargus/express`,
-`@pharn-dev/phargus/fastify`; `@pharn-dev/phargus/hono` for failed requests only), never its `path`,
+`@pharn-dev/phargus/fastify`; `@pharn-dev/phargus/hono` and `@pharn-dev/phargus/nestjs` for failed requests only), never its `path`,
 which holds ids: requests without a template are not compared, and `routes` is absent when no window
 of either commit saw one.
 
@@ -1842,3 +1858,121 @@ CI tests Hono 5. Hono 4.13.28 and 4.9.9 were checked by hand, with the same resu
 `routePath` ignores the index this handler passes: an error that middleware on `/api/*` throws before the
 handler runs has no `route`, and a handler's error has its own as above. Before 4.8.0 there is no
 `hono/route`. [`LIMITS.md`](./LIMITS.md) section 3 says what a route template cannot tell you.
+
+## `@pharn-dev/phargus/nestjs`
+
+One wrapper for a NestJS exception filter: it reports the exception, with the route that served the
+request, then the filter you pass in answers. It works on Nest's Express adapter and its Fastify one.
+NestJS is not a dependency: this module never imports it. Importing it does not start the agent, so load
+`@pharn-dev/phargus/agent` too; while the agent is not running, only your filter runs.
+
+**Runtime exports**
+
+- `exceptionFilter` — `exceptionFilter(filter)`: returns a filter that puts the matched route's template
+  on the request's span and on the error, as `route`, reports the exception as `captureError` does, then
+  answers with `filter`: Nest's `BaseExceptionFilter`, or one of your own
+
+It exports no types. The filter it returns has the type of the one you pass.
+
+```js
+import '@pharn-dev/phargus/agent';
+import { exceptionFilter } from '@pharn-dev/phargus/nestjs';
+import { BaseExceptionFilter, NestFactory } from '@nestjs/core';
+import { AppModule } from './app.module.js';
+
+const app = await NestFactory.create(AppModule);
+app.useGlobalFilters(exceptionFilter(new BaseExceptionFilter(app.getHttpAdapter())));
+await app.listen(3000);
+```
+
+`BaseExceptionFilter` is the filter Nest answers with when you register none. Pass it the adapter: one
+built by hand without it throws, and the client gets a different 500.
+
+**Placement.** Nest runs one filter per exception: a matching one of the method, then of the controller,
+then the last global one registered that matches. So:
+
+- register this one before your other global filters, or it runs instead of them
+- wrap each filter of your own whose errors you want reported, also in `@UseFilters`:
+  `exceptionFilter(new MyFilter())`. A wrapped filter keeps the types of its `@Catch()`. An error that a
+  filter you did not wrap catches is not reported
+
+An app with filters provided as `APP_FILTER` registers this one as the first `APP_FILTER` of its root
+module instead, because a filter of `useGlobalFilters` always runs before the provided ones:
+
+```js
+import { exceptionFilter } from '@pharn-dev/phargus/nestjs';
+import { APP_FILTER, BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core';
+
+// In the root module's `providers`, before the other APP_FILTER entries:
+const reportErrors = {
+  provide: APP_FILTER,
+  inject: [HttpAdapterHost],
+  useFactory: ({ httpAdapter }) => exceptionFilter(new BaseExceptionFilter(httpAdapter)),
+};
+```
+
+**Errors.** Each exception Nest passes to the filter gives one `error` line with origin `handled`, the
+request's `traceId` and its `route`. The response does not change: the filter you passed in answers. The
+rules of [`captureError`](#reporting-handled-errors-captureerror) apply: at most 10 handled error lines
+per second, and the same error object once per request or `runWithTrace` call.
+
+An exception whose `status` or `statusCode` is an integer from 400 to 499 is left out: a
+`NotFoundException`, a failed validation, a body that cannot be parsed. Any client can cause these, and
+they would use up the 10 lines a second that your 500s need. An error that carries a 4xx status from an
+upstream call is left out too, even if your app answers 500: call `captureError(error)` yourself for one
+you want reported. The span keeps the status code either way.
+
+**GraphQL and other contexts.** Nest gives global filters the errors of GraphQL resolvers too, and
+`BaseExceptionFilter` cannot answer those: with or without Phargus it throws
+`response.status is not a function`. In such an app, wrap a filter that leaves them to GraphQL:
+
+```js
+const http = new BaseExceptionFilter(app.getHttpAdapter());
+app.useGlobalFilters(
+  exceptionFilter({
+    catch(error, host) {
+      if (host.getType() !== 'http') throw error;
+      return http.catch(error, host);
+    },
+  }),
+);
+```
+
+Outside HTTP, or where Nest has no request to give, the error is reported in the current trace, with no
+route from this filter. A 4xx is left out there too. This was checked through Nest's external context
+creator, which runs resolvers, not with `@nestjs/graphql` itself.
+
+**The route template.** `route` is the full pattern Nest registered the route with, cut to 256 characters:
+the global prefix, the version, the path `RouterModule` mounts the module under and the paths of the
+controller and the handler. A global filter is not told which controller or handler failed (`getClass()`
+and `getHandler()` give `null` there), so the pattern is read from the router: `req.route.path` on
+Express, `request.routeOptions.url` on Fastify.
+
+| Case                                                                                    | `route`                                               |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `@Controller('users')` with `@Get(':id')`                                               | `/users/:id`                                          |
+| The same with the global prefix `api` and URI versioning, version `1`                   | `/api/v1/users/:id`                                   |
+| The same in a module that `RouterModule` mounts under `admin`                           | `/admin/users/:id`                                    |
+| `@Get('files/*path')` on Express, `@Get('files/*')` on Fastify                          | `/users/files/*path`, `/users/files/*`                |
+| No route matched                                                                        | absent                                                |
+| A Nest middleware throws                                                                | absent                                                |
+| On Express, a middleware bound to one HTTP method ran, and it threw or no route matched | can be the middleware's own pattern, such as `/*path` |
+| A body that cannot be parsed (a 400, so only the span)                                  | absent on Express, the route's on Fastify             |
+
+The filter never reads the request's URL, path or parameters, so `route` holds no value from the request,
+unless your code declares a route from request text. The span still has the raw `path`.
+
+**Successful requests.** Only a request whose exception reaches this filter gets a `route` from it. For the
+others too, add the integration of your adapter:
+
+- Express: `app.use(requestMiddleware)`, from [`@pharn-dev/phargus/express`](#pharn-devphargusexpress)
+- Fastify: `await app.register(phargusPlugin)`, from
+  [`@pharn-dev/phargus/fastify`](#pharn-devphargusfastify). Without this filter the plugin reports no
+  error of a Nest handler: Nest's filters answer before Fastify's `onError` hooks
+
+**Where it goes.** As with [the Express middlewares](#pharn-devphargusexpress).
+
+CI tests NestJS 12 (12.7.6) on both adapters. The same two test files were run by hand, not in CI, on
+11.2.15 and 10.4.22, and passed, with one change on 10.4.22: its Express 4 has no `*path`, so the wildcard
+route of the Express test was `files/*`, and `route` was `/users/files/*`. [`LIMITS.md`](./LIMITS.md)
+section 3 says what a route template cannot tell you.

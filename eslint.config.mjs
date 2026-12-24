@@ -75,7 +75,7 @@ export default tseslint.config(
             },
             {
               regex:
-                '(^|/)(collector|analyzer|dashboard|plugin-runner|otel|pharn|express|fastify|observatory|hono|cli|shared)(/|$)',
+                '(^|/)(collector|analyzer|dashboard|plugin-runner|otel|pharn|express|fastify|observatory|hono|nestjs|cli|shared)(/|$)',
               message: 'The agent must not import from other modules of this package.',
             },
           ],
@@ -152,8 +152,13 @@ export default tseslint.config(
   {
     // A framework integration reaches the agent only. It must not import its framework, types
     // included: its published declarations would then need them.
-    files: ['src/express/**/*.ts', 'src/fastify/**/*.ts', 'src/hono/**/*.ts'],
-    ignores: ['src/express/**/*.test.ts', 'src/fastify/**/*.test.ts', 'src/hono/**/*.test.ts'],
+    files: ['src/express/**/*.ts', 'src/fastify/**/*.ts', 'src/hono/**/*.ts', 'src/nestjs/**/*.ts'],
+    ignores: [
+      'src/express/**/*.test.ts',
+      'src/fastify/**/*.test.ts',
+      'src/hono/**/*.test.ts',
+      'src/nestjs/**/*.test.ts',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',

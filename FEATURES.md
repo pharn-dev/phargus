@@ -18,7 +18,7 @@ Status legend:
 - ✅ Preload via `node --require @pharn-dev/phargus/agent app.js` or `node --import @pharn-dev/phargus/agent app.mjs` (no
   source edit needed).
 - ✅ Zero external dependencies in the agent (Node core only; enforced by ESLint).
-- ✅ Dual package: ESM + CJS, eleven subpath exports.
+- ✅ Dual package: ESM + CJS, twelve subpath exports.
 - ✅ Config via env vars (`PHARGUS_OUTPUT`, `PHARGUS_OUTPUT_MAX_BYTES`, `PHARGUS_INTERVAL_MS`,
   `PHARGUS_QUEUE_BOUND`, `PHARGUS_SPAN_BUFFER`, `PHARGUS_ERROR_MESSAGES`, `PHARGUS_SPANS_WITH_OTEL`, `PHARGUS_TRACEPARENT_HOSTS`, `PHARGUS_OUTBOUND_TARGETS`, `PHARGUS_ENABLED`) + `phargus.config.json`, or one explicit `.json` file pinned with `PHARGUS_CONFIG`. A config file is parsed, never executed: a `phargus.config.js` is not read and gets one warning. Unknown `PHARGUS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR` and `PHARGUS_DEBUG` are ignored silently).
 - ✅ A file output has a size bound (`PHARGUS_OUTPUT_MAX_BYTES`, default 64 MiB, `0` = none): at
@@ -93,7 +93,7 @@ Status legend:
   `@pharn-dev/phargus/fastify`, a request's span and error lines carry `route` when a route had
   matched by the time the line is written: its pattern as the app declares it (`/users/:id`), not the
   path of the request. The commit comparison (§4), the dashboard and the OTLP `metadata` profile use
-  it. With `@pharn-dev/phargus/hono`, and on Next.js with `reportNextError` (`/blog/[slug]`,
+  it. With `@pharn-dev/phargus/hono` and `@pharn-dev/phargus/nestjs`, and on Next.js with `reportNextError` (`/blog/[slug]`,
   CORE-1151), only failed requests carry it. Missing: the mount path of a mounted Express router, the
   successful requests of Hono and Next.js, and other frameworks.
 - ✅ Request counter: every sample line carries `requests`, the HTTP requests received since the
@@ -131,7 +131,8 @@ Status legend:
   writes at most 10 lines a second (the rest counted in `dropped.errors`). For Express,
   `@pharn-dev/phargus/express` ships the error middleware; for Fastify, `@pharn-dev/phargus/fastify`
   ships a plugin; for Hono on Node.js, `@pharn-dev/phargus/hono` ships a handler for `app.onError`;
-  `docs/API.md` has a recipe for a Next.js `onRequestError` (with `reportNextError`). Each but Hono has an example under
+  for NestJS, `@pharn-dev/phargus/nestjs` wraps an exception filter;
+  `docs/API.md` has a recipe for a Next.js `onRequestError` (with `reportNextError`). Each but Hono and NestJS has an example under
   `examples/`. The integrations leave out an error whose `statusCode` or `status` is 400 to 499. The
   dashboard lists handled errors with their origin.
 

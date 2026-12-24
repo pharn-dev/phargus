@@ -142,6 +142,16 @@
         "default": "./dist/cjs/hono/index.js"
       }
     },
+    "./nestjs": {
+      "import": {
+        "types": "./dist/esm/nestjs/index.d.ts",
+        "default": "./dist/esm/nestjs/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/nestjs/index.d.ts",
+        "default": "./dist/cjs/nestjs/index.js"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -185,6 +195,10 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@hono/node-server": "^2.2.0",
+    "@nestjs/common": "^12.7.6",
+    "@nestjs/core": "^12.7.6",
+    "@nestjs/platform-express": "^12.7.6",
+    "@nestjs/platform-fastify": "^12.7.6",
     "@opentelemetry/instrumentation-http": "^0.303.0",
     "@opentelemetry/sdk-node": "^0.303.0",
     "@types/express": "^5.0.6",

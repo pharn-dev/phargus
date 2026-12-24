@@ -54,6 +54,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   the whole cost is below what that run can resolve.
 - **The Hono integration adds nothing to a request that succeeds.** Its handler runs only when Hono
   calls `app.onError`.
+- **The NestJS integration adds nothing to a request that succeeds.** Its filter runs only when Nest
+  passes it an exception.
 - **What a stalled response costs, measured.** On `large` (one 256 KiB `res.write()` per request,
   so nearly every response stalls), the nightly benchmark (`gh workflow run nightly.yml`, which
   runs `node bench/overhead.mjs` with its defaults: 3 rounds of 5 s) on a GitHub `ubuntu-latest`
@@ -636,16 +638,20 @@ implemented. These are the design's inherent limits and the known gaps in what i
   request's context ended) carries none. `errorMiddleware` of `@pharn-dev/phargus/express` and
   `phargusPlugin` of `@pharn-dev/phargus/fastify` go by the request they are given instead (see "Route
   templates" below), and `errorHandler` of `@pharn-dev/phargus/hono` by the request `@hono/node-server`
-  hands to Hono. The plugin sees only what Fastify passes to `onError` hooks: not an error your own
+  hands to Hono. `exceptionFilter` of `@pharn-dev/phargus/nestjs` goes by the request Nest gives a filter; it does
+  not see an error that another of your filters catches, unless you wrap that one too, because Nest runs
+  one filter per exception. Outside HTTP (a GraphQL resolver) it uses the trace it runs in. The Fastify
+  plugin sees only what Fastify passes to `onError` hooks: not an error your own
   error handler throws, nor one thrown after the response was sent or in an `onResponse` hook, nor a
   stream that fails after its first bytes went out (its span is marked `aborted`). The Next.js recipe is
   for a long-lived server; on a serverless function nothing reads the agent's output.
-- **The Express, Fastify and Hono integrations leave out client errors.** An error whose `statusCode` or
+- **The Express, Fastify, Hono and NestJS integrations leave out client errors.** An error whose `statusCode` or
   `status` is an integer from 400 to 499 gives no line and is not counted in `dropped.errors`; the
   request's span keeps its status code. The rule reads the error, not the response: an error that carries
   a 4xx status from an upstream call is left out even when the app answers 500, and an error with no
-  status is reported even when the app answers 400. Hono's `HTTPException` carries its
-  `status`, so one with a 4xx status is left out. Your own `captureError` call always reports.
+  status is reported even when the app answers 400. Hono's `HTTPException` and
+  NestJS's `HttpException` carry their `status`, so one with a 4xx status is left out, in NestJS also
+  outside HTTP. Your own `captureError` call always reports.
 - **The same handled error is written once per trace, by object.** A trace is one request or one
   `runWithTrace` call, so in a long `runWithTrace` later repeats of one error object are neither
   written nor counted. An error object shared between requests is written once for each. These repeats
@@ -657,10 +663,10 @@ implemented. These are the design's inherent limits and the known gaps in what i
   - a thrown primitive (`throw 'text'`);
   - an error wrapped in a new one.
 - **Route templates: what `route` can and cannot say.** Only an app that uses a framework integration
-  has them; today those are `@pharn-dev/phargus/express`, `@pharn-dev/phargus/fastify` and
-  `@pharn-dev/phargus/hono` (`API.md` has the rule for each kind of route:
+  has them; today those are `@pharn-dev/phargus/express`, `@pharn-dev/phargus/fastify`,
+  `@pharn-dev/phargus/hono` and `@pharn-dev/phargus/nestjs` (`API.md` has the rule for each kind of route:
   [Express](./API.md#pharn-devphargusexpress), [Fastify](./API.md#pharn-devphargusfastify),
-  [Hono](./API.md#pharn-devphargushono)), and, for Next.js, `reportNextError`
+  [Hono](./API.md#pharn-devphargushono), [NestJS](./API.md#pharn-devphargusnestjs)), and, for Next.js, `reportNextError`
   ([its rules](./API.md#pharn-devpharguspharn)).
   - **In Express, the mount path of a mounted router is left out of `route`.** `router.get('/:id')`
     mounted at `/users` and at `/orders` reads `/:id` in both, so `route` alone does not tell them
@@ -699,6 +705,13 @@ implemented. These are the design's inherent limits and the known gaps in what i
     Bun, Deno and Cloudflare Workers are not covered. CI tests Hono 5. Hono 4.13.28 and 4.9.9 were
     checked by hand, so a later 4.x release could change it unseen. From 4.8.0 to 4.9.8 an error that
     middleware on `/api/*` throws before the handler runs has no `route`.
+  - **With NestJS, the filter gives only failed requests a `route`.** For the others too, add
+    `requestMiddleware` on the Express adapter or `phargusPlugin` on the Fastify one.
+  - **With NestJS, most errors of a middleware have no `route`.** On the Express adapter, a middleware
+    bound to one HTTP method can leave its own pattern, such as `/*path`, also on a 404.
+  - CI tests NestJS 12 (12.7.6) on both adapters. The same tests were run by hand on 11.2.15 and
+    10.4.22 (`API.md` says how), so another release of 10 or 11 could differ unseen. The handling of
+    GraphQL errors was checked through Nest's external context creator, not with `@nestjs/graphql`.
   - **With Next.js, only failed requests have a `route`.** It comes from `onRequestError`, which Next.js
     calls for errors only, so the spans of other requests carry none. Request times per route (`routes`)
     and the commit comparison cover failed requests only.
@@ -793,8 +806,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   (the "dual package hazard"). The agent itself starts only once per process, and only the copy
   that started it patches `write` and `emit`, once. The patches are never removed and are inert
   when disabled: they pass every call straight through, so `write` and `emit` keep working. Each
-  copy still keeps its own trace context. `captureError`, the Express middlewares, the Fastify plugin
-  and the Hono handler reach the running agent from either copy, so the two formats can be mixed
+  copy still keeps its own trace context. `captureError`, the Express middlewares, the Fastify plugin,
+  the Hono handler and the NestJS filter reach the running agent from either copy, so the two formats can be mixed
   there. Pick one format per process otherwise.
 - **Platform.** Phargus is developed on Linux and macOS. The required CI checks run on Linux; a
   non-required smoke job runs the build, the exports check and the test suite on Windows and macOS.

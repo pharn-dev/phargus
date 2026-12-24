@@ -62,7 +62,7 @@ the agent" constraint is the killer adoption feature — never compromise it.**
 
 ## Architecture
 
-One npm package (`@pharn-dev/phargus`) with eleven modules under `src/`, each exposed as a subpath
+One npm package (`@pharn-dev/phargus`) with twelve modules under `src/`, each exposed as a subpath
 export (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`, …), plus the CLI (`src/cli`, the
 `phargus` executable via `package.json` `bin`, ESM-only and not an `exports` subpath):
 
@@ -80,6 +80,7 @@ phargus/
 │   ├── fastify/        # @pharn-dev/phargus/fastify — opt-in Fastify plugin: route template, handled errors
 │   ├── observatory/    # @pharn-dev/phargus/observatory — opt-in: agent, collector and pharn link in one process
 │   ├── hono/           # @pharn-dev/phargus/hono — opt-in Hono error handler (Node.js): handled errors, route template
+│   ├── nestjs/         # @pharn-dev/phargus/nestjs — opt-in NestJS exception filter: handled errors, route template
 │   ├── cli/            # `phargus serve`: collector + dashboard (+ rules, OTLP, pharn link) on the agent's stdout
 │   ├── shared/         # Node-core helpers for more than one module (not an exports subpath)
 │   └── release/        # release-pipeline tests (public API surface, publish workflow)
@@ -133,6 +134,10 @@ phargus/
   process, on Node.js with `@hono/node-server`: it reports the error as `captureError` does, records the
   matched route's template on the failed request's span and error (`route`), then answers as the app
   would without it. Same contract as `express`.
+- **nestjs** — optional. `exceptionFilter(filter)` wraps a NestJS exception filter, in the monitored
+  process, on Nest's Express or Fastify adapter: it reports the exception as `captureError` does, records
+  the matched route's template on the failed request's span and error (`route`), then the wrapped filter
+  answers. Same contract as `express`.
 
 - **observatory** — optional. The pharn.dev link inside a server's process, off until
   `PHARGUS_PHARN_KEY` is set: starts the agent with an output in memory instead of stdout, and runs the
@@ -159,6 +164,8 @@ phargus/
   pharn and `src/shared` only (an ESLint rule enforces this); nothing imports it.
 - `src/hono` follows the same rule: never Hono or its types. The app passes in `routePath`. Hono and
   `@hono/node-server` are dev dependencies, for its tests.
+- `src/nestjs` follows the same rule: never `@nestjs/*` or its types. The app passes in the filter that
+  answers. The `@nestjs/*` packages are dev dependencies, for its tests.
 - `src/cli` imports Node core, the collector, dashboard, analyzer, otel, pharn and plugin-runner
   entrypoints, and `src/shared` only (the analyzer for error frame symbolization, which the
   collector takes as a function; otel for the opt-in OTLP export, created only with an endpoint or the
