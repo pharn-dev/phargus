@@ -5,7 +5,7 @@ const ALL_ZERO_TRACE_ID = '0'.repeat(32);
 /** The version-00 layout: version, trace-id, parent-id, trace-flags (55 characters). */
 const TRACEPARENT_00 = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/i;
 const TRACEPARENT_00_LENGTH = 55;
-const ALL_ZERO_PARENT_ID = '0'.repeat(16);
+const ALL_ZERO_SPAN_ID = '0'.repeat(16);
 
 /**
  * Ids are cut from a pool of CSPRNG bytes refilled 4 KiB at a time, and no byte is used twice.
@@ -31,6 +31,15 @@ export function newTraceId(): string {
   let id = randomHex(16);
   while (id === ALL_ZERO_TRACE_ID) {
     id = randomHex(16);
+  }
+  return id;
+}
+
+/** A fresh W3C-valid span id: 16 lowercase hex characters, never all zeros. */
+export function newSpanId(): string {
+  let id = randomHex(8);
+  while (id === ALL_ZERO_SPAN_ID) {
+    id = randomHex(8);
   }
   return id;
 }
@@ -91,7 +100,7 @@ export function parseTraceparent(value: string | string[] | undefined): Tracepar
     traceId === undefined ||
     parentSpanId === undefined ||
     traceId === ALL_ZERO_TRACE_ID ||
-    parentSpanId === ALL_ZERO_PARENT_ID
+    parentSpanId === ALL_ZERO_SPAN_ID
   ) {
     return undefined;
   }

@@ -303,7 +303,8 @@ phargus serve [options] [file|-]
   metrics, on top of the SDK's. With `PHARGUS_SPANS_WITH_OTEL=1` set for the app, the backend gets each
   request the SDK traces twice: the SDK's server span and Phargus's, under the same `service.name` when
   `OTEL_SERVICE_NAME` is set for both. The two share a trace id only when the request came with a
-  `traceparent` header, or when an error was reported or `currentTraceId()` was called while it ran.
+  `traceparent` header, or when an error was reported, `currentTraceId()` was called or the app sent an
+  HTTP request while it ran.
   To keep the export off, as in 0.6.0, give `phargus serve` an empty variable, which counts as unset:
 
   ```bash
@@ -425,22 +426,24 @@ The skills are a development draft targeting the 0.1.x runtime; see the
 
 Choose where the agent writes with `PHARGUS_OUTPUT`:
 
-| Variable                   | Default    | Meaning                                                                                        |
-| -------------------------- | ---------- | ---------------------------------------------------------------------------------------------- |
-| `PHARGUS_OUTPUT`           | `stdout`   | `stdout`, `none` (agent off), or a file path                                                   |
-| `PHARGUS_OUTPUT_MAX_BYTES` | `67108864` | size bound of a file output (64 MiB): at the bound it is renamed to `<file>.1`; `0` = no bound |
-| `PHARGUS_INTERVAL_MS`      | `1000`     | sampling interval                                                                              |
-| `PHARGUS_QUEUE_BOUND`      | `1024`     | lines held per output queue before the oldest are dropped                                      |
-| `PHARGUS_SPAN_BUFFER`      | `1024`     | spans kept per interval, 0 to 65536; `0` turns request tracing off, samplers stay on           |
-| `PHARGUS_ERROR_MESSAGES`   | `false`    | `true` or `1` adds the error's message to `error` lines (off: a message can hold user data)    |
-| `PHARGUS_SPANS_WITH_OTEL`  | `false`    | `true` or `1` writes spans [next to an OpenTelemetry SDK](#next-to-an-opentelemetry-sdk) too   |
-| `PHARGUS_ENABLED`          | `true`     | `false` or `0` turns the agent off: nothing is patched and no config file is read              |
-| `PHARGUS_CONFIG`           | none       | path to the one `.json` config file to load; skips the working-directory lookup                |
-| `PHARGUS_COMMIT`           | none       | the commit the process runs, 7 to 40 hexadecimal characters (see below)                        |
+| Variable                    | Default    | Meaning                                                                                                         |
+| --------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------- |
+| `PHARGUS_OUTPUT`            | `stdout`   | `stdout`, `none` (agent off), or a file path                                                                    |
+| `PHARGUS_OUTPUT_MAX_BYTES`  | `67108864` | size bound of a file output (64 MiB): at the bound it is renamed to `<file>.1`; `0` = no bound                  |
+| `PHARGUS_INTERVAL_MS`       | `1000`     | sampling interval                                                                                               |
+| `PHARGUS_QUEUE_BOUND`       | `1024`     | lines held per output queue before the oldest are dropped                                                       |
+| `PHARGUS_SPAN_BUFFER`       | `1024`     | spans kept per interval, 0 to 65536; `0` turns request tracing off, samplers stay on                            |
+| `PHARGUS_ERROR_MESSAGES`    | `false`    | `true` or `1` adds the error's message to `error` lines (off: a message can hold user data)                     |
+| `PHARGUS_SPANS_WITH_OTEL`   | `false`    | `true` or `1` writes spans [next to an OpenTelemetry SDK](#next-to-an-opentelemetry-sdk) too                    |
+| `PHARGUS_TRACEPARENT_HOSTS` | none       | the hosts whose requests from your app carry a `traceparent` header, or `*` ([below](#requests-your-app-sends)) |
+| `PHARGUS_OUTBOUND_TARGETS`  | `false`    | `true` or `1` records the host and path of the requests your app sends (never the query)                        |
+| `PHARGUS_ENABLED`           | `true`     | `false` or `0` turns the agent off: nothing is patched and no config file is read                               |
+| `PHARGUS_CONFIG`            | none       | path to the one `.json` config file to load; skips the working-directory lookup                                 |
+| `PHARGUS_COMMIT`            | none       | the commit the process runs, 7 to 40 hexadecimal characters (see below)                                         |
 
 The same keys (`output`, `outputMaxBytes`, `intervalMs`, `queueBound`, `spanBuffer`, `errorMessages`,
-`spansWithOtel`, `enabled`) can go in `phargus.config.json` in the working directory. The file is
-JSON only and is parsed,
+`spansWithOtel`, `traceparentHosts`, `outboundTargets`, `enabled`) can go in `phargus.config.json` in the
+working directory. The file is JSON only and is parsed,
 never executed: a `phargus.config.js` is not read, and the agent prints one warning naming
 `phargus.config.json` when it finds one. An unknown `PHARGUS_*` variable prints one warning on
 stderr that lists the valid names, and is ignored; `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR`,
@@ -542,6 +545,27 @@ the output, and it writes at most 10 lines a second: the rest are counted in the
 [`docs/API.md`](./docs/API.md#reporting-handled-errors-captureerror); each has a runnable example
 under [`examples/`](./examples/).
 
+### Requests your app sends
+
+While your app serves a request, each HTTP request it sends (`node:http`, `node:https`, `fetch`,
+`undici`) gets a span of its own: `kind: 'client'`, the method, the status and the time to the response
+headers. There is nothing to configure.
+
+To follow a request into another of your services that runs Phargus, or any tracer that reads W3C
+`traceparent`, name its host:
+
+```bash
+PHARGUS_TRACEPARENT_HOSTS=orders.internal,10.0.0.7 node --import @pharn-dev/phargus/agent app.mjs
+```
+
+Requests to those hosts then carry the trace id and the span's id, and both services report one trace.
+A host is an exact name, without a port, a path or a wildcard; an IPv6 address goes in brackets
+(`[fd00::7]`); `*` alone is every host, third parties included. By default no request is changed. Phargus never replaces a `traceparent` your app set.
+
+`PHARGUS_OUTBOUND_TARGETS=1` also records the host and the path, without the query, of each request.
+It is off by default, because they can name your customers and internal services. What is not covered is
+in [`docs/LIMITS.md`](./docs/LIMITS.md#3-what-the-data-can-and-cannot-tell-you).
+
 ### Next to an OpenTelemetry SDK
 
 Phargus works alone or in a process that also runs an OpenTelemetry SDK for Node.js.
@@ -552,7 +576,8 @@ Phargus works alone or in a process that also runs an OpenTelemetry SDK for Node
   after the agent starts, Phargus uses its trace ids and leaves request tracing to it. There is
   nothing to import or configure. An error line, and `currentTraceId()`, carry the trace id of the
   active OpenTelemetry span, so you can look the error up in your tracing backend. Phargus writes no
-  request spans, so no request is traced twice. The first time it skips any, it prints one
+  request spans, for requests received or sent, so none is traced twice, and it adds no `traceparent`
+  header, because the SDK sends its own. The first time it skips any, it prints one
   `[phargus] warning:` line on stderr.
 
 Next to an SDK you keep the samples, the alerts, the errors with their `route`, and the request
@@ -565,8 +590,9 @@ dashboard's request waterfall, the request time per route (so the route part of 
 when the registered provider does not trace your HTTP server: an SDK with manual spans only, or an error
 tracker built on OpenTelemetry. When both tracers record a request and Phargus exports to the same
 backend as the SDK, that backend gets it twice. A Phargus span has the OpenTelemetry trace id only when
-the request came with a `traceparent`, or when an error was reported or `currentTraceId()` was called
-while it ran. What Phargus cannot detect is in [`docs/LIMITS.md`](./docs/LIMITS.md) §3.
+the request came with a `traceparent`, or when an error was reported, `currentTraceId()` was called or the
+app sent an HTTP request while it ran. `PHARGUS_TRACEPARENT_HOSTS` stays without effect. What Phargus
+cannot detect is in [`docs/LIMITS.md`](./docs/LIMITS.md) §3.
 
 ---
 
@@ -576,7 +602,7 @@ while it ran. What Phargus cannot detect is in [`docs/LIMITS.md`](./docs/LIMITS.
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
 | **Runtime samples** | Event loop delay beyond the 10 ms timer interval (min, max, mean, p50, p99; an idle loop reads close to 0); memory (`heapUsed`, `heapTotal`, `rss`, `external`, `arrayBuffers`); GC count, total and max pause and counts by kind (V8 heap space statistics: `sampleHeapSpaces()`, not on the line)                                                                                                                                                                                                                                                                                                                                                                                        | `@pharn-dev/phargus/agent`         |
 | **Backpressure**    | How often and how long writes stalled, grouped by the call site that wrote. Covers `Writable` subclasses, `fs.WriteStream`, `Duplex`, `Transform`, `PassThrough`, `net.Socket`, `tls.TLSSocket`, `http.ServerResponse` and `http.ClientRequest`                                                                                                                                                                                                                                                                                                                                                                                                                                            | `@pharn-dev/phargus/agent`         |
-| **Request tracing** | Each request to a `node:http` or `node:https` server gets a trace id, carried by `AsyncLocalStorage` with no code change; an inbound `traceparent` sets its trace id and parent span id. Spans record method, the first 256 characters of the requested path (no query), status and duration, plus the route's pattern as `route` with the middlewares of `@pharn-dev/phargus/express`, the plugin of `@pharn-dev/phargus/fastify` or, for requests that fail, the handler of `@pharn-dev/phargus/hono` or the filter of `@pharn-dev/phargus/nestjs`. `currentTraceId()` reads the id                                                                                                      | `@pharn-dev/phargus/agent`         |
+| **Request tracing** | Each request to a `node:http` or `node:https` server gets a trace id, carried by `AsyncLocalStorage` with no code change; an inbound `traceparent` sets its trace id and parent span id. Spans record method, the first 256 characters of the requested path (no query), status and duration, plus the route's pattern as `route` with the middlewares of `@pharn-dev/phargus/express`, the plugin of `@pharn-dev/phargus/fastify` or, for requests that fail, the handler of `@pharn-dev/phargus/hono` or the filter of `@pharn-dev/phargus/nestjs`. Each HTTP request the app sends meanwhile gets [a span of its own](#requests-your-app-sends). `currentTraceId()` reads the id        | `@pharn-dev/phargus/agent`         |
 | **Uncaught errors** | An uncaught exception, an unhandled rejection or an error that ends a worker thread becomes one `error` line, written synchronously before the process exits: `class`, `causes` (the class names of up to 3 errors behind it), `code` (letters, digits and `_` only), `origin` (`uncaught` or `rejection`), up to 32 `frames` (`file`, `line`, `column`, `function`) parsed from the stack, the `traceId` of the request in progress and a `timestamp`; the `message` only with `PHARGUS_ERROR_MESSAGES=1`. The agent listens on `uncaughtExceptionMonitor` and, on each worker, `events.errorMonitor` only, so the process exits, or keeps running, exactly as it would without the agent | `@pharn-dev/phargus/agent`         |
 | **Handled errors**  | `captureError(error)` from your framework's error handler (`errorMiddleware` from `@pharn-dev/phargus/express`, `errorHandler` from `@pharn-dev/phargus/hono`, `phargusPlugin` from `@pharn-dev/phargus/fastify`, `exceptionFilter` from `@pharn-dev/phargus/nestjs`, Next.js `onRequestError`) writes the same `error` line with origin `handled` and the request's `traceId`; the same error object once per request or `runWithTrace` call, at most 10 a second, the rest counted in `dropped.errors`                                                                                                                                                                                   | `@pharn-dev/phargus/agent`         |
 | **Loss accounting** | Output queues are bounded and drop the oldest lines; every sample line carries cumulative `dropped: { samples, spans }` counters (plus `errors` once handled errors went over the cap)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `@pharn-dev/phargus/agent`         |
@@ -646,18 +672,22 @@ that name: change the dashboards and alerts that filter on `service.name=phargus
 
 Both exporters take `profile: 'default'` (the default) or `profile: 'metadata'`:
 
-| Sent                                             | `default`       | `metadata`                                                                                                     |
-| ------------------------------------------------ | --------------- | -------------------------------------------------------------------------------------------------------------- |
-| Span name                                        | method and path | the method, then `http.route` when it is sent                                                                  |
-| `http.request.method`                            | yes             | yes; anything that is not an HTTP method is `_OTHER`, in a span `HTTP`                                         |
-| `url.path` (the raw path, first 256 characters)  | yes             | no                                                                                                             |
-| `http.route` (`/users/:id`)                      | no              | when the span has one ([Express, Fastify](#report-errors-your-app-handled)) that does not look private (below) |
-| Span ids, start, end, status                     | yes             | yes                                                                                                            |
-| `service.name`, commit (`vcs.ref.head.revision`) | yes             | yes; a commit only when it is 7 to 40 hexadecimal characters                                                   |
-| `service.version`                                | when set        | when set, unless it looks like a random token and is not a commit                                              |
-| `service.instance.id` (metrics)                  | yes             | yes; one you set goes as a hash of it, unless it is a UUID of version 4, 5, 7 or 8                             |
-| `host.name`, `process.pid` (metrics)             | yes             | no                                                                                                             |
-| The metrics above                                | yes             | yes                                                                                                            |
+| Sent                                              | `default`                              | `metadata`                                                                                                     |
+| ------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Span name                                         | method and path                        | the method, then `http.route` when it is sent                                                                  |
+| `http.request.method`                             | yes                                    | yes; anything that is not an HTTP method is `_OTHER`, in a span `HTTP`                                         |
+| `url.path` (the raw path, first 256 characters)   | yes                                    | no                                                                                                             |
+| `server.address` (the host a request was sent to) | only with `PHARGUS_OUTBOUND_TARGETS=1` | no                                                                                                             |
+| `http.route` (`/users/:id`)                       | no                                     | when the span has one ([Express, Fastify](#report-errors-your-app-handled)) that does not look private (below) |
+| Span ids, start, end, status                      | yes                                    | yes                                                                                                            |
+| `service.name`, commit (`vcs.ref.head.revision`)  | yes                                    | yes; a commit only when it is 7 to 40 hexadecimal characters                                                   |
+| `service.version`                                 | when set                               | when set, unless it looks like a random token and is not a commit                                              |
+| `service.instance.id` (metrics)                   | yes                                    | yes; one you set goes as a hash of it, unless it is a UUID of version 4, 5, 7 or 8                             |
+| `host.name`, `process.pid` (metrics)              | yes                                    | no                                                                                                             |
+| The metrics above                                 | yes                                    | yes                                                                                                            |
+
+The span of a request your app sent is named by its method alone, without `url.path`, unless the agent ran
+with `PHARGUS_OUTBOUND_TARGETS=1`.
 
 Neither sends a query string, a header, a body or anything about an error. `service.name` is sent as
 set, and so is `serviceInstanceId` with the `default` profile. With `metadata`, a

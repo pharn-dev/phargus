@@ -180,7 +180,8 @@ These aren't bolted on — each is load-bearing in the design:
 
 - **AsyncLocalStorage** → core tracing mechanism. Each incoming HTTP request's handler
   runs inside an `AsyncLocalStorage` context holding its `traceId`, so the id follows the
-  request's async work with **no instrumentation of user code**. The agent uses no
+  request's async work with **no instrumentation of user code**, and to the spans of the HTTP requests
+  the app sends meanwhile (observed through `diagnostics_channel`, never patched). The agent uses no
   `async_hooks` hooks (`createHook`); `AsyncLocalStorage` does the propagation.
 - **Streams + backpressure** → the agent writes NDJSON through bounded drop-oldest
   queues and never waits on a slow reader. Collector Transform streams turn raw

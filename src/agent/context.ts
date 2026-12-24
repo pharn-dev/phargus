@@ -1,7 +1,7 @@
 // The single importer of `node:async_hooks` in the agent (ARCHITECTURE.md).
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { activeOtelTraceId } from './otel-api.js';
-import { newTraceId } from './trace-id.js';
+import { newSpanId, newTraceId } from './trace-id.js';
 
 /** Longest route template kept, in UTF-16 code units; longer ones are cut. */
 export const MAX_ROUTE_LENGTH = 256;
@@ -19,6 +19,12 @@ export type TraceStore = {
    * the framework's request.
    */
   route: RouteSource | string | undefined;
+  /**
+   * The id of the request's own span, which the spans of its outgoing requests name as their parent.
+   * `null`: a span will be written and nothing has read its id yet. Undefined: there is no span to
+   * name (`runWithTrace`, or a span already written with an id nothing had read).
+   */
+  spanId?: string | null | undefined;
 };
 
 const storage = new AsyncLocalStorage<TraceStore>();
@@ -90,6 +96,22 @@ export function settleRoute(store: TraceStore): string | undefined {
   const route = routeOf(store);
   store.route = route;
   return route;
+}
+
+/** The id of `store`'s own span, made on the first call; undefined when it has none. */
+export function spanIdOf(store: TraceStore): string | undefined {
+  store.spanId = store.spanId === null ? newSpanId() : store.spanId;
+  return store.spanId;
+}
+
+/**
+ * The id to write the request's span with, or undefined when nothing read one: the span buffer then
+ * makes one that is not kept here, so an outgoing request made later has no span to name.
+ */
+export function settleSpanId(store: TraceStore): string | undefined {
+  const id = store.spanId ?? undefined;
+  store.spanId = id;
+  return id;
 }
 
 /** Run `fn` inside a fresh trace context; async continuations of `fn` keep the same id. */

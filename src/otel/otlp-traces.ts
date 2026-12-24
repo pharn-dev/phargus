@@ -2,6 +2,7 @@ import { METHODS } from 'node:http';
 import type { SpanRecord } from '../collector/index.js';
 import { looksLikeSecret } from '../shared/looks-like-secret.js';
 import {
+  SPAN_KIND_CLIENT,
   SPAN_KIND_SERVER,
   STATUS_CODE_ERROR,
   STATUS_CODE_UNSET,
@@ -30,13 +31,17 @@ function requireNonNegativeSafeInteger(field: string, value: number): void {
 type Described = { name: string; attributes: OtlpKeyValue[] };
 
 function describe(record: SpanRecord): Described {
-  return {
-    name: record.name,
-    attributes: [
-      { key: 'http.request.method', value: { stringValue: record.method } },
-      { key: 'url.path', value: { stringValue: record.path } },
-    ],
-  };
+  const attributes: OtlpKeyValue[] = [
+    { key: 'http.request.method', value: { stringValue: record.method } },
+  ];
+  // The agent leaves a client span's path and host out unless it is told to record them.
+  if (record.kind !== 'client' || record.path !== '') {
+    attributes.push({ key: 'url.path', value: { stringValue: record.path } });
+  }
+  if (record.host !== undefined) {
+    attributes.push({ key: 'server.address', value: { stringValue: record.host } });
+  }
+  return { name: record.name, attributes };
 }
 
 /** What a route template never needs to hold. Each pattern is linear on any text. */
@@ -64,7 +69,8 @@ function sendableRoute(route: string | undefined): string | undefined {
 }
 
 /**
- * The `metadata` profile: never reads `name` or `path`, which hold the raw request path. Span lines
+ * The `metadata` profile: never reads `name`, `path` or `host`, which hold the raw request path and
+ * the host an outgoing request went to. Span lines
  * can be forged (they share the app's stdout), so a method Node's parser does not know is sent as
  * the semantic conventions say: `_OTHER`, in a span named `HTTP`. A route that is not sendable is
  * treated as no route.
@@ -111,13 +117,17 @@ function toOtlpSpan(record: SpanRecord, profile: OtlpProfile): OtlpSpan {
     ...described.attributes,
     { key: 'http.response.status_code', value: { intValue: String(record.statusCode) } },
   ];
-  const isError = record.aborted === true || (record.statusCode >= 500 && record.statusCode <= 599);
+  const isClient = record.kind === 'client';
+  // As the semantic conventions say: a 4xx is the caller's error, so only a client span's.
+  const isError =
+    record.aborted === true ||
+    (record.statusCode >= (isClient ? 400 : 500) && record.statusCode <= 599);
   return {
     traceId: record.traceId,
     spanId: record.spanId,
     ...(record.parentSpanId === undefined ? {} : { parentSpanId: record.parentSpanId }),
     name: described.name,
-    kind: SPAN_KIND_SERVER,
+    kind: isClient ? SPAN_KIND_CLIENT : SPAN_KIND_SERVER,
     startTimeUnixNano: start.toString(),
     endTimeUnixNano: end.toString(),
     attributes,

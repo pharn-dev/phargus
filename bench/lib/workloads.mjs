@@ -1,9 +1,10 @@
 // Request handlers the target servers run. Each one is a small, fixed amount of a different kind of
 // work, so the agent's cost shows up against a known baseline.
+import http from 'node:http';
 import { Readable, Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
-export const WORKLOADS = ['trivial', 'promise', 'cpu', 'stream', 'large'];
+export const WORKLOADS = ['trivial', 'promise', 'cpu', 'stream', 'large', 'outbound'];
 
 const PROMISE_STEPS = 20;
 const CPU_ITERATIONS = 20_000;
@@ -76,7 +77,34 @@ async function stall(_req, res) {
   res.end('stalled');
 }
 
-const HANDLERS = { trivial, promise, cpu, stream, large, stall };
+/** Where `outbound` sends its requests: a server in the harness, set for that workload only. */
+const UPSTREAM = process.env.BENCH_UPSTREAM;
+/** Node's own client keeps connections only when asked to; `fetch` always does. */
+const keepAlive = new http.Agent({ keepAlive: true });
+
+function callWithRequest() {
+  return new Promise((resolve, reject) => {
+    const req = http.request(UPSTREAM, { agent: keepAlive }, (res) => {
+      res.on('error', reject);
+      res.on('end', resolve);
+      res.resume();
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function callWithFetch() {
+  await (await fetch(UPSTREAM)).arrayBuffer();
+}
+
+/** Four requests to another service at once, two with each HTTP client, before the response. */
+async function outbound(_req, res) {
+  await Promise.all([callWithRequest(), callWithRequest(), callWithFetch(), callWithFetch()]);
+  res.end('ok');
+}
+
+const HANDLERS = { trivial, promise, cpu, stream, large, stall, outbound };
 
 /**
  * Wrap a workload as an http request listener. A failure answers 500 (or destroys a response
@@ -85,6 +113,7 @@ const HANDLERS = { trivial, promise, cpu, stream, large, stall };
 export function createHandler(workload, onError) {
   const handler = HANDLERS[workload];
   if (handler === undefined) throw new Error(`unknown workload ${JSON.stringify(workload)}`);
+  if (handler === outbound && UPSTREAM === undefined) throw new Error('BENCH_UPSTREAM is not set');
   return (req, res) => {
     let result;
     try {

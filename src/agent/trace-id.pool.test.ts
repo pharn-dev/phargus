@@ -107,6 +107,22 @@ describe('trace and span ids — pooled CSPRNG bytes', () => {
     expect(randomFillSync.mock.calls.length).toBe(2);
   });
 
+  it('newSpanId makes 16 hex characters from the pool, skipping an all-zero draw', async () => {
+    const { newSpanId } = await load();
+    randomFillSync.mockImplementationOnce((target: FillTarget): FillTarget => {
+      bytesOf(target).fill(0);
+      return target;
+    });
+    const ids = new Set(Array.from({ length: 1000 }, () => newSpanId()));
+    expect(ids.size).toBe(1000);
+    for (const id of ids) {
+      expect(id).toMatch(/^(?!0{16})[0-9a-f]{16}$/);
+    }
+    // 8 000 bytes from a 4096-byte pool after the all-zero one: 3 fills, never one per id.
+    expect(randomFillSync.mock.calls.length).toBe(3);
+    expect(randomBytes).not.toHaveBeenCalled();
+  });
+
   it('never reuses pool bytes: consecutive ids are disjoint slices of the random stream', async () => {
     const { newSpanId, newTraceId } = withSpanIds(await load());
     let counter = 0;
