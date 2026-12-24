@@ -1,5 +1,5 @@
 import { createBoundedQueue } from '../agent/bounded-queue.js';
-import { gzipBody, postOtlpJson, type OtlpTarget } from './otlp-transport.js';
+import { createBodyCompressor, postOtlpJson, type OtlpTarget } from './otlp-transport.js';
 
 /**
  * One export call (a listener callback or an `export()` invocation). Every item of the call shares
@@ -75,8 +75,9 @@ function toError(cause: unknown): Error {
  * A bounded drop-oldest queue that batches items into OTLP requests, one request at a time. A
  * request is sent as soon as `min(maxBatchSize, maxQueueSize)` items are pending, or when the
  * oldest pending items have waited `flushIntervalMs`. Memory is bounded by `maxQueueSize` pending
- * items plus the items of the one request in flight. Counters only ever grow, by integers. The
- * flush timer is `unref()`ed and armed only while items are pending, so an idle queue holds none.
+ * items, the items of the one request in flight, and at most one body that zlib still holds after
+ * its batch failed. Counters only ever grow, by integers. The flush timer is `unref()`ed and armed
+ * only while items are pending, so an idle queue holds none.
  */
 export function createOtlpBatchQueue<T>(options: OtlpBatchQueueOptions<T>): OtlpBatchQueue<T> {
   const {
@@ -111,6 +112,7 @@ export function createOtlpBatchQueue<T>(options: OtlpBatchQueueOptions<T>): Otlp
   let settledWaiters: (() => void)[] = [];
   /** Aborted when `close()` gives up waiting: cancels the request in flight. */
   const abortOnClose = new AbortController();
+  const gzipBody = createBodyCompressor(target, abortOnClose.signal);
   /** Aborted when `close()` starts: a batch waiting for its retry stops waiting. */
   const stopRetries = new AbortController();
 
@@ -250,8 +252,7 @@ export function createOtlpBatchQueue<T>(options: OtlpBatchQueueOptions<T>): Otlp
   async function sendBatch(entries: readonly PendingEntry<T>[]): Promise<void> {
     const json = encode(entries.map((entry) => entry.item));
     // Once per batch: every attempt sends the same bytes.
-    const body =
-      target.compression === 'gzip' ? await gzipBody(target, json, abortOnClose.signal) : json;
+    const body = target.compression === 'gzip' ? await gzipBody(json) : json;
     for (let attempt = 0; ; attempt += 1) {
       const result = await postOtlpJson(target, body, abortOnClose.signal);
       if (result.ok) {

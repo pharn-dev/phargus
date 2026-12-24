@@ -91,40 +91,54 @@ async function readPartialSuccess(response: Response): Promise<number | undefine
 }
 
 /**
- * Compresses one body in libuv's thread pool. Rejects when zlib fails, after `timeoutMs`, or when
- * `abort` fires, whichever is first; a result that comes later is ignored. Only the origin and a
- * fixed text appear in the message; zlib's own error, which never quotes the body, is the `cause`.
+ * Makes the function that compresses one exporter's bodies in libuv's thread pool, one at a time;
+ * its calls must not overlap. A call rejects when zlib fails, after `timeoutMs`, or when `abort`
+ * fires, whichever is first; a result that comes later is ignored. zlib cannot cancel a job, so the
+ * next call waits, inside its own limit, for one that is still running, and starts none if the limit
+ * comes first. Only the origin and a fixed text appear in the message; zlib's own error, which never
+ * quotes the body, is the `cause`.
  */
-export async function gzipBody(
+export function createBodyCompressor(
   target: OtlpTarget,
-  json: string,
   abort: AbortSignal,
-): Promise<Buffer> {
-  const limit = createRequestSignal(target.timeoutMs, abort);
-  try {
-    return await new Promise<Buffer>((resolve, reject) => {
-      const fail = (message: string, options?: ErrorOptions): void => {
-        reject(new Error(`OTLP export to ${target.origin} failed: ${message}`, options));
+): (json: string) => Promise<Buffer> {
+  /** True while zlib has a job, also one whose call has already rejected. */
+  let running = false;
+  /** Wakes the call that waits for that job. Replaced, not chained: a call that gave up is freed. */
+  let wake = (): void => undefined;
+  return async (json) => {
+    const limit = createRequestSignal(target.timeoutMs, abort);
+    const failure = (message: string, options?: ErrorOptions): Error =>
+      new Error(`OTLP export to ${target.origin} failed: ${message}`, options);
+    const stopped = new Promise<never>((_resolve, reject) => {
+      const stop = (): void => {
+        const timedOut = `compressing timed out after ${String(target.timeoutMs)}ms`;
+        reject(failure(abort.aborted ? 'aborted by close()' : timedOut));
       };
-      limit.signal.addEventListener(
-        'abort',
-        () => {
-          fail(
-            abort.aborted
-              ? 'aborted by close()'
-              : `compressing timed out after ${String(target.timeoutMs)}ms`,
-          );
-        },
-        { once: true },
-      );
-      gzip(json, (error, body) => {
-        if (error === null) resolve(body);
-        else fail('the batch could not be compressed', { cause: error });
-      });
+      limit.signal.addEventListener('abort', stop, { once: true });
     });
-  } finally {
-    limit.dispose();
-  }
+    try {
+      if (running) {
+        const ended = new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+        await Promise.race([ended, stopped]);
+      }
+      running = true;
+      const job = new Promise<Buffer>((resolve, reject) => {
+        gzip(json, (error, body) => {
+          if (error === null) resolve(body);
+          else reject(failure('the batch could not be compressed', { cause: error }));
+        });
+      }).finally(() => {
+        running = false;
+        wake();
+      });
+      return await Promise.race([job, stopped]);
+    } finally {
+      limit.dispose();
+    }
+  };
 }
 
 /**

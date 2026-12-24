@@ -232,6 +232,35 @@ describe('a batch that cannot be compressed', () => {
     await exporter.close();
   });
 
+  it('starts no other compression while zlib is stuck, and sends again once it is not', async () => {
+    const { url, requests } = await endpoint();
+    const { exporter, errors } = tracer(url, { timeoutMs: 300 });
+    let finish: GzipCallback | undefined;
+    zlib.replacement = (callback) => {
+      finish = callback;
+    };
+    exporter.export(variedSpans(3));
+    await exporter.flush();
+    exporter.export(variedSpans(2));
+    await exporter.flush();
+    const timedOut = `OTLP export to ${new URL(url).origin} failed: compressing timed out after 300ms`;
+    expect(errors.map((error) => error.message)).toEqual([timedOut, timedOut]);
+    expect([exporter.failedBatches, exporter.failedItems]).toEqual([2, 5]);
+    expect(zlib.calls).toBe(1);
+
+    zlib.replacement = undefined;
+    exporter.export(variedSpans(1));
+    const sent = exporter.flush();
+    expect(zlib.calls).toBe(1);
+    finish?.(null, Buffer.from('late'));
+    await sent;
+    expect(zlib.calls).toBe(2);
+    expect(requests).toHaveLength(1);
+    expect(gunzipSync(requests[0]?.body ?? '').toString('utf8')).toContain('"spanId"');
+    expect([exporter.exportedItems, exporter.failedItems]).toEqual([1, 5]);
+    await exporter.close();
+  });
+
   it('does not hold close() past closeTimeoutMs, and a late result is ignored', async () => {
     const { url, requests } = await endpoint();
     const { exporter } = tracer(url, { closeTimeoutMs: 100, maxBatchSize: 1 });
