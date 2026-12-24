@@ -552,7 +552,8 @@ then by route; `notEnoughData` is how many templates had fewer on either, and `d
 requests the windows of both commits left out because they already listed 64 templates. Only a span's
 `route` is read, which an app with a framework integration records (`@pharn-dev/phargus/express`,
 `@pharn-dev/phargus/fastify`; for failed requests only `@pharn-dev/phargus/hono`,
-`@pharn-dev/phargus/nestjs` and, on Next.js, `reportNextError`), never its `path`,
+`@pharn-dev/phargus/nestjs` and, on Next.js, `reportNextError` when it runs before the span is
+written), never its `path`,
 which holds ids: requests without a template are not compared, and `routes` is absent when no window
 of either commit saw one.
 
@@ -943,7 +944,7 @@ Both exporters use `'metadata'` whatever `profile` says for an endpoint on `phar
 and for any endpoint once the process has a pharn.dev key: `PHARGUS_PHARN_KEY` or
 `PHARGUS_PHARN_PREVIEW_KEY` set (not empty), or a key passed to `createPharnExporter`,
 `createPharnContentExporter`, `createPharnSender`, `reportNextError`, `reportError` or `wrapHandler` (the last three from the first
-request they start). They look for a key when they are created and again for each batch, and a key once seen counts until the process ends.
+request they start). They look for a key when they are created and again for each batch, and a key once seen counts until the process ends. A key passed in code counts in the thread it was passed in: an exporter in another worker thread needs `profile: 'metadata'`.
 `toOtlpMetrics` and `toOtlpTraces` do not look for one: if you send their result to pharn.dev yourself,
 pass `profile: 'metadata'`.
 

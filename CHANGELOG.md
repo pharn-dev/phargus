@@ -65,7 +65,8 @@ local intake, not on AWS. A request sent with `node:http2` gets no span.
   `statusCode` is 400 to 499 (a 4xx `HTTPException`), records the matched
   route's template (`/users/:id`) as `route` on the failed request's span and error, then answers with
   your handler or as Hono does by default. You pass it `routePath` from `hono/route`. Hono is not a
-  dependency. CI tests Hono 5; Hono 4.13.28 and 4.9.9 were checked by hand.
+  dependency. Without the Node.js request (`app.request()` in a test) every error is reported, 4xx
+  included. CI tests Hono 5; Hono 4.13.28 and 4.9.9 were checked by hand.
 - `@pharn-dev/phargus/nestjs`: `exceptionFilter(filter)` wraps a NestJS exception filter, Nest's
   `BaseExceptionFilter` or your own (CORE-1150). It reports each exception as `captureError` does, unless
   its status is 400 to 499, records the matched route's template, global prefix and version included

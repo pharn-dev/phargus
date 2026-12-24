@@ -281,7 +281,7 @@ only. `src/pharn` and `src/otel` use `looks-like-secret.ts` to keep token-like t
 and `src/observatory` use `repo-subdir.ts` to put the app's folder in a monorepo before each in-app path,
 after source mapping and before any signature. `src/cli` and `src/pharn` also use `https-or-loopback.ts` to
 check an address a pharn.dev key is sent to, and `same-endpoint.ts` to refuse the error groups' address for
-redacted messages. `src/otel` and `src/pharn` take the `user-agent` they send from
+redacted messages: `src/pharn` the default one, `src/cli` also the one set with `PHARGUS_PHARN_URL`. `src/otel` and `src/pharn` take the `user-agent` they send from
 `sdk.ts`, which holds this package's name and version. `src/shared` is not an
 `exports` subpath, and the agent never imports it.
 

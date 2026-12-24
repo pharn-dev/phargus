@@ -322,7 +322,7 @@ phargus serve [options] [file|-]
   `collector.persistDropped` and `collector.persistFailed` (windows not written to the file), and with
   `--rules`, `collector.ruleFailed` (failed runs) and `collector.ruleSkippedWindows` (windows no run
   saw, because the rules were too slow, the last one was turned off, or `serve` was stopped first).
-  With `PHARGUS_PHARN_KEY`, `pharn.dropped` counts the errors that were not delivered to pharn.dev, and
+  With `PHARGUS_PHARN_KEY`, `pharn.dropped` counts the errors that reached the pharn.dev link and were not delivered, and
   with `PHARGUS_PHARN_MESSAGES` on, `pharn.messagesSent` and `pharn.messagesDropped` count the redacted
   messages.
   With OTLP on, `otlp.sent` counts the windows and spans in batches the endpoint accepted whole, and
@@ -532,7 +532,7 @@ mount path is left out of `route`; in Fastify a plugin's prefix is included. The
 
 For Hono on Node.js, `app.onError(errorHandler(routePath))`, with `errorHandler` from
 `@pharn-dev/phargus/hono` and `routePath` from `hono/route`, reports each error, except one with a 4xx
-status, and adds `route` to the requests that fail; see
+status on a request served by `@hono/node-server`, and adds `route` to the requests that fail; see
 [`docs/API.md`](./docs/API.md#pharn-devphargushono).
 
 For NestJS, on its Express or Fastify adapter, wrap the exception filter that answers with

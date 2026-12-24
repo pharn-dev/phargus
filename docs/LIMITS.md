@@ -651,7 +651,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   a 4xx status from an upstream call is left out even when the app answers 500, and an error with no
   status is reported even when the app answers 400. Hono's `HTTPException` and
   NestJS's `HttpException` carry their `status`, so one with a 4xx status is left out, in NestJS also
-  outside HTTP. Your own `captureError` call always reports, and so do `reportNextError`, `reportError` and
+  outside HTTP. The rule does not apply to your own `captureError` call, `reportNextError`, `reportError` or
   `wrapHandler`.
 - **The same handled error is written once per trace, by object.** A trace is one request or one
   `runWithTrace` call, so in a long `runWithTrace` later repeats of one error object are neither
