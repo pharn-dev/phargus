@@ -102,6 +102,7 @@ const EXPECTED_EXPORTS = {
   './fastify': ['phargusPlugin'],
   './observatory': ['close'],
   './hono': ['errorHandler'],
+  './nestjs': ['exceptionFilter'],
 };
 
 const exportedSubpaths = Object.keys(pkg.exports).filter((subpath) => subpath !== './package.json');
