@@ -61,10 +61,10 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `EventLoopSample` — one event loop delay reading
 - `GcSample` — one garbage collection reading
 - `HeaderRecord` — the NDJSON header line (`type: "header"`): the process's `pid`, its Node.js
-  version (`nodeVersion`; absent from older agents) and, when a commit variable is set, `commit`, or
+  version (`nodeVersion`; absent from older agents) and, when a commit is set, `commit`, or
   `commitIgnored` for a value that is not one. Written once, before the process's first sample, span
-  or handled error; an uncaught error can come before it. With no commit variable set, a process that
-  ends before any of those lines writes none
+  or handled error; an uncaught error can come before it. Without `commit` and `commitIgnored`, a
+  process that ends before any of those lines writes none
 - `HeapSnapshotOptions` — options for `takeHeapSnapshot`
 - `HeapSnapshotResult` — the result of `takeHeapSnapshot`
 - `HeapSpaceEntry` — one V8 heap space reading
@@ -904,6 +904,11 @@ An exporter reads both once, when it is created. `service.name` is the `serviceN
 with a pair that is not `key=value`, a bad percent escape, or a key or value over 255 characters is
 ignored whole, with one process warning per exporter that does not quote it.
 
+When you upgrade from 0.6.0 or earlier, a process that already sets `OTEL_SERVICE_NAME` (or
+`service.name` in the list) sees its Phargus series and traces move from the service `phargus` to
+that name: change the dashboards and alerts that filter on `service.name=phargus`, or pass
+`serviceName: 'phargus'` to keep the old name.
+
 `toOtlpMetrics` and `toOtlpTraces` read no environment variable: pass `serviceName` (default `phargus`)
 and `serviceVersion` (default none). The `metadata` profile leaves out a version that looks like a
 random token and is not a commit, and sends the name as set.
@@ -1181,7 +1186,8 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
   succeeds; the message names the intake's origin, never the key. Default: a process warning.
 
 The commit is read as the agent reads it (`PHARGUS_COMMIT`, then the revision in
-`OTEL_RESOURCE_ATTRIBUTES`, then `VERCEL_GIT_COMMIT_SHA` and the other platform variables). The frames are mapped in-process with `mapErrorFramesInProcess`
+`OTEL_RESOURCE_ATTRIBUTES` when it is a commit, then `VERCEL_GIT_COMMIT_SHA` and the other platform
+variables). The frames are mapped in-process with `mapErrorFramesInProcess`
 (relative to `root`) after the hook has returned: a frame whose chunk has its `.map` next to it is
 sent with its source path and line (`lib/thrower.ts`, line 3), which needs
 `addNextServerSourceMapsToTraces` in `next.config` (see "Error frames on a serverless function"

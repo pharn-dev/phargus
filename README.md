@@ -410,20 +410,22 @@ The agent reads the commit the process runs once, at start: `PHARGUS_COMMIT`, or
 `vcs.ref.head.revision` (or its deprecated name, `vcs.repository.ref.revision`) in
 `OTEL_RESOURCE_ATTRIBUTES`, or else the first of these variables that hosting platforms set to the
 deployed commit in the running process: `VERCEL_GIT_COMMIT_SHA` (Vercel), `RENDER_GIT_COMMIT`
-(Render), `RAILWAY_GIT_COMMIT_SHA` (Railway), `HEROKU_BUILD_COMMIT` and `HEROKU_SLUG_COMMIT` (Heroku,
-with dyno metadata on). Only the first one set is used. A value that is not 7 to 40 hexadecimal
-characters is ignored and counted, with one `[phargus] warning:` line on stderr; the process starts
-normally. An `OTEL_RESOURCE_ATTRIBUTES` that is not a valid list is ignored whole, as the
-OpenTelemetry specification asks, with one warning; the platform variables then still count. The agent
-never runs `git` and never reads `.git`, so with none of these set no commit is recorded. Set
-`PHARGUS_COMMIT` from your build or deploy script, for example
+(Render), `RAILWAY_GIT_COMMIT_SHA` (Railway), `HEROKU_BUILD_COMMIT` and `HEROKU_SLUG_COMMIT`
+(Heroku, with dyno metadata on). Only the first one set is used. A value that is not 7 to 40
+hexadecimal characters is ignored and counted, with one `[phargus] warning:` line on stderr; the
+process starts normally. A revision in `OTEL_RESOURCE_ATTRIBUTES` may name something else (`HEAD`,
+`123`): one that is not a commit is passed over when a platform variable is set, and ignored and
+counted only when none is. An `OTEL_RESOURCE_ATTRIBUTES` that is not a valid list is ignored whole,
+as the OpenTelemetry specification asks, with one warning; the platform variables then still count.
+The agent never runs `git` and never reads `.git`, so with none of these set no commit is recorded.
+Set `PHARGUS_COMMIT` from your build or deploy script, for example
 `PHARGUS_COMMIT=$(git rev-parse HEAD)`, wherever no platform variable is set for you.
 
 Before its first sample, span or handled error, a process writes one header line, with its Node.js
 version and, when there is one, the commit:
 `{"type":"header","pid":4100,"nodeVersion":"22.18.0","commit":"fa1eade47b73733d6312d5abfad33ce9e4068081"}`,
 or `{"type":"header","pid":4100,"nodeVersion":"22.18.0","commitIgnored":1}` for an ignored value.
-With no commit variable set, a process that ends before any of those lines writes no header line. The
+With neither, a process that ends before any of those lines writes no header line. The
 collector attaches the commit to every window, span and error of that process (`commit`), the dashboard
 header shows the short sha or "commit unknown", and the OTLP resource carries it as
 `vcs.ref.head.revision`.
@@ -543,6 +545,11 @@ The service name and version come from the environment of the process that creat
 separate collector process the app's variables. An exporter sends no other attribute it finds in
 `OTEL_RESOURCE_ATTRIBUTES`, so an environment name there (`deployment.environment.name`) is never sent.
 
+When you upgrade from 0.6.0 or earlier, a process that already sets `OTEL_SERVICE_NAME` (or
+`service.name` in the list) sees its Phargus series and traces move from the service `phargus` to
+that name: change the dashboards and alerts that filter on `service.name=phargus`, or pass
+`serviceName: 'phargus'` to keep the old name.
+
 #### What each profile sends
 
 Both exporters take `profile: 'default'` (the default) or `profile: 'metadata'`:
@@ -561,8 +568,8 @@ Both exporters take `profile: 'default'` (the default) or `profile: 'metadata'`:
 | The metrics above                                | yes             | yes                                                                                                         |
 
 Neither sends a query string, a header, a body or anything about an error. `service.name` is sent as
-set, in code or in the environment, and so is `serviceInstanceId` with the `default` profile. With
-`metadata`, a `serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8, such as a host name, is sent as a UUID
+set, and so is `serviceInstanceId` with the `default` profile. With `metadata`, a
+`serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8, such as a host name, is sent as a UUID
 made from its SHA-256; versions 1 and 6 can hold the machine's MAC address. The same value always
 gives the same UUID, so instances stay apart. It does not show the name, but someone who guesses the
 name can confirm it; a random UUID (the default) rules that out.

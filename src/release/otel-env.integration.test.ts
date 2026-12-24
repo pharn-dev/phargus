@@ -153,39 +153,43 @@ describe('an environment, host or pod name in OTEL_RESOURCE_ATTRIBUTES', () => {
     },
   );
 
-  it('is in no production-errors request, nor the service name or version', async () => {
-    stubOtel();
-    const collected = await intake();
-    const link = createPharnExporter({ key: KEY, url: collected.url });
-    await replay(link.listener);
-    await link.close();
+  it.each([1, 2] as const)(
+    'is in no production-errors request with schema version %i, nor the service name or version',
+    async (version) => {
+      stubOtel();
+      const collected = await intake();
+      const link = createPharnExporter({ key: KEY, url: collected.url, schemaVersion: version });
+      await replay(link.listener);
+      await link.close();
 
-    const inProcess = await intake();
-    const failures: Error[] = [];
-    vi.stubEnv('PHARGUS_PHARN_KEY', KEY);
-    vi.stubEnv('PHARGUS_PHARN_URL', inProcess.url);
-    vi.stubEnv('VERCEL_ENV', undefined);
-    reportNextError(new Error('boom'), undefined, undefined, {
-      onError: (error) => failures.push(error),
-    });
-    await waitFor(
-      () => inProcess.requests.length > 0 || failures.length > 0,
-      10_000,
-      'one request',
-    );
-    expect(failures).toEqual([]);
+      const inProcess = await intake();
+      const failures: Error[] = [];
+      vi.stubEnv('PHARGUS_PHARN_KEY', KEY);
+      vi.stubEnv('PHARGUS_PHARN_URL', inProcess.url);
+      vi.stubEnv('VERCEL_ENV', undefined);
+      reportNextError(new Error('boom'), undefined, undefined, {
+        schemaVersion: version,
+        onError: (error) => failures.push(error),
+      });
+      await waitFor(
+        () => inProcess.requests.length > 0 || failures.length > 0,
+        10_000,
+        'one request',
+      );
+      expect(failures).toEqual([]);
 
-    for (const { requests } of [collected, inProcess]) {
-      expect(requests).toHaveLength(1);
-      const body = requests[0]?.body ?? '';
-      expect(schemaErrors(JSON.parse(body))).toEqual([]);
-      expect(body).toContain(SHA);
-      const text = JSON.stringify(requests);
-      expectNoEnvironment(text);
-      expect(text).not.toContain(NAME);
-      expect(text).not.toContain(VERSION);
-    }
-  });
+      for (const { requests } of [collected, inProcess]) {
+        expect(requests).toHaveLength(1);
+        const body = requests[0]?.body ?? '';
+        expect(schemaErrors(JSON.parse(body), version)).toEqual([]);
+        expect(body).toContain(SHA);
+        const text = JSON.stringify(requests);
+        expectNoEnvironment(text);
+        expect(text).not.toContain(NAME);
+        expect(text).not.toContain(VERSION);
+      }
+    },
+  );
 });
 
 describe('an OTEL_RESOURCE_ATTRIBUTES the agent cannot use', () => {
@@ -200,11 +204,18 @@ describe('an OTEL_RESOURCE_ATTRIBUTES the agent cannot use', () => {
     expect(stderr).not.toContain('marker');
   }, 60_000);
 
-  it('a revision that is not a commit is counted, and no platform variable is used', () => {
+  it('a revision that is not a commit leaves the platform commit, with no warning', () => {
     const { lines, stderr } = runApp({
       OTEL_RESOURCE_ATTRIBUTES: 'vcs.ref.head.revision=marker',
       VERCEL_GIT_COMMIT_SHA: PLATFORM_SHA,
     });
+    expect(lines[0]).toMatchObject({ type: 'header', commit: PLATFORM_SHA });
+    expect(lines[0]).not.toHaveProperty('commitIgnored');
+    expect(stderr).toBe('');
+  }, 60_000);
+
+  it('a revision that is not a commit is counted when no platform variable is set, with one warning', () => {
+    const { lines, stderr } = runApp({ OTEL_RESOURCE_ATTRIBUTES: 'vcs.ref.head.revision=marker' });
     expect(lines[0]).toMatchObject({ type: 'header', commitIgnored: 1 });
     expect(lines[0]).not.toHaveProperty('commit');
     expect(stderr).toMatch(

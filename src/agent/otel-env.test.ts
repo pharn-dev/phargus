@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COMMIT_VARIABLES, readCommit } from './commit.js';
+import { COMMIT_VARIABLES, readCommit, type CommitReading } from './commit.js';
 import { readOtelEnv } from './otel-env.js';
 
 // CORE-1132: the service name, version and commit from OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES.
@@ -112,13 +112,32 @@ describe('readCommit with the OpenTelemetry variables', () => {
     });
   });
 
-  it('an invalid sha is counted and does not fall through', () => {
+  it('a PHARGUS_COMMIT that is not a commit does not fall through to it', () => {
+    expect(readCommit({ ...env, PHARGUS_COMMIT: 'main' })).toEqual({
+      ignored: 1,
+      variable: 'PHARGUS_COMMIT',
+    });
+  });
+
+  it.each<[string, string, CommitReading]>([
+    [
+      'gives way to a platform commit and is not counted',
+      SHA,
+      { commit: SHA, ignored: 0, variable: 'VERCEL_GIT_COMMIT_SHA' },
+    ],
+    [
+      'gives way to a platform value that is not a commit either, which is counted',
+      'main',
+      { ignored: 1, variable: 'VERCEL_GIT_COMMIT_SHA' },
+    ],
+    ['is counted when no platform variable is set', '', { ignored: 1, variable: OTEL_REVISION }],
+  ])('a revision that is not a commit %s', (_label, platform, expected) => {
     expect(
       readCommit({
-        OTEL_RESOURCE_ATTRIBUTES: 'vcs.ref.head.revision=r1234',
-        VERCEL_GIT_COMMIT_SHA: SHA,
+        OTEL_RESOURCE_ATTRIBUTES: 'vcs.ref.head.revision=123',
+        VERCEL_GIT_COMMIT_SHA: platform,
       }),
-    ).toEqual({ ignored: 1, variable: OTEL_REVISION });
+    ).toEqual(expected);
   });
 
   it('a malformed list counts nothing, is reported, and leaves the platform commit', () => {

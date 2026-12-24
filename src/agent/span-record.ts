@@ -24,7 +24,7 @@ export const HEADER_RECORD_TYPE = 'header';
  * before any of those lines writes none. `nodeVersion` is the process's `process.versions.node`;
  * headers from older agents carry none. `commit` is the commit the process runs (7 to 40 lowercase
  * hexadecimal characters, from `PHARGUS_COMMIT`, the OpenTelemetry revision or a platform
- * variable); `commitIgnored` counts one that was set to something else, which was ignored.
+ * variable); without one, `commitIgnored` counts a value that was set to something else.
  */
 export type HeaderRecord = {
   type: typeof HEADER_RECORD_TYPE;

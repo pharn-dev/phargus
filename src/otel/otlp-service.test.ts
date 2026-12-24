@@ -16,6 +16,7 @@ import type { OtlpKeyValue } from './otlp-types.js';
 const SHA = 'fa1eade47b73733d6312d5abfad33ce9e4068081';
 // Built here, so no secret scanner reads it as a credential.
 const TOKEN = ['ghp', 'aB3d'.repeat(9)].join('_');
+const KEY = ['test', 'key', 'service'].join('-');
 
 const SPAN: SpanRecord = {
   type: 'span',
@@ -70,6 +71,8 @@ const intakes: Intake[] = [];
 afterEach(async () => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  // The mark a key leaves on the process (`src/shared/pharn-key.ts`).
+  Reflect.deleteProperty(globalThis, Symbol.for('phargus.pharnKey'));
   await Promise.all(intakes.splice(0).map((intake) => intake.close()));
 });
 
@@ -117,6 +120,15 @@ describe('the exporters', () => {
   it('send service.version from OTEL_RESOURCE_ATTRIBUTES', async () => {
     vi.stubEnv('OTEL_RESOURCE_ATTRIBUTES', 'service.version=1.4.2');
     expect(await sent()).toEqual(twice({ name: 'phargus', version: '1.4.2' }));
+  });
+
+  it('with a pharn.dev key leave out a service.version that looks like a token, and only that', async () => {
+    vi.stubEnv('PHARGUS_PHARN_KEY', KEY);
+    vi.stubEnv('OTEL_SERVICE_NAME', 'orders');
+    vi.stubEnv('OTEL_RESOURCE_ATTRIBUTES', `service.version=${TOKEN}`);
+    expect(await sent()).toEqual(twice({ name: 'orders', version: undefined }));
+    vi.stubEnv('OTEL_RESOURCE_ATTRIBUTES', 'service.version=1.4.2');
+    expect(await sent()).toEqual(twice({ name: 'orders', version: '1.4.2' }));
   });
 
   it('warn once each for a malformed list, without quoting it, and still send', async () => {

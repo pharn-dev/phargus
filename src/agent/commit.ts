@@ -41,9 +41,9 @@ export function isCommit(value: unknown): value is string {
 
 /**
  * The commit read from the environment. `commit` is lowercase, or absent when nothing holds one.
- * `ignored` counts values that were set but are not 7 to 40 hexadecimal characters (0 or 1: only
- * the first source set is read), and `variable` names that source. `problem` says why
- * `OTEL_RESOURCE_ATTRIBUTES` was discarded, without quoting it.
+ * `variable` names the source that decided, and `ignored` is 1 when its value is not 7 to 40
+ * hexadecimal characters, else 0. `problem` says why `OTEL_RESOURCE_ATTRIBUTES` was discarded,
+ * without quoting it.
  */
 export type CommitReading = {
   commit?: string;
@@ -62,19 +62,21 @@ function readingOf(variable: string, value: string): CommitReading {
 
 /**
  * Read the commit from `PHARGUS_COMMIT`, else the revision in `OTEL_RESOURCE_ATTRIBUTES`, else the
- * first non-empty platform variable. Nothing is guessed: no `git` is run and no `.git` is read, and
- * a value that is not a commit is ignored and counted without falling through to the next source. An
- * `OTEL_RESOURCE_ATTRIBUTES` that is not a valid list holds no revision, so it does fall through.
+ * first non-empty platform variable. Nothing is guessed: no `git` is run and no `.git` is read. A
+ * variable that does not hold a commit is ignored and counted without falling through to the next.
+ * The revision may name something else (`HEAD`, `123`): one that is not a commit gives way to the
+ * platform variables and is counted only when none is set. An invalid list holds none.
  */
 export function readCommit(env: Readonly<Record<string, string | undefined>>): CommitReading {
   const own = env[COMMIT_VARIABLE];
   if (own) return readingOf(COMMIT_VARIABLE, own);
   const { revision, problem } = readOtelEnv(env);
-  if (revision !== undefined) return readingOf(OTEL_REVISION, revision);
+  const otel = revision === undefined ? undefined : readingOf(OTEL_REVISION, revision);
+  if (otel?.commit !== undefined) return otel;
   const reported = problem === undefined ? {} : { problem };
   for (const variable of COMMIT_VARIABLES) {
     const value = env[variable];
     if (value) return { ...readingOf(variable, value), ...reported };
   }
-  return { ignored: 0, ...reported };
+  return otel ?? { ignored: 0, ...reported };
 }

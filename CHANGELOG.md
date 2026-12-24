@@ -45,7 +45,8 @@ All notable changes to Phargus are recorded here. The format follows
 - An OTLP exporter created without `serviceName` uses `OTEL_SERVICE_NAME`, or `service.name` in
   `OTEL_RESOURCE_ATTRIBUTES`, when set (CORE-1132); it was always `phargus`. Pass
   `serviceName: 'phargus'` to keep the old name. A revision in `OTEL_RESOURCE_ATTRIBUTES` now wins
-  over a platform variable such as `VERCEL_GIT_COMMIT_SHA`.
+  over a platform variable such as `VERCEL_GIT_COMMIT_SHA`; one that is not 7 to 40 hexadecimal
+  characters is passed over for that variable.
 
 ## [0.6.0] - 2026-12-23
 

@@ -32,12 +32,14 @@ Status legend:
   The variable is read before anything is patched; `spanBuffer: 0` in a config file switches
   tracing off once the file is read. Measured costs: `docs/LIMITS.md` §1.
 - ✅ Each process names the commit it runs: the agent reads `PHARGUS_COMMIT` once at start, or
-  else the revision in `OTEL_RESOURCE_ATTRIBUTES` (`vcs.ref.head.revision`), or else the first of `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`, `RAILWAY_GIT_COMMIT_SHA`,
+  else the revision in `OTEL_RESOURCE_ATTRIBUTES` (`vcs.ref.head.revision`) when it is a commit, or
+  else the first of `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`, `RAILWAY_GIT_COMMIT_SHA`,
   `HEROKU_BUILD_COMMIT` and `HEROKU_SLUG_COMMIT` that is set. A value must be 7 to 40 hexadecimal
   characters; anything else is ignored, counted in the header line's `commitIgnored` and warned
-  about once on stderr. The agent never runs `git` and never reads `.git`. The commit goes into one
+  about once on stderr, except a revision passed over for a platform variable. The agent never runs
+  `git` and never reads `.git`. The commit goes into one
   header line, beside the Node.js version, before the process's first sample, span or handled error;
-  with no variable set, a process that ends before any of them writes no header line.
+  with no commit set, a process that ends before any of them writes no header line.
   The collector attaches the commit to every window, span and error of that process, the dashboard header
   shows the short sha (or that the commit is unknown), and the OTLP resource carries it as
   `vcs.ref.head.revision`.
