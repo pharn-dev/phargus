@@ -49,12 +49,15 @@ All notable changes to Phargus are recorded here. The format follows
   the path requested), on the error line and on the failed request's span (CORE-1151). It comes from
   `context.routePath`, when `reportNextError(error, request, context)` is called in a process that runs the
   agent. An error without a `routePath` is recorded without a route. The route is not sent to pharn.dev.
+  Checked by hand on Next.js 16.4.6; CI runs no Next.js.
 
 ### Changed
 
 - `reportNextError` also hands the error to the agent when one runs in the process, as `captureError`
-  does, and leaves the send to `@pharn-dev/phargus/observatory` when that runs, so the error is sent once
-  (CORE-1151). The recipe for a Next.js server in `docs/API.md` now calls it instead of `captureError`,
+  does (CORE-1151). While the agent of `@pharn-dev/phargus/observatory` takes errors, the observatory sends the
+  error and `reportNextError` does not, so it is sent once. When that agent is off (after `close()`, a failed
+  worker thread, or a config file that says so) or has not read its config yet, `reportNextError` sends it.
+  The recipe for a Next.js server in `docs/API.md` now calls it instead of `captureError`,
   which still works. It sends to pharn.dev too when `PHARGUS_PHARN_KEY` is set for the app: when
   `phargus serve` reads that app's output with a key, leave the key out of the app's environment.
 - Next to an OpenTelemetry SDK, detected by its registered tracer provider, error lines and

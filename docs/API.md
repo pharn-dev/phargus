@@ -1048,7 +1048,11 @@ reads the built agent files to prove it). A key passed to `createPharnExporter`,
 **With `phargus serve`.** Set `PHARGUS_PHARN_KEY` (a non-empty key turns the link on) and, for a
 test intake, `PHARGUS_PHARN_URL`. `PHARGUS_PHARN_SCHEMA_VERSION` picks the version of the body: `1`,
 the default, or `2`. All three are read from the environment only, never a flag, so the key does not
-show in the process list; the agent ignores them, so an environment shared with the app is fine, though only `phargus serve` needs the key (the observatory entry reads the same variables in the app's own process). With a key, `phargus serve` prints the intake's
+show in the process list. Only `phargus serve` needs the key. The agent ignores all three, but
+`reportNextError`, `reportError`, `wrapHandler` and `countRequest` send from the app's own process when the key
+is set there, and an error or request that `phargus serve` also reads from the agent's output is then counted
+twice. For an app that calls one of them, set the key for `phargus serve` only. The observatory entry reads the
+same variables in the app's own process. With a key, `phargus serve` prints the intake's
 origin once, adds `pharn.dropped` to its `counts:` line, reports the first failure of a streak on
 stderr, and sends what is left when it shuts down. Without `--repo-root` (or `PHARGUS_REPO_ROOT`) it
 prints one warning at start, because no frame can then be sent with a file or line. The key alone starts
@@ -1272,14 +1276,19 @@ a key, and puts the route template on the error line and on the failed request's
 
 - The template is `context.routePath`, which Next.js takes from the app's files: `/blog/[slug]`, never
   `/blog/hello`. The route goes to the trace of the request in whose async context the hook runs.
-- For an App Router error of a revalidation or a failed prerender Next.js passes the file's entry
+- For an App Router error of a revalidation or a failed prerender Next.js can pass the file's entry
   (`/(shop)/blog/[slug]/page`). Route groups (`(shop)`), parallel slots (`@modal`) and the last `/page` or
   `/route` are taken off. An intercepting segment such as `(.)photo` stays.
-- An error in the proxy has `/proxy` (`/middleware` in Next.js 15), which Next.js passes for every path.
+- An error thrown in the proxy (`proxy.ts`) is not recorded: Next.js 16.4.6 does not call `onRequestError` for
+  it in the Node.js runtime.
 - Without a `routePath`, or with one that does not start with `/`, the error is recorded without a route.
+- What was run in a real Next.js app, and what was not, is in [`LIMITS.md`](./LIMITS.md) section 3.
 
-Under `@pharn-dev/phargus/observatory` `reportNextError` does only that: the observatory's worker thread sends
-the error, once, and `options` are not used.
+While the agent of `@pharn-dev/phargus/observatory` takes errors, `reportNextError` does only that: the
+observatory's worker thread sends the error, once, and `options` are not used. When that agent takes none,
+`reportNextError` sends the error itself, as without the observatory: in the first milliseconds, before the
+agent has read its config, after `close()`, after the worker thread failed, and when a config file turns the
+agent off.
 
 **Bursts.** Each instance limits what it sends:
 
@@ -1416,7 +1425,8 @@ thread that runs the collector and the exporter of `@pharn-dev/phargus/pharn` un
 Load it instead of `@pharn-dev/phargus/agent`, on its own: an app that also imports the agent entry, for
 `captureError`, still gets one agent, and it writes nothing to stdout. When the agent entry was loaded
 first, this one prints a warning and does nothing. `reportNextError` in the same process hands its error to
-the agent and leaves the send to this thread, so the error is sent once.
+the agent and leaves the send to this thread, so the error is sent once. When the agent is off, for example
+after `close()`, `reportNextError` sends the error itself.
 
 ```bash
 PHARGUS_PHARN_KEY=<key> node --import @pharn-dev/phargus/observatory dist/server.js

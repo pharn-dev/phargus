@@ -531,7 +531,8 @@ requests that fail; see [`docs/API.md`](./docs/API.md#pharn-devphargushono).
 For Next.js (15 and later), call `reportNextError(error, request, context)`, from
 `@pharn-dev/phargus/pharn`, in `onRequestError` in `instrumentation.ts`. It passes each error to the agent
 and adds `route`, the route's template (`/blog/[slug]`), to the requests that fail. When
-`PHARGUS_PHARN_KEY` is set for the app, it also sends the error to pharn.dev.
+`PHARGUS_PHARN_KEY` is set for the app, it also sends the error to pharn.dev. Do not also give a key to
+the `phargus serve` that reads the app's output: the error would be counted twice.
 
 `captureError` accepts any value, never throws, and does nothing while the agent is not running. It never
 waits on the output, and it writes at most 10 lines a second: the rest are counted in the sample line's
@@ -767,6 +768,10 @@ process.on('SIGTERM', () => {
 ```bash
 node --import @pharn-dev/phargus/agent app.mjs | PHARGUS_PHARN_KEY=<key> npx phargus serve --repo-root .
 ```
+
+The command sets the key for `phargus serve` only. Keep it out of the app's own environment when the app calls
+`reportNextError`, `reportError`, `wrapHandler` or `countRequest`: they send from the app when the key is set
+there, and an error or request that `phargus serve` also reads is then counted twice.
 
 The key alone sends errors and request counts. With `phargus serve`, `--otlp-observatory` also sends metrics and traces with
 it, in the `metadata` profile ([`phargus serve`](#phargus-serve), "OpenTelemetry export").

@@ -38,6 +38,12 @@ render passes may not be the original instance; in the CORE-525 spike
 (`docs/reviews/SPIKE-SERVERLESS-NEXTJS-2026-11-29.md`) it was the original object, with a `digest`
 added.
 
+Observed on Next.js 16.4.6 (Turbopack build, `next start`), Node 24, macOS (2026-12-24): the error line and the
+request's span share the trace id and carry the same `route`: `/blog/[slug]` for `/blog/hello`,
+`/api/items/[id]` for the route handler at `/api/items/42`, `/legacy/[id]` for the Pages Router page at
+`/legacy/12`. An error thrown in `proxy.ts` did not reach the hook. What was not run is in `docs/LIMITS.md`
+section 3.
+
 `src/agent/example-error-recipes.integration.test.ts` runs this example and checks that the error
 line and the request span share a trace id and the route template.
 

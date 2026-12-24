@@ -1,6 +1,6 @@
 import { isAbsolute, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { captureError } from '../agent/capture-error.js';
+import { captureError, capturesErrors } from '../agent/capture-error.js';
 import { buildErrorRecord, type ErrorFrame } from '../agent/error-record.js';
 import { recordRoute } from '../agent/record-route.js';
 import { mapErrorFramesInProcess } from '../analyzer/error-frames-in-process.js';
@@ -26,7 +26,8 @@ import { toPayloadGroup, type PharnError } from './payload.js';
 // this file starts nothing: no sampler, no request tracing.
 //
 // In a process that runs the agent (a Next.js server), `reportNextError` also hands it the error and
-// the route template (CORE-1151), and under the observatory only that: its thread sends the error.
+// the route template (CORE-1151). While the observatory's agent takes errors it does only that: the
+// observatory's thread sends them.
 
 export { MAX_IN_FLIGHT, PHARN_KEY_VARIABLE, PHARN_PREVIEW_KEY_VARIABLE, PHARN_URL_VARIABLE };
 
@@ -171,7 +172,7 @@ export function takeError(error: unknown, options: ErrorReporterOptions): void {
 /**
  * The route template in `context.routePath`, which names files of the app, never the path requested.
  * It is usually the route (`/blog/[slug]`), but for an App Router revalidation or a failed prerender
- * it is the file's entry, `/(shop)/blog/[slug]/page`: the route groups, the parallel slots and the
+ * it can be the file's entry, `/(shop)/blog/[slug]/page`: the route groups, the parallel slots and the
  * last `/page` or `/route` are taken off. A folder of the app named `page` or `route` at the end of an
  * App Router route goes with them. An intercepting segment (`(.)photo`) stays.
  */
@@ -208,9 +209,10 @@ function routeTemplateOf(context: unknown): string | undefined {
  * key, where `VERCEL_ENV` is set and is not `production`.
  *
  * With the agent in the process the error is also recorded as `captureError` does, key or not, and
- * `context.routePath` is the route template on that line and on the request's span. Under
- * `@pharn-dev/phargus/observatory` that is all: its worker thread sends the error, and `options` are
- * not used.
+ * `context.routePath` is the route template on that line and on the request's span. While the agent of
+ * `@pharn-dev/phargus/observatory` takes errors that is all: its worker thread sends the error, and
+ * `options` are not used. Before that agent has read its config, and once it is off (after `close()`,
+ * a failed worker thread, or a config file that says so), the error is sent from here.
  */
 export function reportNextError(
   error: unknown,
@@ -231,5 +233,6 @@ export function reportNextError(
     recordRoute(undefined, () => template);
   }
   captureError(error);
-  if (!observatoryRuns()) takeError(error, options);
+  // The observatory's thread sends what its agent takes. When that agent takes nothing, this does.
+  if (!(observatoryRuns() && capturesErrors())) takeError(error, options);
 }

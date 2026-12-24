@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claimAgent } from '../agent/auto-start.js';
-import { setCaptureErrorSink } from '../agent/capture-error.js';
+import { capturesErrors, setCaptureErrorSink } from '../agent/capture-error.js';
 import { disable } from '../agent/http-tracing.js';
 import { setRecordRouteSink } from '../agent/record-route.js';
 import { stopRequestCounter } from '../agent/request-counter.js';
+import { reportNextError } from '../pharn/next.js';
 import { observatoryRuns } from '../shared/observatory-mark.js';
 import { FakeWorker } from './fixtures/fake-worker.js';
 import { close, startObservatory } from './start.js';
@@ -101,6 +102,27 @@ describe('startObservatory', () => {
       "[phargus] agent disabled: the observatory's worker thread failed: no memory\n",
     ]);
     await expect(close()).resolves.toBeUndefined();
+  });
+
+  it('once its worker has failed, reportNextError sends the error itself (CORE-1151)', async () => {
+    vi.stubEnv('PHARGUS_PHARN_KEY', 'test-key');
+    const fetched = vi.mocked(globalThis.fetch);
+    fetched.mockResolvedValue(new Response(null, { status: 202 }));
+    startObservatory();
+    await vi.waitFor(() => expect(capturesErrors()).toBe(true), 5000);
+    const [worker] = FakeWorker.created;
+    worker?.emit('error', new Error('no memory'));
+    await vi.waitFor(() => expect(capturesErrors()).toBe(false), 5000);
+    expect(observatoryRuns()).toBe(true);
+
+    reportNextError(new RangeError('after the failure'));
+    await vi.waitFor(() => expect(fetched).toHaveBeenCalledTimes(1), 5000);
+    expect(JSON.parse(String(fetched.mock.calls[0]?.[1]?.body))).toMatchObject({
+      groups: [{ class: 'RangeError', origin: 'handled', count: 1 }],
+    });
+    expect(worker?.lines.filter((line) => line.includes('"type":"error"'))).toEqual([]);
+    // Checked above; `afterEach` expects no other call.
+    fetched.mockClear();
   });
 
   it('does nothing but warn when the agent entry was loaded first', () => {

@@ -189,8 +189,9 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
    which go with the next error or on their own at most once a minute. `reportError` and `wrapHandler`
    (`src/pharn/serverless.ts`) do both for a function without Next.js, such as AWS Lambda, and wait for
    the send before the handler returns. In a process that runs the agent, `reportNextError` also hands it
-   the error and the route template, and under `@pharn-dev/phargus/observatory`, which marks the process
-   (`src/shared/observatory-mark.ts`), it leaves the send to that thread. All use the one send in
+   the error and the route template. Under `@pharn-dev/phargus/observatory`, which marks the process
+   (`src/shared/observatory-mark.ts`), it leaves the send to that thread while the agent takes errors
+   (`capturesErrors` in `src/agent/capture-error.ts`), and sends the error itself when it does not. All use the one send in
    `src/pharn/in-process.ts`, which also counts the repeats, limits the requests in flight, and after a
    failure worth another attempt puts the errors back and pauses. It imports agent files (the error
    record and commit readers) but not the agent entry, so it starts no sampler and no request tracing.

@@ -153,13 +153,14 @@ describe('agent HTTP tracing — route template on spans (CORE-1135)', () => {
     const waiting: (() => void)[] = [];
     handler = (req, res) => {
       const kind = (req.url ?? '').split('/')[1] ?? '';
-      waiting.push(() => res.end('ok'));
       setImmediate(() => {
         recordRoute(undefined, () => `/${kind}/[id]`);
+        // Both are answered once both routes are recorded, so the first is in flight while the other
+        // records its own.
+        waiting.push(() => res.end('ok'));
         if (waiting.length === 2) waiting.forEach((finish) => finish());
       });
     };
-    // Both wait for each other, so each is in flight while the other records its route.
     await Promise.all([get('/a/1'), get('/b/2')]);
     const spans = await nextSpans(2);
     expect(spans.get('/a/1')?.route).toBe('/a/[id]');

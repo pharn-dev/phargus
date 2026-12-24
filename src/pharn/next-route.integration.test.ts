@@ -10,7 +10,7 @@ import { recordRoute, setRecordRouteSink } from '../agent/record-route.js';
 import { stopRequestCounter } from '../agent/request-counter.js';
 import type { TraceSpan } from '../agent/span-buffer.js';
 import { markObservatoryRuns } from '../shared/observatory-mark.js';
-import { startIntake } from './fixtures/intake.js';
+import { startIntake, type Intake } from './fixtures/intake.js';
 import { reportNextError, type NextErrorReporterOptions } from './next.js';
 
 // CORE-1151: `reportNextError` in a process that runs the agent, called in the failed request's
@@ -99,11 +99,8 @@ async function failedRequest(
   return { line: line as Line, span: spans[0] as TraceSpan };
 }
 
-beforeEach(async () => {
-  text = '';
-  delete globals[SHARED_STATE];
-  vi.stubEnv('PHARGUS_INTERVAL_MS', '20');
-  drainSpans();
+/** Starts the agent; its lines go to `text`. */
+function startTheAgent(): void {
   const destination = new Writable({
     write(chunk: Buffer, _encoding, callback) {
       text += chunk.toString('utf8');
@@ -112,11 +109,23 @@ beforeEach(async () => {
   });
   // Spans stay in the tracer's buffer with an in-process output: a test reads them there.
   stop = startAgent(() => ({ destination, onUncaughtError: () => undefined }));
-  await waitFor(
+}
+
+function agentTakesErrors(): Promise<void> {
+  return waitFor(
     () => Object.hasOwn(globalThis, CAPTURE_SINK),
     WAIT_MS,
     () => 'the agent',
   );
+}
+
+beforeEach(async () => {
+  text = '';
+  delete globals[SHARED_STATE];
+  vi.stubEnv('PHARGUS_INTERVAL_MS', '20');
+  drainSpans();
+  startTheAgent();
+  await agentTakesErrors();
   server = createServer((req, res) => {
     handle(req.url ?? '', () => res.writeHead(500).end());
   });
@@ -161,6 +170,9 @@ describe('reportNextError and the route template (CORE-1151)', () => {
     // Accepted: a folder named like Next's own files loses its last segment.
     ['App Router', '/blog/page', '/blog'],
     ['Pages Router', '/api/route', '/api/route'],
+    ['App Router', '/docs/[...path]', '/docs/[...path]'],
+    ['Pages Router', '/legacy/[id]', '/legacy/[id]'],
+    // Next.js 16.4.6 passes this one to the Edge runtime's hook only, where the recipe does nothing.
     ['Pages Router', '/proxy', '/proxy'],
   ])('AC1: %s, %s is recorded as %s', async (routerKind, routePath, template) => {
     const context = { routerKind, routePath, routeType: 'render' };
@@ -191,16 +203,30 @@ describe('reportNextError and the route template (CORE-1151)', () => {
     }
   });
 
-  it('AC1: an error reported after the response still has the template; the span is written by then', async () => {
+  it('AC1: an error reported after the span is written has the template; the span does not', async () => {
+    let report = (): void => undefined;
+    const written = new Promise<void>((resolve) => {
+      report = resolve;
+    });
     handle = (path, end) => {
       end();
-      setTimeout(() => onRequestError(path, appRouter('/blog/[slug]'), { env: {} }), 100);
+      // In the request's context, once the test has seen the span.
+      void written.then(() => onRequestError(path, appRouter('/blog/[slug]'), { env: {} }));
     };
     await request('/blog/hello');
+    const spans: TraceSpan[] = [];
+    await waitFor(
+      () => {
+        spans.push(...drainSpans().spans);
+        return spans.length > 0;
+      },
+      WAIT_MS,
+      () => 'the span',
+    );
+    report();
     const [line] = await errorsWritten(1);
-    const [span] = drainSpans().spans;
-    expect(line).toMatchObject({ route: '/blog/[slug]', traceId: span?.traceId });
-    expect(span).not.toHaveProperty('route');
+    expect(line).toMatchObject({ route: '/blog/[slug]', traceId: spans[0]?.traceId });
+    expect(spans[0]).not.toHaveProperty('route');
   });
 
   it.each([
@@ -218,15 +244,34 @@ describe('reportNextError and the route template (CORE-1151)', () => {
     expect(span).not.toHaveProperty('route');
   });
 
-  it('AC2: without a routePath a route another integration recorded stays', async () => {
+  it.each([
+    ['stays without a routePath', {}, '/users/:id'],
+    ['is replaced by a routePath', appRouter('/users/[id]'), '/users/[id]'],
+  ])('AC2: a route another integration recorded %s', async (_name, context, route) => {
     handle = (path, end) => {
       recordRoute(undefined, () => '/users/:id');
-      onRequestError(path, {}, { env: {} });
+      onRequestError(path, context, { env: {} });
       end();
     };
     expect(await request('/users/7')).toBe(500);
     const [line] = await errorsWritten(1);
-    expect(line).toMatchObject({ route: '/users/:id' });
+    expect(line).toMatchObject({ route });
+    expect(drainSpans().spans.map((span) => span.route)).toEqual([route]);
+  });
+
+  it('an error Next.js reports twice, then with the file entry, is one line with the route', async () => {
+    const error = new Error('cannot revalidate');
+    handle = (path, end) => {
+      for (const routePath of ['/isr/[slug]', '/isr/[slug]/page']) {
+        reportNextError(error, { path, method: 'GET', headers: {} }, appRouter(routePath), {
+          env: {},
+        });
+      }
+      end();
+    };
+    await request('/isr/one');
+    const [line] = await errorsWritten(1);
+    expect(line).toMatchObject({ class: 'Error', route: '/isr/[slug]' });
   });
 
   it('never throws into the hook, whatever the context does when it is read', async () => {
@@ -241,30 +286,52 @@ describe('reportNextError and the route template (CORE-1151)', () => {
 });
 
 describe('reportNextError next to an observatory in the process (CORE-1151)', () => {
+  let intake: Intake;
+  let env: Record<string, string>;
+
+  beforeEach(async () => {
+    intake = await startIntake();
+    env = { PHARGUS_PHARN_KEY: KEY, PHARGUS_PHARN_URL: intake.url };
+  });
+  afterEach(() => intake.close());
+
+  async function requestsSent(count: number): Promise<void> {
+    await waitFor(
+      () => intake.requests.length >= count,
+      WAIT_MS,
+      () => `${String(count)} requests to the intake`,
+    );
+    // Time for a request too many.
+    await sleep(300);
+    expect(intake.requests).toHaveLength(count);
+  }
+
   it.each([
-    ['sends the error itself when no observatory runs', false, 1],
-    ['leaves the send to the observatory when one runs', true, 0],
-  ])('%s, and writes one error line', async (_name, observatory, sent) => {
-    const intake = await startIntake();
-    try {
-      if (observatory) markObservatoryRuns();
-      const env = { PHARGUS_PHARN_KEY: KEY, PHARGUS_PHARN_URL: intake.url };
-      handle = (path, end) => {
-        onRequestError(path, appRouter('/blog/[slug]'), { env });
-        end();
-      };
-      await request('/blog/hello');
-      await errorsWritten(1);
-      await waitFor(
-        () => intake.requests.length >= sent,
-        WAIT_MS,
-        () => 'the intake',
-      );
-      await sleep(300);
-      expect(intake.requests).toHaveLength(sent);
-      expect(errorLines()).toHaveLength(1);
-    } finally {
-      await intake.close();
-    }
+    ['sends the error itself when no observatory runs', false, true, 1, 1],
+    ['leaves the send to an observatory whose agent takes errors', true, true, 1, 0],
+    ['sends the error itself when the agent of the observatory has stopped', true, false, 0, 1],
+  ])('%s', async (_name, observatory, agentRuns, lines, sent) => {
+    if (observatory) markObservatoryRuns();
+    if (!agentRuns) await stop?.();
+    handle = (path, end) => {
+      onRequestError(path, appRouter('/blog/[slug]'), { env });
+      end();
+    };
+    await request('/blog/hello');
+    await errorsWritten(lines);
+    await requestsSent(sent);
+    expect(errorLines()).toHaveLength(lines);
+  });
+
+  it('sends the error itself while the agent reads its config, and no line follows', async () => {
+    await stop?.();
+    markObservatoryRuns();
+    startTheAgent();
+    // Started, but it takes no errors until its config is read.
+    expect(Object.hasOwn(globalThis, CAPTURE_SINK)).toBe(false);
+    onRequestError('/blog/hello', appRouter('/blog/[slug]'), { env });
+    await agentTakesErrors();
+    await requestsSent(1);
+    expect(errorLines()).toEqual([]);
   });
 });
