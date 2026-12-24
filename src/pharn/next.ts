@@ -157,8 +157,9 @@ function start(error: unknown, options: NextErrorReporterOptions): void {
 /**
  * Report one error from Next.js's `onRequestError(error, request, context)` to pharn.dev: builds the
  * allow-listed payload for this error (`docs/schema/`, version 1 or 2 as set, origin `handled`,
- * the commit from `PHARGUS_COMMIT` or a platform variable such as `VERCEL_GIT_COMMIT_SHA`) and starts
- * one request. Returns at once and never throws: do not await anything for it. The request is
+ * the commit from `PHARGUS_COMMIT`, the revision in `OTEL_RESOURCE_ATTRIBUTES` or a platform
+ * variable such as `VERCEL_GIT_COMMIT_SHA`) and starts one request. Returns at once and never
+ * throws: do not await anything for it. The request is
  * handed to the platform's `waitUntil` (`@vercel/request-context`) when there is one, so the
  * function is not frozen mid-send; elsewhere it runs on its own, bounded by `timeoutMs`. The requests
  * counted by `countRequest` since the last send go with it, as the payload's `traffic`.

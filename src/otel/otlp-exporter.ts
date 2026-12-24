@@ -1,14 +1,17 @@
 import type { AggregatedWindow, CollectorListener, SpanRecord } from '../collector/index.js';
 import { pharnKeySeen } from '../shared/pharn-key.js';
 import { createOtlpBatchQueue } from './otlp-batch-queue.js';
-import { resolveOtlpExporterOptions, type OtlpExporterOptions } from './otlp-exporter-options.js';
+import {
+  resolveOtlpExporterOptions,
+  type OtlpExporterOptions,
+  type ResolvedOtlpExporterOptions,
+} from './otlp-exporter-options.js';
 import {
   DEFAULT_SERVICE_INSTANCE_ID,
   requireServiceInstanceId,
   toOtlpMetrics,
 } from './otlp-metrics.js';
 import { toOtlpTraces } from './otlp-traces.js';
-import type { OtlpProfile } from './otlp-types.js';
 
 /** An OTLP/HTTP JSON exporter of items (collector windows or spans). */
 export type OtlpExporter<T> = {
@@ -73,15 +76,23 @@ export type OtlpTraceExporter = OtlpExporter<SpanRecord>;
  */
 function createOtlpExporter<T>(
   options: OtlpExporterOptions,
-  encode: (batch: readonly T[], resolved: { serviceName: string; profile: OtlpProfile }) => string,
+  encode: (
+    batch: readonly T[],
+    resolved: Pick<ResolvedOtlpExporterOptions, 'serviceName' | 'serviceVersion' | 'profile'>,
+  ) => string,
   listen: (exportItems: (item: T) => void) => CollectorListener,
 ): OtlpExporter<T> {
-  const { serviceName, profile, ...queueOptions } = resolveOtlpExporterOptions(options);
+  const { serviceName, serviceVersion, profile, ...queueOptions } =
+    resolveOtlpExporterOptions(options);
   const queue = createOtlpBatchQueue<T>({
     ...queueOptions,
     // Asked again for each batch: a key can reach the process after the exporter was created.
     encode: (batch) =>
-      encode(batch, { serviceName, profile: pharnKeySeen() ? 'metadata' : profile }),
+      encode(batch, {
+        serviceName,
+        serviceVersion,
+        profile: pharnKeySeen() ? 'metadata' : profile,
+      }),
   });
 
   function exportItems(items: T | readonly T[]): void {

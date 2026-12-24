@@ -9,7 +9,7 @@ import {
   type OtlpNumberDataPoint,
   type OtlpProfile,
 } from './otlp-types.js';
-import { requireOtlpProfile, revisionAttributes } from './otlp-resource.js';
+import { requireOtlpProfile, revisionAttributes, serviceAttributes } from './otlp-resource.js';
 
 /**
  * The default `service.instance.id`: one random UUID per loaded module, so every `toOtlpMetrics`
@@ -40,12 +40,11 @@ function metadataInstanceId(value: string): string {
 }
 
 /**
- * The OTel semantic-convention resource attributes that identify the emitter. `host.name` and
+ * The OTel semantic-convention resource attributes that tell instances apart. `host.name` and
  * `process.pid` are read on every call, and left out of the `metadata` profile, which sends
  * `serviceInstanceId` through `metadataInstanceId`.
  */
 function otlpResourceAttributes(options: {
-  serviceName: string;
   serviceInstanceId: string;
   profile: OtlpProfile;
 }): OtlpKeyValue[] {
@@ -54,7 +53,6 @@ function otlpResourceAttributes(options: {
     ? metadataInstanceId(options.serviceInstanceId)
     : options.serviceInstanceId;
   return [
-    { key: 'service.name', value: { stringValue: options.serviceName } },
     { key: 'service.instance.id', value: { stringValue: instanceId } },
     ...(metadata
       ? []
@@ -227,18 +225,23 @@ const SUMS: readonly MetricSpec[] = [
  * result contains only plain objects, arrays and strings. Maxima, last values and the mean are
  * exported as gauges, per-window totals as delta sums. A window that lacks a field (one restored
  * from a file written by 0.4.x or earlier) gets no data point for it, and a metric without any data
- * point is left out. The resource carries
- * `service.name`, `service.instance.id` (a per-process UUID unless `serviceInstanceId` is given),
+ * point is left out. The resource carries `service.name`, `service.version` when `serviceVersion`
+ * is given, `service.instance.id` (a per-process UUID unless `serviceInstanceId` is given),
  * `host.name`, `process.pid`, and `vcs.ref.head.revision` when every window carries the same
  * `commit`. With `profile: 'metadata'` it carries no `host.name` and no `process.pid`, a
- * `serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8 as a UUID made from its SHA-256, and
- * no `commit` that is not one; this function reads no environment variable, so nothing forces the
- * profile here. Throws a TypeError for an empty or non-string `serviceInstanceId` or an unknown
- * `profile`.
+ * `serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8 as a UUID made from its SHA-256,
+ * no `commit` that is not one, and no `serviceVersion` that looks like a random token and is not a
+ * commit; this function reads no environment variable, so nothing forces the profile here. Throws a
+ * TypeError for an empty or non-string `serviceInstanceId` or an unknown `profile`.
  */
 export function toOtlpMetrics(
   windows: AggregatedWindow | readonly AggregatedWindow[],
-  options: { serviceName?: string; serviceInstanceId?: string; profile?: OtlpProfile } = {},
+  options: {
+    serviceName?: string;
+    serviceVersion?: string | undefined;
+    serviceInstanceId?: string;
+    profile?: OtlpProfile;
+  } = {},
 ): OtlpMetricsRequest {
   requireServiceInstanceId(options.serviceInstanceId);
   const profile = requireOtlpProfile(options.profile);
@@ -291,8 +294,8 @@ export function toOtlpMetrics(
       {
         resource: {
           attributes: [
+            ...serviceAttributes(options, profile),
             ...otlpResourceAttributes({
-              serviceName: options.serviceName ?? 'phargus',
               serviceInstanceId: options.serviceInstanceId ?? DEFAULT_SERVICE_INSTANCE_ID,
               profile,
             }),

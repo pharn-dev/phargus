@@ -21,6 +21,11 @@ All notable changes to Phargus are recorded here. The format follows
 - The OTLP exporters can gzip their request bodies (CORE-1131): `compression: 'gzip'` or `'none'`, else
   `OTEL_EXPORTER_OTLP_COMPRESSION`, else `gzip` for an endpoint on `pharn.dev` and `none` for any other.
   A batch is compressed once, off the event loop, and a retry sends the same bytes.
+- Phargus reads the standard OpenTelemetry variables (CORE-1132). The commit can come from
+  `vcs.ref.head.revision` (or the deprecated `vcs.repository.ref.revision`) in
+  `OTEL_RESOURCE_ATTRIBUTES`, after `PHARGUS_COMMIT` and before the platform variables. OTLP resources
+  carry its `service.version`, and `toOtlpMetrics` and `toOtlpTraces` take a `serviceVersion`. An
+  environment name there is never sent. The pharn.dev payload has no new field.
 
 ### Changed
 
@@ -37,6 +42,10 @@ All notable changes to Phargus are recorded here. The format follows
   `node`. A `user-agent` in an OTLP exporter's `headers` replaces it.
 - An OTLP exporter now follows `OTEL_EXPORTER_OTLP_COMPRESSION` when it is already set in the
   environment, and refuses a `content-encoding` header with a TypeError (CORE-1131): use `compression`.
+- An OTLP exporter created without `serviceName` uses `OTEL_SERVICE_NAME`, or `service.name` in
+  `OTEL_RESOURCE_ATTRIBUTES`, when set (CORE-1132); it was always `phargus`. Pass
+  `serviceName: 'phargus'` to keep the old name. A revision in `OTEL_RESOURCE_ATTRIBUTES` now wins
+  over a platform variable such as `VERCEL_GIT_COMMIT_SHA`.
 
 ## [0.6.0] - 2026-12-23
 

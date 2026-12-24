@@ -23,8 +23,8 @@ export const HEADER_RECORD_TYPE = 'header';
  * an uncaught error can come before it. Without `commit` and `commitIgnored`, a process that ends
  * before any of those lines writes none. `nodeVersion` is the process's `process.versions.node`;
  * headers from older agents carry none. `commit` is the commit the process runs (7 to 40 lowercase
- * hexadecimal characters, from `PHARGUS_COMMIT` or a platform variable); `commitIgnored` counts a
- * variable that was set to something else, which was ignored.
+ * hexadecimal characters, from `PHARGUS_COMMIT`, the OpenTelemetry revision or a platform
+ * variable); `commitIgnored` counts one that was set to something else, which was ignored.
  */
 export type HeaderRecord = {
   type: typeof HEADER_RECORD_TYPE;

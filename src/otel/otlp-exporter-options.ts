@@ -1,3 +1,4 @@
+import { readOtelEnv } from '../agent/otel-env.js';
 import { refuseUrlCredentials, resolveRequestHeaders } from '../collector/http-request.js';
 import { pharnKeySeen } from '../shared/pharn-key.js';
 import { USER_AGENT } from '../shared/sdk.js';
@@ -22,6 +23,10 @@ export type OtlpExporterOptions = {
    * for an endpoint on pharn.dev and `'none'` for any other.
    */
   compression?: 'gzip' | 'none';
+  /**
+   * The `service.name` resource attribute. Default: `OTEL_SERVICE_NAME`, else `service.name` in
+   * `OTEL_RESOURCE_ATTRIBUTES`, else `phargus`, read when the exporter is created.
+   */
   serviceName?: string;
   /**
    * What each request carries (default `'default'`). `'metadata'` leaves out the request path, the
@@ -68,6 +73,7 @@ export type OtlpExporterOptions = {
 export type ResolvedOtlpExporterOptions = {
   target: OtlpTarget;
   serviceName: string;
+  serviceVersion: string | undefined;
   profile: OtlpProfile;
   flushIntervalMs: number;
   maxBatchSize: number;
@@ -159,11 +165,13 @@ export function resolveOtlpExporterOptions(
     throw new RangeError(`backoffMs must be a non-negative safe integer, got ${String(backoffMs)}`);
   }
   const headers = resolveOtlpHeaders(options.headers);
-  const serviceName = options.serviceName ?? DEFAULT_SERVICE_NAME;
+  const otel = readOtelEnv(process.env);
+  const serviceName = options.serviceName ?? otel.serviceName ?? DEFAULT_SERVICE_NAME;
   if (typeof serviceName !== 'string' || serviceName.length === 0) {
     throw new TypeError('serviceName must be a non-empty string');
   }
   const profile = requireOtlpProfile(options.profile);
+  if (otel.problem !== undefined) process.emitWarning(`OTLP exporter: ${otel.problem}`);
   // pharn.dev takes metadata only (decision 0003). A key decides it whatever the endpoint, since a
   // proxy can stand in front of pharn.dev; the host decides it for a key passed only in `headers`.
   const toPharn = PHARN_HOST.test(parsed.hostname);
@@ -172,6 +180,7 @@ export function resolveOtlpExporterOptions(
   return {
     target: { url: options.url, origin: parsed.origin, headers, timeoutMs, compression },
     serviceName,
+    serviceVersion: otel.serviceVersion,
     profile: forced ? 'metadata' : profile,
     flushIntervalMs,
     maxBatchSize,

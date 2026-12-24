@@ -406,13 +406,16 @@ created with mode `0600`, so at most twice the bound is on disk. Rotation happen
 so no line is split. If the rename fails, the agent is disabled with one
 `[phargus] agent disabled: ...` line.
 
-The agent reads the commit the process runs once, at start: `PHARGUS_COMMIT`, or else the first of
-these variables that hosting platforms set to the deployed commit in the running process:
-`VERCEL_GIT_COMMIT_SHA` (Vercel), `RENDER_GIT_COMMIT` (Render), `RAILWAY_GIT_COMMIT_SHA`
-(Railway), `HEROKU_BUILD_COMMIT` and `HEROKU_SLUG_COMMIT` (Heroku, with dyno metadata on). Only the
-first one set is read. A value that is not 7 to 40 hexadecimal characters is ignored and counted,
-with one `[phargus] warning:` line on stderr; the process starts normally. The agent never runs
-`git` and never reads `.git`, so with none of these set no commit is recorded. Set
+The agent reads the commit the process runs once, at start: `PHARGUS_COMMIT`, or else
+`vcs.ref.head.revision` (or its deprecated name, `vcs.repository.ref.revision`) in
+`OTEL_RESOURCE_ATTRIBUTES`, or else the first of these variables that hosting platforms set to the
+deployed commit in the running process: `VERCEL_GIT_COMMIT_SHA` (Vercel), `RENDER_GIT_COMMIT`
+(Render), `RAILWAY_GIT_COMMIT_SHA` (Railway), `HEROKU_BUILD_COMMIT` and `HEROKU_SLUG_COMMIT` (Heroku,
+with dyno metadata on). Only the first one set is used. A value that is not 7 to 40 hexadecimal
+characters is ignored and counted, with one `[phargus] warning:` line on stderr; the process starts
+normally. An `OTEL_RESOURCE_ATTRIBUTES` that is not a valid list is ignored whole, as the
+OpenTelemetry specification asks, with one warning; the platform variables then still count. The agent
+never runs `git` and never reads `.git`, so with none of these set no commit is recorded. Set
 `PHARGUS_COMMIT` from your build or deploy script, for example
 `PHARGUS_COMMIT=$(git rev-parse HEAD)`, wherever no platform variable is set for you.
 
@@ -523,16 +526,22 @@ window restored from a file written by 0.4.x or earlier has no `eventLoop.min`, 
 | `phargus.window.samples`           | sum   | `{sample}`     | `count`                   |
 | `phargus.window.late_samples`      | sum   | `{sample}`     | `late`                    |
 
-The resource carries `service.name` (option `serviceName`, default `phargus`),
-`service.instance.id` (option `serviceInstanceId`, default a random UUID generated once per
-process), `host.name` and `process.pid`, so several instances of one service stay separate series.
+The resource carries `service.name` (option `serviceName`, else `OTEL_SERVICE_NAME`, else
+`service.name` in `OTEL_RESOURCE_ATTRIBUTES`, else `phargus`), `service.version` when
+`OTEL_RESOURCE_ATTRIBUTES` has one, `service.instance.id` (option `serviceInstanceId`, default a
+random UUID generated once per process), `host.name` and `process.pid`, so several instances of one
+service stay separate series.
 When every window of a request names the same commit, the resource also carries it as
 `vcs.ref.head.revision` (the OpenTelemetry VCS attribute for a revision); the trace exporter does
 the same for spans.
 `host.name` and `process.pid` describe the process that runs the exporter. In the usual setup that
 is the collector process you wire the exporter into, not the monitored app, so they identify the
 collector; set `serviceInstanceId` when you need to tell the monitored instances apart.
-Otherwise the trace exporter's resource carries `service.name` only.
+Otherwise the trace exporter's resource carries `service.name` and `service.version` only.
+
+The service name and version come from the environment of the process that creates the exporter: give a
+separate collector process the app's variables. An exporter sends no other attribute it finds in
+`OTEL_RESOURCE_ATTRIBUTES`, so an environment name there (`deployment.environment.name`) is never sent.
 
 #### What each profile sends
 
@@ -546,13 +555,14 @@ Both exporters take `profile: 'default'` (the default) or `profile: 'metadata'`:
 | `http.route` (`/users/:id`)                      | no              | when the span has one ([Express](./docs/API.md#pharn-devphargusexpress)) that does not look private (below) |
 | Span ids, start, end, status                     | yes             | yes                                                                                                         |
 | `service.name`, commit (`vcs.ref.head.revision`) | yes             | yes; a commit only when it is 7 to 40 hexadecimal characters                                                |
+| `service.version`                                | when set        | when set, unless it looks like a random token and is not a commit                                           |
 | `service.instance.id` (metrics)                  | yes             | yes; one you set goes as a hash of it, unless it is a UUID of version 4, 5, 7 or 8                          |
 | `host.name`, `process.pid` (metrics)             | yes             | no                                                                                                          |
 | The metrics above                                | yes             | yes                                                                                                         |
 
-Neither sends a query string, a header, a body or anything about an error. `serviceName` is sent as
-you set it, and so is `serviceInstanceId` with the `default` profile. With `metadata`, a
-`serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8, such as a host name, is sent as a UUID
+Neither sends a query string, a header, a body or anything about an error. `service.name` is sent as
+set, in code or in the environment, and so is `serviceInstanceId` with the `default` profile. With
+`metadata`, a `serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8, such as a host name, is sent as a UUID
 made from its SHA-256; versions 1 and 6 can hold the machine's MAC address. The same value always
 gives the same UUID, so instances stay apart. It does not show the name, but someone who guesses the
 name can confirm it; a random UUID (the default) rules that out.

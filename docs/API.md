@@ -896,6 +896,18 @@ pass `profile: 'metadata'`.
   throws a TypeError. Each request carries `user-agent: phargus/<version> node/<version>`; a
   `user-agent` of your own replaces it.
 
+**Service name and version**
+
+An exporter reads both once, when it is created. `service.name` is the `serviceName` option, else
+`OTEL_SERVICE_NAME`, else `service.name` in `OTEL_RESOURCE_ATTRIBUTES`, else `phargus`.
+`service.version` is the one in `OTEL_RESOURCE_ATTRIBUTES`, and is left out when there is none. A list
+with a pair that is not `key=value`, a bad percent escape, or a key or value over 255 characters is
+ignored whole, with one process warning per exporter that does not quote it.
+
+`toOtlpMetrics` and `toOtlpTraces` read no environment variable: pass `serviceName` (default `phargus`)
+and `serviceVersion` (default none). The `metadata` profile leaves out a version that looks like a
+random token and is not a commit, and sends the name as set.
+
 **Retry options** (`OtlpExporterOptions`)
 
 - `retries` — extra attempts after a 429, 502, 503 or 504, a network error or a timeout (default
@@ -1168,8 +1180,8 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
 - `onError(error)` — called with the first failure after a success, and not again until a send
   succeeds; the message names the intake's origin, never the key. Default: a process warning.
 
-The commit is read as the agent reads it (`PHARGUS_COMMIT`, then `VERCEL_GIT_COMMIT_SHA` and the
-other platform variables). The frames are mapped in-process with `mapErrorFramesInProcess`
+The commit is read as the agent reads it (`PHARGUS_COMMIT`, then the revision in
+`OTEL_RESOURCE_ATTRIBUTES`, then `VERCEL_GIT_COMMIT_SHA` and the other platform variables). The frames are mapped in-process with `mapErrorFramesInProcess`
 (relative to `root`) after the hook has returned: a frame whose chunk has its `.map` next to it is
 sent with its source path and line (`lib/thrower.ts`, line 3), which needs
 `addNextServerSourceMapsToTraces` in `next.config` (see "Error frames on a serverless function"

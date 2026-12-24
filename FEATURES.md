@@ -32,7 +32,7 @@ Status legend:
   The variable is read before anything is patched; `spanBuffer: 0` in a config file switches
   tracing off once the file is read. Measured costs: `docs/LIMITS.md` §1.
 - ✅ Each process names the commit it runs: the agent reads `PHARGUS_COMMIT` once at start, or
-  else the first of `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`, `RAILWAY_GIT_COMMIT_SHA`,
+  else the revision in `OTEL_RESOURCE_ATTRIBUTES` (`vcs.ref.head.revision`), or else the first of `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`, `RAILWAY_GIT_COMMIT_SHA`,
   `HEROKU_BUILD_COMMIT` and `HEROKU_SLUG_COMMIT` that is set. A value must be 7 to 40 hexadecimal
   characters; anything else is ignored, counted in the header line's `commitIgnored` and warned
   about once on stderr. The agent never runs `git` and never reads `.git`. The commit goes into one
@@ -161,9 +161,11 @@ Status legend:
   `routes` exported as an OTLP metric: event loop lag and memory gauges, GC count, counts by kind and
   pause, backpressure events and stalls, and the window's sample and late-sample counts (maxima and last
   values as gauges, per-window totals as delta sums; the list is in the README). Metrics carry the
-  resource attributes `service.name`, `service.instance.id` (a per-process UUID, or
-  `serviceInstanceId`), `host.name` and `process.pid`, and `vcs.ref.head.revision` when every window
-  of the request names the same commit (spans the same, beside `service.name`).
+  resource attributes `service.name`, `service.version` when set, `service.instance.id` (a per-process
+  UUID, or `serviceInstanceId`), `host.name` and `process.pid`, and `vcs.ref.head.revision` when every
+  window of the request names the same commit (spans the same, beside `service.name` and
+  `service.version`). The name and version come from `OTEL_SERVICE_NAME` and
+  `OTEL_RESOURCE_ATTRIBUTES` (CORE-1132); the `serviceName` option wins.
 - ✅ OTLP `metadata` profile (CORE-1130), on both exporters: no request path, host name or pid, and
   spans named by method and by a route template that does not look private; a `commit` that is not one
   is left out, and a `serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8 goes as a hash.
