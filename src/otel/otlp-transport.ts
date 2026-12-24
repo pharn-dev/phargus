@@ -1,3 +1,4 @@
+import { gzip } from 'node:zlib';
 import {
   MAX_RESPONSE_BODY_BYTES,
   createRequestSignal,
@@ -12,6 +13,8 @@ export type OtlpTarget = {
   origin: string;
   headers: Record<string, string>;
   timeoutMs: number;
+  /** How each batch's body is sent. */
+  compression: 'gzip' | 'none';
 };
 
 /**
@@ -88,16 +91,67 @@ async function readPartialSuccess(response: Response): Promise<number | undefine
 }
 
 /**
- * Sends one OTLP JSON body with a single POST. Never throws or rejects. Only the origin appears
- * in messages, never the path, query, headers, or the server's message, which may carry a
- * credential. A redirect is never followed (it is a failure, and the redirect target is never
- * contacted). A failure says whether it is worth a retry: a 429, 502, 503 or 504, a network error
- * and a timeout are; nothing else is. `abort`, when given, cancels the request early (used by a
- * bounded `close()`) and is never retried.
+ * Makes the function that compresses one exporter's bodies in libuv's thread pool, one at a time;
+ * its calls must not overlap. A call rejects when zlib fails, after `timeoutMs`, or when `abort`
+ * fires, whichever is first; a result that comes later is ignored. zlib cannot cancel a job, so the
+ * next call waits, inside its own limit, for one that is still running, and starts none if the limit
+ * comes first. Only the origin and a fixed text appear in the message; zlib's own error, which never
+ * quotes the body, is the `cause`.
+ */
+export function createBodyCompressor(
+  target: OtlpTarget,
+  abort: AbortSignal,
+): (json: string) => Promise<Buffer> {
+  /** True while zlib has a job, also one whose call has already rejected. */
+  let running = false;
+  /** Wakes the call that waits for that job. Replaced, not chained: a call that gave up is freed. */
+  let wake = (): void => undefined;
+  return async (json) => {
+    const limit = createRequestSignal(target.timeoutMs, abort);
+    const failure = (message: string, options?: ErrorOptions): Error =>
+      new Error(`OTLP export to ${target.origin} failed: ${message}`, options);
+    const stopped = new Promise<never>((_resolve, reject) => {
+      const stop = (): void => {
+        const timedOut = `compressing timed out after ${String(target.timeoutMs)}ms`;
+        reject(failure(abort.aborted ? 'aborted by close()' : timedOut));
+      };
+      limit.signal.addEventListener('abort', stop, { once: true });
+    });
+    try {
+      if (running) {
+        const ended = new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+        await Promise.race([ended, stopped]);
+      }
+      running = true;
+      const job = new Promise<Buffer>((resolve, reject) => {
+        gzip(json, (error, body) => {
+          if (error === null) resolve(body);
+          else reject(failure('the batch could not be compressed', { cause: error }));
+        });
+      }).finally(() => {
+        running = false;
+        wake();
+      });
+      return await Promise.race([job, stopped]);
+    } finally {
+      limit.dispose();
+    }
+  };
+}
+
+/**
+ * Sends one OTLP JSON body, as text or already gzipped (a Buffer), with a single POST. Never throws
+ * or rejects. Only the origin appears in messages, never the path, query, headers, or the server's
+ * message, which may carry a credential. A redirect is never followed (it is a failure, and the
+ * redirect target is never contacted). A failure says whether it is worth a retry: a 429, 502, 503
+ * or 504, a network error and a timeout are; nothing else is. `abort`, when given, cancels the
+ * request early (used by a bounded `close()`) and is never retried.
  */
 export async function postOtlpJson(
   target: OtlpTarget,
-  body: string,
+  body: string | Buffer,
   abort?: AbortSignal,
 ): Promise<OtlpAttempt> {
   const request = createRequestSignal(target.timeoutMs, abort);
@@ -118,7 +172,11 @@ export async function postOtlpJson(
   try {
     const response = await fetch(target.url, {
       method: 'POST',
-      headers: { ...target.headers, 'content-type': 'application/json' },
+      headers: {
+        ...target.headers,
+        'content-type': 'application/json',
+        ...(typeof body === 'string' ? {} : { 'content-encoding': 'gzip' }),
+      },
       body,
       redirect: 'manual',
       signal: request.signal,

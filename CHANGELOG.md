@@ -18,6 +18,9 @@ All notable changes to Phargus are recorded here. The format follows
   cumulative integer, counted with or without tracing (CORE-1147). `AgentSampleLine` has the field;
   lines from older agents lack it. `CollectorListener` has a new `requests` callback, with the new
   type `CommitRequests`.
+- The OTLP exporters can gzip their request bodies (CORE-1131): `compression: 'gzip'` or `'none'`, else
+  `OTEL_EXPORTER_OTLP_COMPRESSION`, else `gzip` for an endpoint on `pharn.dev` and `none` for any other.
+  A batch is compressed once, off the event loop, and a retry sends the same bytes.
 
 ### Changed
 
@@ -30,6 +33,10 @@ All notable changes to Phargus are recorded here. The format follows
   older agent they are counted from spans as before. A collector that did not read the agent's header
   line (it joined the stream late) counts from the first sample line it reads, plus the spans it read
   before that line, not from the agent's start.
+- OTLP and pharn.dev requests carry `user-agent: phargus/<version> node/<version>` (CORE-1131); it was
+  `node`. A `user-agent` in an OTLP exporter's `headers` replaces it.
+- An OTLP exporter now follows `OTEL_EXPORTER_OTLP_COMPRESSION` when it is already set in the
+  environment, and refuses a `content-encoding` header with a TypeError (CORE-1131): use `compression`.
 
 ## [0.6.0] - 2026-12-23
 

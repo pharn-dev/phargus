@@ -18,6 +18,8 @@ sends **error locations only**.
    Amended (CORE-1129): a version 2 body names the client and version that built it (`sdk`), so the
    receiver can tell which client sent it. It goes only with those errors and counts, and only once a
    key is set.
+   Amended (CORE-1131): the `user-agent` of every OTLP and pharn.dev request names the Phargus and
+   Node.js versions. Such a request is made only when you configured it.
 3. **What may be sent** is the allow-list below; everything else is never sent.
 4. **One package, a separate entry point.** The link ships in this package as an entry point that is
    loaded only when it is imported or configured, not as a second package. The agent entry
@@ -57,6 +59,9 @@ count, both as counts. Built (CORE-527) as the payload's optional `traffic` list
 `requests`, `dropped` and `lowerBound: true` when `dropped` is above 0; no path, method or status.
 Built for the in-process reporter too (CORE-1140): `countRequest` counts the requests of a
 serverless instance, sent in the same field.
+
+The `user-agent` header of each request names the Phargus and Node.js versions and nothing else
+(CORE-1131).
 
 ## Never sent
 
@@ -116,4 +121,7 @@ added to version 1 before this rule.
     `src/pharn/pharn-payload-v2.integration.test.ts`;
   - secrets, emails, tokens and paths planted in requests and errors, class, code and function name
     included, never sent: `src/release/privacy-markers.integration.test.ts`;
-  - HTTPS only, no redirect, the key in a header only: `src/pharn/pharn-sender.test.ts`.
+  - HTTPS only, no redirect, the key in a header only: `src/pharn/pharn-sender.test.ts`;
+  - the `user-agent` names the two versions and nothing else: `src/pharn/pharn-sender.test.ts` (the
+    header is `USER_AGENT`), `src/otel/otlp-user-agent.test.ts` and
+    `src/release/sdk-version.integration.test.ts` (what `USER_AGENT` holds).

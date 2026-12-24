@@ -222,7 +222,8 @@ runner use `module-directory.ts` to find their bundled worker and child files. `
 `pharn-key.ts` to mark the process as having a pharn.dev key, and `src/otel` to ask whether it has one.
 Both use `looks-like-secret.ts` to keep token-like text out of what they send. `src/cli` and `src/pharn`
 use `repo-subdir.ts` to put the app's folder in a monorepo before each in-app path, after source
-mapping and before any signature. `src/shared` is not an
+mapping and before any signature. `src/otel` and `src/pharn` take the `user-agent` they send from
+`sdk.ts`, which holds this package's name and version. `src/shared` is not an
 `exports` subpath, and the agent never imports it.
 
 Other modules may import agent files directly (the collector, dashboard and otel share
@@ -291,7 +292,8 @@ What `@pharn-dev/phargus/express` records for each kind of route is in
   exports (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`, `@pharn-dev/phargus/analyzer`, `@pharn-dev/phargus/dashboard`,
   `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`, `@pharn-dev/phargus/pharn`, `@pharn-dev/phargus/express`).
 - `tsconfig.base.json` (strict) shared by two builds: `tsconfig.esm.json` →
-  `dist/esm`, `tsconfig.cjs.json` → `dist/cjs` (`npm run build`).
+  `dist/esm`, `tsconfig.cjs.json` → `dist/cjs` (`npm run build`). `scripts/build.mjs` writes the
+  version in `package.json` into both copies of `src/shared/sdk.ts`.
 - Every subpath ships dual ESM + CJS with a correct `exports` entry (separate types per format).
   Modules import each other by relative path; `package.json` has no `imports` field.
 - `src/cli` is the exception: it is ESM-only (excluded from `tsconfig.cjs.json`) and is not an

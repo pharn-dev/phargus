@@ -881,6 +881,21 @@ are created and again for each batch, and a key once seen counts until the proce
 `toOtlpMetrics` and `toOtlpTraces` do not look for one: if you send their result to pharn.dev yourself,
 pass `profile: 'metadata'`.
 
+**Compression and headers** (`OtlpExporterOptions`)
+
+- `compression` — `'gzip'` or `'none'`; any other value throws a TypeError. With `'gzip'` each batch is
+  compressed once, off the event loop, and sent with `content-encoding: gzip`; a retry sends the same
+  bytes. Without the option, `OTEL_EXPORTER_OTLP_COMPRESSION` (`gzip` or `none`, in any case) decides
+  for both exporters. When it is unset or empty, the default is `'gzip'` for an endpoint on `pharn.dev`
+  or a subdomain and `'none'` for any other, with or without a pharn.dev key. Another value gives a
+  process warning when an exporter is created and is ignored. The variables for one signal
+  (`OTEL_EXPORTER_OTLP_TRACES_COMPRESSION`, `OTEL_EXPORTER_OTLP_METRICS_COMPRESSION`) are not read:
+  use the option of that exporter. A batch that cannot be compressed, or not within `timeoutMs`,
+  counts as failed and is not retried.
+- `headers` — extra request headers. `content-type` and `content-encoding` are reserved: giving one
+  throws a TypeError. Each request carries `user-agent: phargus/<version> node/<version>`; a
+  `user-agent` of your own replaces it.
+
 **Retry options** (`OtlpExporterOptions`)
 
 - `retries` — extra attempts after a 429, 502, 503 or 504, a network error or a timeout (default
@@ -1102,7 +1117,8 @@ one POST, no retry, no redirect followed, and a promise that never rejects and r
 `{ ok: true, status }` or `{ ok: false, status?, retry, unauthorized, reason }`. It is the piece an
 in-process reporter uses where there is no pipe into `phargus serve` (a serverless function): build
 the body with `buildPharnPayload`, call `send`, and hand the promise to the platform's `waitUntil`
-so the instance is not frozen mid-request. `reportNextError` does exactly that for Next.js.
+so the instance is not frozen mid-request. `reportNextError` does exactly that for Next.js. Every
+request to pharn.dev carries `user-agent: phargus/<version> node/<version>`; the body is not compressed.
 
 **`reportNextError(error, request?, context?, options?)`** reports one error from Next.js's
 `onRequestError` hook inside the app's own process, for a serverless function (Vercel and the

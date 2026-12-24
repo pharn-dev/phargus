@@ -487,7 +487,7 @@ under [`examples/`](./examples/) that needs no framework installed.
 | **Collector**       | Fixed time windows with integer math, threshold alerts, alert sinks (stdout, file, webhook), opt-in persistence of recent windows to an append-only file                                                                                                                                                                                                                                                                                                                                                                                         | `@pharn-dev/phargus/collector`     |
 | **Dashboard**       | Vanilla JS, no framework, no bundler, live over Server-Sent Events: latest event loop, memory, GC and backpressure figures, or those of a picked time range, with the top stalling call sites, uncaught and handled errors, alerts, deoptimized functions, and a waterfall of recent requests                                                                                                                                                                                                                                                    | `@pharn-dev/phargus/dashboard`     |
 | **Custom rules**    | User rules run in an `isolated-vm` sandbox in a child process, with a memory limit, a timeout and capped results; `phargus serve --rules` raises their findings as alerts. `isolated-vm` is an optional peer dependency                                                                                                                                                                                                                                                                                                                          | `@pharn-dev/phargus/plugin-runner` |
-| **OpenTelemetry**   | Opt-in OTLP/HTTP JSON export of windows as metrics and spans as traces, batched into bounded requests with dropped items counted, using Node core `fetch` only                                                                                                                                                                                                                                                                                                                                                                                   | `@pharn-dev/phargus/otel`          |
+| **OpenTelemetry**   | Opt-in OTLP/HTTP JSON export of windows as metrics and spans as traces, batched into bounded requests with dropped items counted, using Node core `fetch` and `zlib` only                                                                                                                                                                                                                                                                                                                                                                        | `@pharn-dev/phargus/otel`          |
 
 [`FEATURES.md`](./FEATURES.md) lists the full scope with the status of each item.
 
@@ -557,6 +557,12 @@ made from its SHA-256; versions 1 and 6 can hold the machine's MAC address. The 
 gives the same UUID, so instances stay apart. It does not show the name, but someone who guesses the
 name can confirm it; a random UUID (the default) rules that out.
 
+Each request also names the Phargus and Node.js versions
+(`user-agent: phargus/<version> node/<version>`), unless you set a `user-agent` in `headers`. Bodies
+are gzipped for an endpoint on `pharn.dev` and plain JSON elsewhere. `compression: 'gzip'` or `'none'`
+on an exporter changes that, and so does `OTEL_EXPORTER_OTLP_COMPRESSION` for an exporter without the
+option.
+
 The `metadata` profile leaves out a route template that is empty or holds whitespace, a control
 character, an email address, a query (`?name=value`), a UUID, 9 or more digits in a row, or a run that
 looks like a random token (a route declared as `'/webhook/' + secret`). The span is then named by its
@@ -620,7 +626,7 @@ Every 10 seconds it sends one request with the errors seen since the last one: p
 class, code, origin (`uncaught`, `rejection`, `handled`), frames (repository-relative path, line,
 column, function name), commit, count, first and last seen, per commit the number of requests it
 served (a count only; from an older agent, a lower bound when it dropped spans), and once the Node.js
-version of `phargus serve`. Never the
+version of `phargus serve`. The request's `user-agent` names the Phargus and Node.js versions. Never the
 message, the stack text, variable values, request paths, headers, host names or absolute paths, nor
 a class name, code or function name that looks like a random token. The payload is built from an allow-list and checked against
 [`docs/schema/production-errors.v1.json`](./docs/schema/production-errors.v1.json). With

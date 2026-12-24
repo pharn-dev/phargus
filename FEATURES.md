@@ -155,7 +155,8 @@ Status legend:
   guard skip, and count, lines and records that are not agent data instead of failing.
 - ✅ OpenTelemetry export of windows (metrics) and spans (traces) as OTLP/HTTP JSON, in
   `@pharn-dev/phargus/otel`, outside the agent core. Batched sends, a bounded drop-oldest queue with
-  counted and reported loss, timeouts, no redirects, bounded `close()`.
+  counted and reported loss, timeouts, no redirects, bounded `close()`. Bodies are gzipped for
+  pharn.dev by default, and elsewhere with `compression: 'gzip'` or `OTEL_EXPORTER_OTLP_COMPRESSION`.
 - ✅ Every window field but the backpressure hotspots, `dropped`, `errors`, `suspended`, `deopts` and
   `routes` exported as an OTLP metric: event loop lag and memory gauges, GC count, counts by kind and
   pause, backpressure events and stalls, and the window's sample and late-sample counts (maxima and last
@@ -263,7 +264,8 @@ Status legend:
   `content-type` is reserved, and header values never appear in an error. A URL with a username
   or password is refused when the sink is created (put credentials in `headers`); a failed
   delivery names the origin and a fixed reason or network error code, never the path, query or a
-  header value. The OTLP exporters apply the same rules to their `url` and `headers`.
+  header value. The OTLP exporters apply the same rules to their `url` and `headers`, and also
+  reserve `content-encoding`.
 
 ## 9. Persistence
 

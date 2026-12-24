@@ -1,5 +1,6 @@
 import { refuseUrlCredentials, resolveRequestHeaders } from '../collector/http-request.js';
 import { pharnKeySeen } from '../shared/pharn-key.js';
+import { USER_AGENT } from '../shared/sdk.js';
 import { requireOtlpProfile } from './otlp-resource.js';
 import type { OtlpTarget } from './otlp-transport.js';
 import type { OtlpProfile } from './otlp-types.js';
@@ -11,9 +12,16 @@ export type OtlpExporterOptions = {
   /**
    * Extra request headers, for example `{ authorization: 'Bearer …' }`. Names must be HTTP tokens
    * and values may hold no control characters (tab aside) or characters above U+00FF;
-   * `content-type` is reserved. Values are never put in an error.
+   * `content-type` and `content-encoding` are reserved. A `user-agent` here replaces the exporter's
+   * own, `phargus/<version> node/<version>`. Values are never put in an error.
    */
   headers?: Record<string, string>;
+  /**
+   * How request bodies are sent: `'gzip'` (with `content-encoding: gzip`) or `'none'`. Without it,
+   * `OTEL_EXPORTER_OTLP_COMPRESSION` decides when it is `gzip` or `none`, and else it is `'gzip'`
+   * for an endpoint on pharn.dev and `'none'` for any other.
+   */
+  compression?: 'gzip' | 'none';
   serviceName?: string;
   /**
    * What each request carries (default `'default'`). `'metadata'` leaves out the request path, the
@@ -78,12 +86,40 @@ const DEFAULT_RETRIES = 2;
 const DEFAULT_BACKOFF_MS = 1000;
 const DEFAULT_SERVICE_NAME = 'phargus';
 
+const COMPRESSION_VARIABLE = 'OTEL_EXPORTER_OTLP_COMPRESSION';
+
 const PHARN_HOST = /(?:^|\.)pharn\.dev\.?$/;
 
 function requirePositiveSafeInteger(name: string, value: number): void {
   if (!Number.isSafeInteger(value) || value <= 0) {
     throw new RangeError(`${name} must be a positive safe integer, got ${String(value)}`);
   }
+}
+
+/** The option, else the variable, else the default for the host. A bad variable is not fatal. */
+function resolveCompression(option: unknown, toPharn: boolean): 'gzip' | 'none' {
+  if (option === 'gzip' || option === 'none') return option;
+  if (option !== undefined) throw new TypeError("compression must be 'gzip' or 'none'");
+  const value = process.env[COMPRESSION_VARIABLE]?.toLowerCase();
+  if (value === 'gzip' || value === 'none') return value;
+  if (value !== undefined && value !== '') {
+    process.emitWarning(`${COMPRESSION_VARIABLE} is ignored: it must be 'gzip' or 'none'`);
+  }
+  return toPharn ? 'gzip' : 'none';
+}
+
+/** The caller's headers, with this exporter's `user-agent` when they name none. */
+function resolveOtlpHeaders(headers: unknown): Record<string, string> {
+  const resolved = resolveRequestHeaders('OTLP exporter', headers);
+  // `fetch` joins two names that differ only in case, so both checks ignore it.
+  const names = new Set(resolved.map(([name]) => name.toLowerCase()));
+  if (names.has('content-encoding')) {
+    throw new TypeError(
+      'OTLP exporter: header content-encoding is reserved; use the compression option',
+    );
+  }
+  if (!names.has('user-agent')) resolved.push(['user-agent', USER_AGENT]);
+  return Object.fromEntries(resolved);
 }
 
 /** Validates the options and applies the defaults. Throws a TypeError or RangeError on bad input. */
@@ -122,7 +158,7 @@ export function resolveOtlpExporterOptions(
   if (!Number.isSafeInteger(backoffMs) || backoffMs < 0) {
     throw new RangeError(`backoffMs must be a non-negative safe integer, got ${String(backoffMs)}`);
   }
-  const headers = Object.fromEntries(resolveRequestHeaders('OTLP exporter', options.headers));
+  const headers = resolveOtlpHeaders(options.headers);
   const serviceName = options.serviceName ?? DEFAULT_SERVICE_NAME;
   if (typeof serviceName !== 'string' || serviceName.length === 0) {
     throw new TypeError('serviceName must be a non-empty string');
@@ -130,9 +166,11 @@ export function resolveOtlpExporterOptions(
   const profile = requireOtlpProfile(options.profile);
   // pharn.dev takes metadata only (decision 0003). A key decides it whatever the endpoint, since a
   // proxy can stand in front of pharn.dev; the host decides it for a key passed only in `headers`.
-  const forced = pharnKeySeen() || PHARN_HOST.test(parsed.hostname);
+  const toPharn = PHARN_HOST.test(parsed.hostname);
+  const forced = pharnKeySeen() || toPharn;
+  const compression = resolveCompression(options.compression, toPharn);
   return {
-    target: { url: options.url, origin: parsed.origin, headers, timeoutMs },
+    target: { url: options.url, origin: parsed.origin, headers, timeoutMs, compression },
     serviceName,
     profile: forced ? 'metadata' : profile,
     flushIntervalMs,
