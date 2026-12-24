@@ -193,6 +193,19 @@ describe('the metadata profile', () => {
     });
   });
 
+  it('names a span of an outgoing request by its method: no path, no host (CORE-1134)', () => {
+    const client: SpanRecord = { ...SPAN, kind: 'client', host: 'api.internal' };
+    expect(spanOf(client)?.attributes).toContainEqual({
+      key: 'server.address',
+      value: { stringValue: 'api.internal' },
+    });
+    const text = JSON.stringify(spanOf(client, 'metadata'));
+    expect(text).toContain('"name":"GET"');
+    for (const part of [...PRIVATE, 'server.address', 'api.internal']) {
+      expect(text).not.toContain(part);
+    }
+  });
+
   it('never sends a method that is not an HTTP method', () => {
     const forged = spanOf({ ...SPAN, method: 'GET /users/42' }, 'metadata');
     expect(forged?.name).toBe('HTTP');

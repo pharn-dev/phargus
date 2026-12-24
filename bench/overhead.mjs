@@ -2,12 +2,13 @@
 // Agent-on versus agent-off HTTP benchmark. Node core only; run `npm run build` first.
 //
 //   node bench/overhead.mjs [--duration 5] [--warmup 1.5] [--connections 32] [--rounds 3]
-//                           [--workloads trivial,promise,cpu,stream,large]
+//                           [--workloads trivial,promise,cpu,stream,large,outbound]
 //                           [--variants none,idle,full,notrace,pipe,observatory,tracing,samplers]
 //                           [--out results.json] [--node-arg=--some-flag ...]
 //
 // Every cell (workload x variant x round) gets a fresh target process; variants are interleaved
-// within each round and the order rotates between rounds. See bench/README.md.
+// within each round and the order rotates between rounds. The `outbound` workload sends requests to a
+// server in this process, which `traceparent` headers may go to. See bench/README.md.
 import { createReadStream } from 'node:fs';
 import { mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -142,7 +143,7 @@ async function stopChild(child, name, cell) {
   if ((await child.waitExit(EXIT_TIMEOUT_MS)) === undefined) await child.kill();
 }
 
-async function measureCell(opts, agent, intake, workload, variant, round) {
+async function measureCell(opts, agent, { intake, upstream }, workload, variant, round) {
   const spec = variantSpec(variant, agent, intake);
   const cwd = await mkdtemp(path.join(os.tmpdir(), 'phargus-bench-'));
   const cell = { round, workload, variant, ok: false };
@@ -159,7 +160,14 @@ async function measureCell(opts, agent, intake, workload, variant, round) {
   }
   const target = forkChild(TARGET, {
     execArgv: [...opts.nodeArgs, ...spec.execArgv],
-    env: cleanEnv({ ...spec.env, BENCH_WORKLOAD: workload, BENCH_VARIANT: variant }),
+    env: cleanEnv({
+      ...spec.env,
+      ...(upstream === undefined
+        ? {}
+        : { BENCH_UPSTREAM: upstream.url, PHARGUS_TRACEPARENT_HOSTS: '127.0.0.1' }),
+      BENCH_WORKLOAD: workload,
+      BENCH_VARIANT: variant,
+    }),
     cwd,
     stdout: reader === undefined ? stdout.fd : stdout,
   });
@@ -235,18 +243,25 @@ async function measureCell(opts, agent, intake, workload, variant, round) {
         failCell(cell, `the observatory wrote ${cell.output.bytes} bytes to stdout`);
       }
     }
+    if (upstream !== undefined) {
+      cell.upstreamRequests = upstream.requests();
+      if (cell.upstreamRequests === 0) failCell(cell, 'the target sent nothing to the upstream');
+    }
     await rm(cwd, { recursive: true, force: true });
   }
   return cell;
 }
 
 async function runCell(opts, agent, workload, variant, round) {
-  const intake = variant === 'observatory' ? await startIntake() : undefined;
+  const servers = {};
   try {
-    return await measureCell(opts, agent, intake, workload, variant, round);
+    if (variant === 'observatory') servers.intake = await startIntake();
+    if (workload === 'outbound') servers.upstream = await startIntake();
+    return await measureCell(opts, agent, servers, workload, variant, round);
   } finally {
     // Also when the cell's setup failed: an open server would keep the harness alive.
-    await intake?.close();
+    await servers.intake?.close();
+    await servers.upstream?.close();
   }
 }
 

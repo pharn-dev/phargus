@@ -20,8 +20,8 @@ Like `scripts/*.mjs`, these files are plain ESM JavaScript: `npm run lint` cover
 ## Overhead benchmark
 
 ```bash
-node bench/overhead.mjs                       # full run, about 14 minutes
-node bench/overhead.mjs --duration 3 --rounds 1 --warmup 1   # quick look, about 3 minutes
+node bench/overhead.mjs                       # full run, about 17 minutes
+node bench/overhead.mjs --duration 3 --rounds 1 --warmup 1   # quick look, about 4 minutes
 ```
 
 | Flag            | Default                                                    | Meaning                                                      |
@@ -30,7 +30,7 @@ node bench/overhead.mjs --duration 3 --rounds 1 --warmup 1   # quick look, about
 | `--warmup`      | `1.5`                                                      | seconds of load before measuring                             |
 | `--connections` | `32`                                                       | concurrent keep-alive connections                            |
 | `--rounds`      | `3`                                                        | interleaved rounds; every number is the median across rounds |
-| `--workloads`   | `trivial,promise,cpu,stream,large`                         | comma list                                                   |
+| `--workloads`   | `trivial,promise,cpu,stream,large,outbound`                | comma list                                                   |
 | `--variants`    | `none,idle,full,notrace,pipe,observatory,tracing,samplers` | comma list                                                   |
 | `--out`         | a file in the OS temp directory                            | where the JSON result goes                                   |
 | `--node-arg`    | none                                                       | extra Node flag for every target, repeatable                 |
@@ -44,17 +44,24 @@ order rotates from round to round, so slow drift on the host does not always hit
 
 **Workloads**
 
-| Workload  | Per request                                                                       |
-| --------- | --------------------------------------------------------------------------------- |
-| `trivial` | `res.end('ok')`                                                                   |
-| `promise` | a chain of 20 `await`s, then respond (AsyncLocalStorage propagation cost)         |
-| `cpu`     | 20 000 integer operations, then respond                                           |
-| `stream`  | 4 KiB through a `Transform` into the response with `stream/promises` `pipeline()` |
-| `large`   | one `res.write()` of 256 KiB, then `res.end()`                                    |
+| Workload   | Per request                                                                                                                             |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `trivial`  | `res.end('ok')`                                                                                                                         |
+| `promise`  | a chain of 20 `await`s, then respond (AsyncLocalStorage propagation cost)                                                               |
+| `cpu`      | 20 000 integer operations, then respond                                                                                                 |
+| `stream`   | 4 KiB through a `Transform` into the response with `stream/promises` `pipeline()`                                                       |
+| `large`    | one `res.write()` of 256 KiB, then `res.end()`                                                                                          |
+| `outbound` | four requests at once to a service in the harness, over keep-alive connections: two with `http.request`, two with `fetch`; then respond |
 
 `large` is the workload where `write()` returns false: 256 KiB is more than the response and
 socket buffers take at once, so the backpressure probe takes its stall path (a stall, then a
 drain) on every request. The `bp events` column shows it; in the other workloads it stays at 0.
+
+`outbound` is the workload with client spans: with tracing on, each request records five spans instead of
+one, so the span buffer drops most of them at these rates, as it does the others. Its service is
+`lib/intake.mjs` in the harness, and every target runs with `PHARGUS_TRACEPARENT_HOSTS=127.0.0.1`, so the
+agent also adds the header. The cell fails when the service gets no request. The harness spends CPU on
+answering, so compare CPU µs/req, not rps.
 
 **Variants**
 
@@ -124,15 +131,16 @@ could not be counted); 2 when a budget is `exceeded`.
 
 ## Budget
 
-The benchmark has two budgets, in `bench/lib/budget.mjs`:
+The benchmark has three budgets, in `bench/lib/budget.mjs`:
 
-| Workload  | Compared             | Metric     | Budget           |
-| --------- | -------------------- | ---------- | ---------------- |
-| `trivial` | `full`/`none`        | CPU µs/req | at most **+25%** |
-| `trivial` | `observatory`/`none` | CPU µs/req | at most **+25%** |
+| Workload   | Compared             | Metric     | Budget           |
+| ---------- | -------------------- | ---------- | ---------------- |
+| `trivial`  | `full`/`none`        | CPU µs/req | at most **+25%** |
+| `trivial`  | `observatory`/`none` | CPU µs/req | at most **+25%** |
+| `outbound` | `full`/`none`        | CPU µs/req | at most **+25%** |
 
-The `observatory` budget is new (CORE-1126) and has no nightly history yet: everything measured below is
-about `full`, and the same rule judges both. One local measurement (Apple M2, Node 24.13.1, rounds
+The `observatory` (CORE-1126) and `outbound` (CORE-1134) budgets are new and have no nightly history yet:
+everything measured below is about `full` on `trivial`, and the same rule judges all three. One local measurement (Apple M2, Node 24.13.1, rounds
 without other load): `observatory` between -3% and +22%, median +3% over 15-second cells; `full` between
 +2% and +20%.
 

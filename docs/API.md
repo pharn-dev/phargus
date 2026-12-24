@@ -80,7 +80,11 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `SpanRecord` — a trace span as it appears in the NDJSON stream: `TraceSpan` plus the writer's `pid`
   (absent on lines from older agents)
 - `TraceSpan` — a finished HTTP request span. `route` is the request's route template, optional as on
-  `ErrorRecord`; `path` is still the path as requested
+  `ErrorRecord`; `path` is still the path as requested. `kind: 'client'` marks a request the app sent
+  while it served another; a span without `kind` is a request it received. A client span's `durationNs`
+  ends at the response headers, its `path` is `''` and `host` is absent unless `outboundTargets` is on,
+  and `parentSpanId` is the `spanId` of the request being served. `spanId` is what a `traceparent`
+  header sent with the request carries
 
 ### Reporting handled errors: `captureError`
 
@@ -889,7 +893,8 @@ and of a key repeated in one `.json` file only the last counts.
 **Runtime exports**
 
 - `AGGREGATION_TEMPORALITY_DELTA` — the OTLP delta aggregation temporality value
-- `SPAN_KIND_SERVER` — the OTLP server span kind value
+- `SPAN_KIND_CLIENT` — the OTLP client span kind value: a request the app sent
+- `SPAN_KIND_SERVER` — the OTLP server span kind value: a request the app received
 - `STATUS_CODE_ERROR` — the OTLP error status code value
 - `STATUS_CODE_UNSET` — the OTLP unset status code value
 - `createOtlpMetricsExporter` — creates an OTLP/HTTP JSON exporter for collector windows
@@ -899,7 +904,7 @@ and of a key repeated in one `.json` file only the last counts.
 
 **Profile** (`OtlpExporterOptions`, and the `toOtlpMetrics` and `toOtlpTraces` options)
 
-- `profile` — `'default'`, or `'metadata'`: no `url.path`, `host.name` or `process.pid`, and a span
+- `profile` — `'default'`, or `'metadata'`: no `url.path`, `server.address`, `host.name` or `process.pid`, and a span
   named by its method, plus its route template (also sent as `http.route`) when it has one that does
   not look private (an email address, a query, a UUID, a long number, a random token). A method that is
   not an HTTP method is sent as `_OTHER`, in a span named `HTTP`, and a `commit` that is not 7 to 40

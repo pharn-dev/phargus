@@ -5,8 +5,9 @@ import { cleanup, repoRoot, tempDir } from '../../test/support.js';
 
 // CORE-524 / decision 0001 point 4: the built agent entry holds no code that opens a connection.
 // Every built agent file (dist/esm/agent/** and dist/cjs/agent/**) is read: no `fetch(`, no
-// `undici`, no `WebSocket`, no `node:net`, `node:tls`, `node:dgram`, `node:http2` or
-// `node:child_process` (a spawned process could open a connection). The agent imports `node:http` and
+// `undici` except in the names of its diagnostics channels, no `WebSocket`, no `node:net`, `node:tls`,
+// `node:dgram`, `node:http2` or `node:child_process` (a spawned process could open a connection). The
+// agent imports `node:http` and
 // `node:https` only for the `Server` class (request tracing patches its `emit`) and `OutgoingMessage`
 // (backpressure probes patch its `write`): any other name taken from them — `request`, `get`,
 // `Agent` — fails. It is a regression guard, not a proof: indirect access can pass it (decision 0003).
@@ -14,7 +15,8 @@ import { cleanup, repoRoot, tempDir } from '../../test/support.js';
 /** Words that only connection code uses. */
 const FORBIDDEN_TEXT: readonly RegExp[] = [
   /\bfetch\s*\(/,
-  /\bundici\b/,
+  // `undici:request:…` is a diagnostics channel the agent subscribes to (CORE-1134): a name, not code.
+  /\bundici\b(?!:request:)/,
   /\bWebSocket\b/,
   /\bXMLHttpRequest\b/,
   /\bEventSource\b/,
@@ -155,5 +157,14 @@ describe('the built agent holds no code that opens a connection', () => {
         'import { Server as HttpServer } from \'node:http\';\nconst node_https_1 = require("node:https");\npatch(node_https_1.Server.prototype);',
       ),
     ).toEqual([]);
+  });
+
+  it('the names of the undici diagnostics channels pass, and an import beside them still fails', () => {
+    const channels =
+      "subscribe('undici:request:create', f);\nsubscribe('undici:request:error', f);";
+    expect(connectionCode(channels)).toEqual([]);
+    for (const code of ["import 'undici';", 'require("undici");', "import('undici:other');"]) {
+      expect(connectionCode(`${channels}\n${code}`).join('\n'), code).toContain('undici');
+    }
   });
 });

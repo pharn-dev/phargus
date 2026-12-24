@@ -20,7 +20,7 @@ Status legend:
 - ✅ Zero external dependencies in the agent (Node core only; enforced by ESLint).
 - ✅ Dual package: ESM + CJS, eleven subpath exports.
 - ✅ Config via env vars (`PHARGUS_OUTPUT`, `PHARGUS_OUTPUT_MAX_BYTES`, `PHARGUS_INTERVAL_MS`,
-  `PHARGUS_QUEUE_BOUND`, `PHARGUS_SPAN_BUFFER`, `PHARGUS_ERROR_MESSAGES`, `PHARGUS_SPANS_WITH_OTEL`, `PHARGUS_ENABLED`) + `phargus.config.json`, or one explicit `.json` file pinned with `PHARGUS_CONFIG`. A config file is parsed, never executed: a `phargus.config.js` is not read and gets one warning. Unknown `PHARGUS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR` and `PHARGUS_DEBUG` are ignored silently).
+  `PHARGUS_QUEUE_BOUND`, `PHARGUS_SPAN_BUFFER`, `PHARGUS_ERROR_MESSAGES`, `PHARGUS_SPANS_WITH_OTEL`, `PHARGUS_TRACEPARENT_HOSTS`, `PHARGUS_OUTBOUND_TARGETS`, `PHARGUS_ENABLED`) + `phargus.config.json`, or one explicit `.json` file pinned with `PHARGUS_CONFIG`. A config file is parsed, never executed: a `phargus.config.js` is not read and gets one warning. Unknown `PHARGUS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR` and `PHARGUS_DEBUG` are ignored silently).
 - ✅ A file output has a size bound (`PHARGUS_OUTPUT_MAX_BYTES`, default 64 MiB, `0` = none): at
   the bound it is renamed to `<file>.1` and a new `0600` file is started, so at most twice the
   bound is on disk.
@@ -81,8 +81,14 @@ Status legend:
 - 🟡 Request tracing with an automatic `traceId` — **no user-code instrumentation**, powered by
   AsyncLocalStorage. Covers incoming requests to `node:http` and `node:https` servers, honouring
   an incoming W3C `traceparent`. A request aborted by the client or destroyed (a timeout) leaves a
-  span marked `aborted: true`, shown as an error in the waterfall and in OTLP. Outgoing requests
-  and other entry points get no span. Next to an OpenTelemetry SDK no request spans are written (§1).
+  span marked `aborted: true`, shown as an error in the waterfall and in OTLP. Other entry
+  points get no span. Next to an OpenTelemetry SDK no request spans are written (§1).
+- ✅ Outgoing HTTP requests (CORE-1134): each one the app sends with `node:http`, `node:https`, `fetch` or
+  `undici` while it serves a request gets a client span under that request's span, with method, status
+  and the time to the response headers. The host and the path (no query) are recorded only with
+  `PHARGUS_OUTBOUND_TARGETS=1`. `PHARGUS_TRACEPARENT_HOSTS` names the hosts whose requests carry a W3C
+  `traceparent`, so that one trace covers both services; by default none does. Not covered: HTTP/2,
+  gRPC and upgrades (`docs/LIMITS.md` §3).
 - 🟡 Route templates: with the middlewares of `@pharn-dev/phargus/express` or the plugin of
   `@pharn-dev/phargus/fastify`, a request's span and error lines carry `route` when a route had
   matched by the time the line is written: its pattern as the app declares it (`/users/:id`), not the

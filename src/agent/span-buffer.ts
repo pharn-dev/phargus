@@ -19,6 +19,10 @@ export type TraceSpan = {
    * framework integration recorded one.
    */
   route?: string;
+  /** Set only on the span of an outgoing request; a span without it is a request the app received. */
+  kind?: 'client';
+  /** The host an outgoing request went to, without the port. Set only with `outboundTargets` on. */
+  host?: string;
 };
 
 export type SpanDrain = { spans: TraceSpan[]; dropped: number };
@@ -26,9 +30,11 @@ export type SpanDrain = { spans: TraceSpan[]; dropped: number };
 export type SpanBuffer = {
   readonly capacity: number;
   /**
-   * Buffer one span from its fields, with a fresh span id. As the HTTP tracer makes them,
-   * `traceId` is 32 lowercase hex characters (`parentSpanId`, when given, 16) and `path` at most
-   * 256 Latin-1 characters. The drained span's name is `${method} ${path}`.
+   * Buffer one span from its fields. As the HTTP tracers make them, `traceId` is 32 lowercase hex
+   * characters (`parentSpanId` and `spanId`, when given, 16) and `path` at most 256 Latin-1
+   * characters. Without `spanId` the span gets a fresh one. `clientHost` makes it a client span: the
+   * host the request went to, or `''` when that is not recorded. The drained span's name is
+   * `${method} ${path}`, or the method alone for a client span without a path.
    */
   record(
     traceId: string,
@@ -40,6 +46,8 @@ export type SpanBuffer = {
     aborted?: boolean,
     parentSpanId?: string,
     route?: string,
+    spanId?: string,
+    clientHost?: string,
   ): void;
   /** Return buffered spans (oldest first) and the drop count since the last drain, then reset. */
   drain(): SpanDrain;
@@ -47,8 +55,14 @@ export type SpanBuffer = {
 
 const TRACE_ID_BYTES = 16;
 const SPAN_ID_BYTES = 8;
-/** Path bytes kept per slot: the HTTP tracer keeps at most 256 characters of a path. */
+/** Path bytes kept per slot, one per character: a span keeps at most this much of a path. */
 const PATH_SLOT_BYTES = 256;
+
+/** What a span keeps of a requested URL path: no query, at most 256 characters. */
+export function spanPath(url: string): string {
+  const queryAt = url.indexOf('?');
+  return url.slice(0, Math.min(queryAt === -1 ? url.length : queryAt, PATH_SLOT_BYTES));
+}
 
 /**
  * Bounded drop-oldest span buffer that counts the records it lost.
@@ -75,6 +89,10 @@ export function createSpanBuffer(capacity: number): SpanBuffer {
   const methods: (string | undefined)[] = new Array<string | undefined>(capacity).fill(undefined);
   // Usually the template string the framework's router already holds, so kept by reference too.
   const routes: (string | undefined)[] = new Array<string | undefined>(capacity).fill(undefined);
+  /** Undefined for a server span, `''` for a client span whose host is not recorded. */
+  const clientHosts: (string | undefined)[] = new Array<string | undefined>(capacity).fill(
+    undefined,
+  );
   const pathBytes = Buffer.alloc(capacity * PATH_SLOT_BYTES);
   const pathLengths = new Uint16Array(capacity);
   let head = 0;
@@ -93,6 +111,8 @@ export function createSpanBuffer(capacity: number): SpanBuffer {
       aborted,
       parentSpanId,
       route,
+      spanId,
+      clientHost,
     ): void {
       // The slot for this span: the oldest one's when full (it is dropped and counted).
       const slot = (head + length) % capacity;
@@ -103,9 +123,14 @@ export function createSpanBuffer(capacity: number): SpanBuffer {
         length += 1;
       }
       traceIds.write(traceId, slot * TRACE_ID_BYTES, TRACE_ID_BYTES, 'hex');
-      writeSpanId(spanIds, slot * SPAN_ID_BYTES);
+      if (spanId === undefined) {
+        writeSpanId(spanIds, slot * SPAN_ID_BYTES);
+      } else {
+        spanIds.write(spanId, slot * SPAN_ID_BYTES, SPAN_ID_BYTES, 'hex');
+      }
       methods[slot] = method;
       routes[slot] = route;
+      clientHosts[slot] = clientHost;
       pathLengths[slot] = pathBytes.write(path, slot * PATH_SLOT_BYTES, PATH_SLOT_BYTES, 'latin1');
       statusCodes[slot] = statusCode;
       startTimes[slot] = startTimeMs;
@@ -129,12 +154,13 @@ export function createSpanBuffer(capacity: number): SpanBuffer {
           pathOffset,
           pathOffset + (pathLengths[slot] ?? 0),
         );
+        const clientHost = clientHosts[slot];
         const traceOffset = slot * TRACE_ID_BYTES;
         const spanOffset = slot * SPAN_ID_BYTES;
         const span: TraceSpan = {
           traceId: traceIds.toString('hex', traceOffset, traceOffset + TRACE_ID_BYTES),
           spanId: spanIds.toString('hex', spanOffset, spanOffset + SPAN_ID_BYTES),
-          name: `${method} ${path}`,
+          name: clientHost !== undefined && path === '' ? method : `${method} ${path}`,
           method,
           path,
           statusCode: statusCodes[slot] ?? 0,
@@ -151,6 +177,13 @@ export function createSpanBuffer(capacity: number): SpanBuffer {
         if (route !== undefined) {
           span.route = route;
           routes[slot] = undefined;
+        }
+        if (clientHost !== undefined) {
+          span.kind = 'client';
+          if (clientHost !== '') {
+            span.host = clientHost;
+          }
+          clientHosts[slot] = undefined;
         }
         spans.push(span);
       }

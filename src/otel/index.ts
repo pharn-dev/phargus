@@ -11,6 +11,7 @@ export {
 export { type OtlpExporterOptions } from './otlp-exporter-options.js';
 export {
   AGGREGATION_TEMPORALITY_DELTA,
+  SPAN_KIND_CLIENT,
   SPAN_KIND_SERVER,
   STATUS_CODE_ERROR,
   STATUS_CODE_UNSET,

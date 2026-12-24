@@ -19,6 +19,16 @@ export type AgentConfig = Readonly<{
    * process. Off by default: OpenTelemetry already traces those requests.
    */
   spansWithOtel: boolean;
+  /**
+   * Comma-separated names of the hosts whose requests from the app get a `traceparent` header; `*` is
+   * every host. Empty by default: no request is changed.
+   */
+  traceparentHosts: string;
+  /**
+   * Whether the span of an outgoing request records its host and path (without the query). Off by
+   * default: they can name customers and internal services.
+   */
+  outboundTargets: boolean;
 }>;
 
 export type AgentConfigKey = keyof AgentConfig;
@@ -32,6 +42,8 @@ export const defaultAgentConfig: AgentConfig = Object.freeze({
   spanBuffer: 1024,
   errorMessages: false,
   spansWithOtel: false,
+  traceparentHosts: '',
+  outboundTargets: false,
 });
 
 export type LoadAgentConfigOptions = {
@@ -70,6 +82,8 @@ const VARIABLES: Readonly<Record<string, AgentConfigKey>> = {
   PHARGUS_SPAN_BUFFER: 'spanBuffer',
   PHARGUS_ERROR_MESSAGES: 'errorMessages',
   PHARGUS_SPANS_WITH_OTEL: 'spansWithOtel',
+  PHARGUS_TRACEPARENT_HOSTS: 'traceparentHosts',
+  PHARGUS_OUTBOUND_TARGETS: 'outboundTargets',
 };
 
 const VALID_VARIABLES = [...Object.keys(VARIABLES), CONFIG_FILE_VARIABLE, COMMIT_VARIABLE].join(
@@ -98,15 +112,26 @@ const BOOLEAN_KEYS: ReadonlySet<AgentConfigKey> = new Set([
   'enabled',
   'errorMessages',
   'spansWithOtel',
+  'outboundTargets',
 ]);
 
-/** The inclusive range of each integer key; the other keys are booleans and `output`. */
+/** The inclusive range of each integer key; the other keys are booleans, `output` and `traceparentHosts`. */
 const INTEGER_RANGES: Partial<Record<AgentConfigKey, readonly [number, number]>> = {
   intervalMs: [1, 3_600_000],
   queueBound: [1, 1_000_000],
   outputMaxBytes: [0, Number.MAX_SAFE_INTEGER],
   spanBuffer: [0, 65_536],
 };
+
+/** One entry of `traceparentHosts`: a host name, an IPv4 address or `*`; empty between commas. */
+const TRACEPARENT_HOST = /^(\*|[\w.-]*)$/;
+
+function isHostList(value: unknown): boolean {
+  return (
+    typeof value === 'string' &&
+    value.split(',').every((entry) => TRACEPARENT_HOST.test(entry.trim()))
+  );
+}
 
 function describe(value: unknown): string {
   if (typeof value === 'string') {
@@ -129,6 +154,12 @@ export function validateConfigValue(source: string, key: AgentConfigKey, value: 
         key,
         `expected an integer from ${String(min)} to ${String(max)}, got ${describe(value)}`,
       );
+    }
+  } else if (key === 'traceparentHosts') {
+    if (!isHostList(value)) {
+      // The value is not repeated: a URL pasted here can hold a password.
+      const expected = 'expected host names separated by commas, or *, without a port or a path';
+      throw new PhargusConfigError(source, key, expected);
     }
   } else if (
     BOOLEAN_KEYS.has(key) ? typeof value !== 'boolean' : typeof value !== 'string' || value === ''

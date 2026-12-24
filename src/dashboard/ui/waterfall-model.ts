@@ -45,6 +45,8 @@ export function buildWaterfall(spans: readonly unknown[], maxTraces: number): Wa
     startTimeMs: number;
     durationNs: number;
     aborted: boolean;
+    client: boolean;
+    host: string;
   }
 
   function isFiniteNumber(value: unknown): value is number {
@@ -56,6 +58,12 @@ export function buildWaterfall(spans: readonly unknown[], maxTraces: number): Wa
       return -1;
     }
     return a > b ? 1 : 0;
+  }
+
+  /** What a label says between the method and the status; a client span can have no target. */
+  function targetOf(span: Span): string {
+    const target = span.host + span.path;
+    return target === '' && span.client ? '' : target + ' ';
   }
 
   // Group by trace id; a repeated span id within a trace keeps the last copy.
@@ -86,6 +94,8 @@ export function buildWaterfall(spans: readonly unknown[], maxTraces: number): Wa
       startTimeMs: s['startTimeMs'],
       durationNs: s['durationNs'],
       aborted: s['aborted'] === true,
+      client: s['kind'] === 'client',
+      host: typeof s['host'] === 'string' ? s['host'] : '',
     };
     let group = byTrace.get(span.traceId);
     if (group === undefined) {
@@ -99,7 +109,10 @@ export function buildWaterfall(spans: readonly unknown[], maxTraces: number): Wa
   const groups: { traceId: string; startTimeMs: number; spans: Span[] }[] = [];
   for (const [traceId, group] of byTrace) {
     const members = Array.from(group.values()).sort(
-      (a, b) => a.startTimeMs - b.startTimeMs || compareText(a.spanId, b.spanId),
+      (a, b) =>
+        a.startTimeMs - b.startTimeMs ||
+        Number(a.client) - Number(b.client) ||
+        compareText(a.spanId, b.spanId),
     );
     const first = members[0];
     if (first === undefined) {
@@ -143,10 +156,10 @@ export function buildWaterfall(spans: readonly unknown[], maxTraces: number): Wa
       widthPct: rangeMs > 0 ? (span.durationNs / 1e6 / rangeMs) * 100 : 0,
       isError: span.aborted || (span.statusCode >= 500 && span.statusCode <= 599),
       label:
+        (span.client ? '→ ' : '') +
         span.method +
         ' ' +
-        span.path +
-        ' ' +
+        targetOf(span) +
         span.statusCode +
         ' ' +
         (span.durationNs / 1e6).toFixed(1) +

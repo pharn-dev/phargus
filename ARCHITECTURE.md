@@ -29,7 +29,8 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
 │                                                            │
 │ @pharn-dev/phargus/agent  (Node core only)                              │
 │  ├─ HTTP tracing: diagnostics_channel + Server#emit wrap,  │
-│  │  AsyncLocalStorage → traceId per incoming request       │
+│  │  AsyncLocalStorage → traceId per incoming request, and  │
+│  │  a client span per HTTP request sent while serving it   │
 │  ├─ samplers: event loop delay, memory,                    │
 │  │  GC (PerformanceObserver), backpressure probe           │
 │  ├─ library API: heap spaces, heap snapshot, allocation    │
@@ -85,7 +86,13 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
    `node:http` and `node:https`, so each request's handler runs inside an `AsyncLocalStorage`
    context holding its trace id. While an OpenTelemetry span is active, its trace id is reported
    instead: `src/agent/otel-api.ts` reads it from the global of `@opentelemetry/api` when an error is
-   recorded or `currentTraceId()` is called, never per request. A second subscriber of
+   recorded, `currentTraceId()` is called or the app sends an HTTP request, never per request received.
+   The requests the app sends inside a trace get a client span (`src/agent/http-client-tracing.ts`):
+   six more diagnostics channels, three of Node's HTTP client and three of `undici`, which is behind
+   `fetch`, say when one starts, gets its response headers or fails. Its parent is the request's own
+   span, whose id is made at the first such call. A request to a host in `traceparentHosts` (none by
+   default) also gets a `traceparent` header with that client span's id, unless it has one already or
+   an OpenTelemetry tracer provider is registered. A second subscriber of
    `http.server.request.start` only counts requests, with tracing on or off. A sampler controller
    ticks every `intervalMs`: event loop delay
    (`monitorEventLoopDelay` at an explicit 10 ms resolution, which is subtracted so the values are
@@ -146,7 +153,7 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
    also reads each sample's `requests`, whatever process wrote it; the increase goes to the listeners' `requests` callback (an older agent's spans are counted instead). A header
    line starts that count from 0; without one, the first sample is the starting point. A span counts
    on its own only before the first sample, or when its request started after the latest one (a
-   clean exit's last spans). Windows follow sample timestamps: a sample up to 60 windows older than
+   clean exit's last spans), and never when it is a client span. Windows follow sample timestamps: a sample up to 60 windows older than
    the open window is counted in its `late` and dropped, and one more than 60 windows older (a clock
    stepped back) emits the open window and restarts aggregation at the sample's time, so window
    `start` values are then not monotonic. A span with a
@@ -323,8 +330,8 @@ What each records for each kind of route is in `docs/API.md`:
   covers the paths where the cost is: a 256 KiB response whose `write()` returns false (the
   backpressure probe's stall path), and agent output into a pipe that another process reads, as
   well as into a file.
-- The benchmark is a soft check, not a gate. `bench/README.md` records two budgets (`full` and
-  `observatory` against `none` on `trivial`: CPU µs per request at most +25%), and the nightly benchmark
+- The benchmark is a soft check, not a gate. `bench/README.md` records three budgets (`full` and
+  `observatory` against `none` on `trivial`, and `full` on `outbound`: CPU µs per request at most +25%), and the nightly benchmark
   fails on one only when every round of that variant is over every `none` round by more than the budget. The nightly workflow
   is not a required check, so a failure alerts without blocking a merge or a release; no overhead
   threshold gates either.

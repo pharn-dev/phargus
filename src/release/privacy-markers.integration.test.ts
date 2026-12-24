@@ -34,12 +34,18 @@ const PATH = '/srv/marker/customers.db';
 const PASSWORD = 'hunter2-marker';
 const MARKERS = { TOKEN, HEX, EMAIL, PATH, PASSWORD };
 const KEY = ['test', 'key', 'markers'].join('-');
+// Where the app sends requests of its own (CORE-1134). Unlike the markers above, these are not even in
+// the agent's file: it records no target unless PHARGUS_OUTBOUND_TARGETS is set
+// (outbound-targets.integration.test.ts).
+const OUTBOUND = { HOST: 'outbound-host-marker.internal', PATH: '/outbound-path-marker' };
 
 type PharnModule = typeof import('../pharn/index.js');
 
 const APP = `
+import dns from 'node:dns';
 import { readFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { get, request } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import express from 'express';
 import '@pharn-dev/phargus/agent';
@@ -65,6 +71,28 @@ app.use(requestMiddleware);
 app.post('/reset/:value/:failure', (req) => { failures[Number(req.params.failure)](); });
 // A route declared with a secret in it.
 app.post('/hook/' + TOKEN, (_req, res) => { res.end(); });
+// Calls another service, a raw TCP server: an HTTP server here would write a span with the path.
+const outbound = JSON.parse(process.env.OUTBOUND);
+const { lookup } = dns;
+dns.lookup = (name, options, callback) =>
+  lookup(name === outbound.HOST ? '127.0.0.1' : name, options, callback);
+let outboundCalls = 0;
+const target = createTcpServer((socket) => {
+  socket.on('error', () => {});
+  socket.once('data', (data) => {
+    if (String(data).includes(outbound.PATH)) outboundCalls += 1;
+    socket.end('HTTP/1.1 200 OK\\r\\ncontent-length: 0\\r\\nconnection: close\\r\\n\\r\\n');
+  });
+});
+await new Promise((resolve) => target.listen(0, '127.0.0.1', resolve));
+app.post('/call', async (_req, res) => {
+  const url = 'http://' + outbound.HOST + ':' + target.address().port + outbound.PATH;
+  await new Promise((resolve, reject) => {
+    get(url, { agent: false }, (reply) => { reply.resume(); reply.on('end', resolve); }).on('error', reject);
+  });
+  await (await fetch(url)).text();
+  res.end();
+});
 app.use(errorMiddleware);
 const server = app.listen(0, '127.0.0.1', async () => {
   const send = (path) => new Promise((resolve, reject) => {
@@ -80,7 +108,10 @@ const server = app.listen(0, '127.0.0.1', async () => {
   // No route matches: the span has no template.
   await send('/files' + PATH + '/' + HEX + '/' + EMAIL + query);
   await send('/hook/' + TOKEN);
-  for (let i = 0; lines('span') < failures.length + 2 || lines('error') < failures.length; i += 1) {
+  await send('/call');
+  if (outboundCalls !== 2) throw new Error('the outgoing requests did not arrive');
+  // One span per failure, for the three requests after them and for the two outgoing ones.
+  for (let i = 0; lines('span') < failures.length + 5 || lines('error') < failures.length; i += 1) {
     if (i === 400) throw new Error('the agent never wrote every line');
     await delay(25);
   }
@@ -89,7 +120,8 @@ const server = app.listen(0, '127.0.0.1', async () => {
 });
 `;
 
-const REQUESTS = 10;
+const REQUESTS = 11;
+const OUTGOING = 2;
 const CLASS_ERRORS = 3;
 const OTHER_ERRORS = 5;
 
@@ -116,10 +148,15 @@ function bodies(from: Intake): string {
   return from.requests.map((request) => request.body).join('\n');
 }
 
+function expectNoOutboundTarget(text: string): void {
+  for (const part of Object.values(OUTBOUND)) expect(text, `${part} is there`).not.toContain(part);
+}
+
 function expectNoMarkers(text: string): void {
   for (const [name, marker] of Object.entries(MARKERS)) {
     expect(text.includes(marker), `${name} was sent`).toBe(false);
   }
+  expectNoOutboundTarget(text);
   // Pieces of the markers and of the planted requests.
   for (const piece of [
     'example.com',
@@ -150,6 +187,7 @@ beforeAll(() => {
     cwd: repoRoot,
     env: cliEnv({
       MARKERS: JSON.stringify(MARKERS),
+      OUTBOUND: JSON.stringify(OUTBOUND),
       PHARGUS_OUTPUT: output,
       PHARGUS_INTERVAL_MS: '50',
       PHARGUS_ERROR_MESSAGES: '1',
@@ -176,7 +214,7 @@ describe('planted secrets, emails, tokens and paths', () => {
       .filter((line) => line !== '')
       .map((line) => JSON.parse(line) as Record<string, unknown>);
     const errors = lines.filter((line) => line['type'] === 'error');
-    const spans = lines.filter((line) => line['type'] === 'span');
+    const spans = lines.filter((line) => line['type'] === 'span' && line['kind'] === undefined);
     expect(spans).toHaveLength(REQUESTS);
     expect(spans.map((span) => span['route'])).toContain(`/hook/${TOKEN}`);
     expect(errors).toHaveLength(CLASS_ERRORS + OTHER_ERRORS);
@@ -185,6 +223,18 @@ describe('planted secrets, emails, tokens and paths', () => {
     const functions = JSON.stringify(errors.map((e) => e['frames']));
     for (const marker of [TOKEN, EMAIL, PATH]) expect(functions).toContain(marker);
     expect(String(errors[0]?.['message'])).toContain(PASSWORD);
+  });
+
+  it('of outgoing requests are not even there: a client span names no host and no path', () => {
+    const text = readFileSync(output, 'utf8');
+    const clients = text.split('\n').filter((line) => line.includes('"kind":"client"'));
+    expect(clients).toHaveLength(OUTGOING);
+    for (const line of clients) {
+      const span = JSON.parse(line) as Record<string, unknown>;
+      expect(span).toMatchObject({ name: 'GET', method: 'GET', path: '', statusCode: 200 });
+      expect(span).not.toHaveProperty('host');
+    }
+    expectNoOutboundTarget(text);
   });
 
   it('reach a backend on the default profile, so the checks below can fail', async () => {
@@ -198,6 +248,8 @@ describe('planted secrets, emails, tokens and paths', () => {
     await Promise.all([trace.close(), metric.close()]);
     expect(bodies(traces)).toContain(TOKEN);
     expect(bodies(traces)).toContain(PATH);
+    expect(bodies(traces)).toContain('"kind":3');
+    expectNoOutboundTarget(bodies(traces));
     expect(bodies(metrics)).toContain('host.name');
   });
 
@@ -212,13 +264,13 @@ describe('planted secrets, emails, tokens and paths', () => {
     await Promise.all([trace.close(), metric.close()]);
 
     expectNoMarkers(bodies(traces));
-    expect(trace.exportedItems).toBe(REQUESTS);
+    expect(trace.exportedItems).toBe(REQUESTS + OUTGOING);
     const sent = traces.requests.flatMap(
       (request) => (JSON.parse(request.body) as OtlpTracesRequest).resourceSpans,
     );
     const spans = sent.flatMap((resource) => resource.scopeSpans[0].spans);
     expect(new Set(spans.map((span) => span.name))).toEqual(
-      new Set(['POST /reset/:value/:failure', 'POST']),
+      new Set(['POST /reset/:value/:failure', 'POST', 'POST /call', 'GET']),
     );
     expect(new Set(spans.flatMap((span) => span.attributes.map(({ key }) => key)))).toEqual(
       new Set(['http.request.method', 'http.route', 'http.response.status_code']),
@@ -248,7 +300,7 @@ describe('planted secrets, emails, tokens and paths', () => {
     built.createPharnSender({ key: KEY });
     await replay(trace.listener);
     await trace.close();
-    expect(trace.exportedItems).toBe(REQUESTS);
+    expect(trace.exportedItems).toBe(REQUESTS + OUTGOING);
     expectNoMarkers(bodies(traces));
   });
 

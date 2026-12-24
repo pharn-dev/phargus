@@ -4,6 +4,9 @@ export const AGGREGATION_TEMPORALITY_DELTA = 1;
 /** OTLP span kind enum value for SERVER, emitted as the JSON integer. */
 export const SPAN_KIND_SERVER = 2;
 
+/** OTLP span kind enum value for CLIENT, emitted as the JSON integer. */
+export const SPAN_KIND_CLIENT = 3;
+
 /** OTLP status code enum value for UNSET, emitted as the JSON integer. */
 export const STATUS_CODE_UNSET = 0;
 
@@ -56,10 +59,10 @@ export type OtlpStatus = {
 export type OtlpSpan = {
   traceId: string;
   spanId: string;
-  /** Present only for a span that continued an inbound W3C `traceparent`. */
+  /** Present for a request that continued a W3C `traceparent`, and one sent while serving another. */
   parentSpanId?: string;
   name: string;
-  kind: typeof SPAN_KIND_SERVER;
+  kind: typeof SPAN_KIND_SERVER | typeof SPAN_KIND_CLIENT;
   startTimeUnixNano: string;
   endTimeUnixNano: string;
   attributes: OtlpKeyValue[];
