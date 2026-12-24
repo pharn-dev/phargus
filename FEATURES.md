@@ -218,6 +218,9 @@ Status legend:
   non-production `VERCEL_ENV` without its own preview key; it starts neither sampler nor tracing.
   `countRequest()`, called once per request, gives such a deploy an error rate: the instance's
   request count goes with the next error, or on its own at most once a minute (CORE-1140).
+  For a function without Next.js, AWS Lambda first, `wrapHandler(handler)` counts each invocation and
+  reports the error it throws, and `reportError(error)` reports one the handler caught; both wait for
+  the request to end, since the instance is frozen after the handler returns (CORE-1152).
 
 ## 5. Dashboard
 

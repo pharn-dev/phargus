@@ -105,7 +105,9 @@ const PHARN_RUNTIME = [
   'countRequest',
   'createPharnExporter',
   'createPharnSender',
+  'reportError',
   'reportNextError',
+  'wrapHandler',
 ];
 // The in-process observatory's (CORE-1126): loading it starts it, so there is only a way to stop it.
 const OBSERVATORY_RUNTIME = ['close'];

@@ -33,6 +33,11 @@ All notable changes to Phargus are recorded here. The format follows
   route's template (`/users/:id`) as `route` on the failed request's span and error, then answers with
   your handler or as Hono does by default. You pass it `routePath` from `hono/route`. Hono is not a
   dependency. CI tests Hono 5; Hono 4.13.28 and 4.9.9 were checked by hand.
+- `wrapHandler(handler)` and `reportError(error)` in `@pharn-dev/phargus/pharn`, for a serverless
+  function without Next.js, AWS Lambda first. The wrapper counts each invocation, so the commit has an
+  error rate, reports an error the handler throws, and waits for the request to end before it returns;
+  the handler's result or error stays the same. `reportError` is for a handler that catches its errors
+  itself. Nothing is sent without a key, and nothing of the event or the context ever (CORE-1152).
 
 ### Changed
 

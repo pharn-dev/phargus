@@ -901,8 +901,8 @@ and of a key repeated in one `.json` file only the last counts.
 Both exporters use `'metadata'` whatever `profile` says for an endpoint on `pharn.dev` or a subdomain,
 and for any endpoint once the process has a pharn.dev key: `PHARGUS_PHARN_KEY` or
 `PHARGUS_PHARN_PREVIEW_KEY` set (not empty), or a key passed to `createPharnExporter`,
-`createPharnSender` or `reportNextError` (from the first error it sends). They look for a key when they
-are created and again for each batch, and a key once seen counts until the process ends.
+`createPharnSender`, `reportNextError`, `reportError` or `wrapHandler` (the last three from the first
+request they start). They look for a key when they are created and again for each batch, and a key once seen counts until the process ends.
 `toOtlpMetrics` and `toOtlpTraces` do not look for one: if you send their result to pharn.dev yourself,
 pass `profile: 'metadata'`.
 
@@ -987,8 +987,8 @@ sent unless you create it with a key. The rules (off by default, what may and ma
 [`schema/production-errors.v1.json`](./schema/production-errors.v1.json) or, with schema version 2,
 [`schema/production-errors.v2.json`](./schema/production-errors.v2.json). This entry point is
 separate from the agent's: `@pharn-dev/phargus/agent` holds no code that opens a connection (a test
-reads the built agent files to prove it). A key passed to `createPharnExporter`, `createPharnSender`
-or `reportNextError` also makes every OTLP exporter in the process use its
+reads the built agent files to prove it). A key passed to `createPharnExporter`, `createPharnSender`,
+`reportNextError`, `reportError` or `wrapHandler` also makes every OTLP exporter in the process use its
 [`metadata` profile](#pharn-devphargusotel).
 
 **Runtime exports**
@@ -999,17 +999,22 @@ or `reportNextError` also makes every OTLP exporter in the process use its
   error rate; sent with the next error, or on its own at most once a minute
 - `createPharnExporter` — creates the collector listener that sends each interval's error groups
 - `createPharnSender` — creates a sender that POSTs one body, for use inside the app's own process
+- `reportError` — reports one error from any serverless function (AWS Lambda first); its promise
+  resolves once the request has ended
 - `reportNextError` — reports one error from Next.js `onRequestError` in the app's own process (a
   serverless function): starts one request, handed to `waitUntil`; its repeats within a second go in
   one more, with their count
+- `wrapHandler` — wraps an async serverless handler: counts each invocation, reports the error it
+  throws, and waits for the request before it returns
 
 **Types**
 
+- `ErrorReporterOptions` — options for `reportError` and `wrapHandler`
 - `PharnError` — what a group sends from an error: `class`, `code`, `origin`, `frames`, `commit`
 - `PharnExporter` — the exporter: `listener`, `origin`, `sent`, `dropped`, `noInAppFrames`,
   `flush()`, `close()`
 - `PharnExporterOptions` — options for `createPharnExporter`
-- `NextErrorReporterOptions` — options for `reportNextError`
+- `NextErrorReporterOptions` — options for `reportNextError`, the same as `ErrorReporterOptions`
 - `PharnGroupInput` — one group for `buildPharnPayload`: `{ error, count, firstSeen, lastSeen }`
 - `PharnPayload` — the version 1 body: `{ schemaVersion: 1, runtime, groups, traffic? }`
 - `PharnPayloadV2` — the version 2 body: `{ schemaVersion: 2, batchId, sdk, runtime, groups, traffic? }`
@@ -1154,20 +1159,21 @@ object:
   `requests` requests). No path, method or status is sent. A commit with no request data in the
   interval has no entry, and a payload with none has no `traffic` field: absent means "no request
   data" (a worker or queue consumer that serves no HTTP, or an idle interval), never 0 requests.
-  From a serverless function `requests` is the number of `countRequest` calls and `dropped` is 0. An
+  From a serverless function `requests` is the number of `countRequest` calls and of
+  invocations `wrapHandler` counted, and `dropped` is 0. An
   entry whose commit is outside the commit grammar, or whose counts are not safe integers, is not
   sent; `commit` is absent for a process that named none.
 
-**Version 2.** The body `createPharnExporter`, `reportNextError` and `countRequest` send with schema
-version 2. `groups` and `traffic` are those of version 1; three things differ:
+**Version 2.** The body `createPharnExporter` and the in-process reporters (`reportNextError`,
+`countRequest`, `reportError`, `wrapHandler`) send with schema version 2. `groups` and `traffic` are those of version 1; three things differ:
 
 - `batchId` — 32 random hex characters, made with the body and derived from nothing. Every attempt to
   send that body carries the same one, so a receiver drops a second body with a `batchId` it already
-  has. Errors and counts that `reportNextError` or `countRequest` puts back after a failed send leave
+  has. Errors and counts that an in-process reporter puts back after a failed send leave
   later in a new body, with a new `batchId`.
 - `sdk` — what built the body: `{ "name": "phargus", "version": "…" }`, this package's version.
 - `runtime.version` — the app's Node.js version: from the agent's header line in a collector, the
-  process's own in `reportNextError` and `countRequest`. It is absent when the sender does not know it
+  process's own in an in-process reporter. It is absent when the sender does not know it
   (an older agent, an error written before the header line) or when it is not three numbers (a nightly
   build), never replaced by the sender's. An exporter that reads a header line with another version
   sends what it holds first, so no body mixes two.
@@ -1296,6 +1302,56 @@ export async function GET(): Promise<Response> {
   were due on their own by then (a minute after the first unsent one): then it is a process warning.
 - Node.js runtime only. Do not use it in an app whose output goes to `phargus serve` with a key: its
   requests would be counted twice.
+
+**`wrapHandler(handler, options?)`** is for a serverless function without Next.js, AWS Lambda first. It
+returns a handler that takes the same arguments, counts each invocation and reports an error the
+handler throws:
+
+```ts
+import { wrapHandler } from '@pharn-dev/phargus/pharn';
+
+export const handler = wrapHandler(async (event: { orderId: string }) => {
+  return await loadOrder(event.orderId);
+});
+```
+
+- **The outcome is the handler's.** Its result is returned and its error thrown again, the same value,
+  whatever happens to the request.
+- **It waits.** Lambda freezes the instance once the handler has returned and has no `waitUntil`, so an
+  invocation that starts a request waits for its end: at most `timeoutMs`, and at most the time the
+  context's `getRemainingTimeInMillis()` says is left less 500 ms. Any other invocation waits for
+  nothing. A repeat within a second does not wait for that second: it leaves at once.
+- **Counts** follow `countRequest`'s rule: they leave with the next error, or on their own with an
+  invocation a minute or more after the first unsent one. Do not call `countRequest()` in a wrapped
+  handler, or the invocation is counted twice.
+- **Payload**: what `reportNextError` sends, origin `handled`. Nothing of the event or the context is
+  sent. Without a key nothing is counted and `fetch` is never called.
+- **Options** are those of `reportNextError` above, in `ErrorReporterOptions`. Set the commit in
+  `PHARGUS_COMMIT`: none of the platform variables Phargus reads is Lambda's.
+- **Async handlers only.** A handler that answers through a callback is refused by the types. For a
+  streaming handler wrap the function first: `awslambda.streamifyResponse(wrapHandler(fn))`.
+
+**`reportError(error, options?)`** reports one error in the same way, for a handler that catches its
+errors itself. It never rejects. Await it before the handler returns; where the platform has a
+`waitUntil` the request is also handed to it:
+
+```ts
+import { reportError } from '@pharn-dev/phargus/pharn';
+
+export const handler = async (event: { orderId: string }) => {
+  try {
+    return { statusCode: 200, body: await loadOrder(event.orderId) };
+  } catch (error) {
+    await reportError(error);
+    return { statusCode: 500 };
+  }
+};
+```
+
+It does not see the context, so only `timeoutMs` bounds its wait: set it below the function's own
+timeout (Lambda's default is 3 s). It counts no invocation. Inside a wrapped handler, report an error or
+throw it, not both: that counts it twice. "Bursts" above applies to both functions, except that a
+repeat leaves at once.
 
 What the count misses or counts twice is in [`LIMITS.md`](./LIMITS.md) section 7.
 

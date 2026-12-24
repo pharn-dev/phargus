@@ -24,13 +24,15 @@ import { toPayloadGroup, type PharnError } from './payload.js';
 
 export { MAX_IN_FLIGHT, PHARN_KEY_VARIABLE, PHARN_PREVIEW_KEY_VARIABLE, PHARN_URL_VARIABLE };
 
-export type NextErrorReporterOptions = InProcessOptions & {
+export type ErrorReporterOptions = InProcessOptions & {
   /**
    * The app's root: a frame whose file lies inside it, outside `node_modules`, is in-app and sent
    * with its path relative to it. Default: `process.cwd()`.
    */
   root?: string;
 };
+
+export type NextErrorReporterOptions = ErrorReporterOptions;
 
 /** True after the warning about a bad `PHARGUS_REPO_SUBDIR`: it is a setting, so one is enough. */
 let subdirWarned = false;
@@ -95,9 +97,7 @@ async function mappedFrames(
 }
 
 /** Puts the app's folder in the repository (`PHARGUS_REPO_SUBDIR`) before each in-app path. */
-function repoPaths(
-  options: NextErrorReporterOptions,
-): (frames: readonly ErrorFrame[]) => ErrorFrame[] {
+function repoPaths(options: ErrorReporterOptions): (frames: readonly ErrorFrame[]) => ErrorFrame[] {
   const subdir = (options.env ?? process.env)[REPO_SUBDIR_VARIABLE];
   return repoSubdirPrefixer(subdir, (message) => {
     // Not through `report`: every send that succeeds would make it warn again.
@@ -113,7 +113,7 @@ function repoPaths(
  */
 async function errorFrom(
   identity: string,
-  options: NextErrorReporterOptions,
+  options: ErrorReporterOptions,
   commit: string | undefined,
 ): Promise<PharnError> {
   const [name, code, frames] = JSON.parse(identity) as [string, string | null, ErrorFrame[]];
@@ -127,7 +127,7 @@ async function errorFrom(
   };
 }
 
-function start(error: unknown, options: NextErrorReporterOptions): void {
+function start(error: unknown, options: ErrorReporterOptions): void {
   const link = openLink(options);
   // No key: no sender, no request, no fetch.
   if (link === undefined) return;
@@ -150,6 +150,16 @@ function start(error: unknown, options: NextErrorReporterOptions): void {
   const identity = JSON.stringify([record.class, record.code ?? null, record.frames]);
   const { commit } = link;
   holdError(link, identity, timestamp, () => errorFrom(identity, options, commit));
+}
+
+/** Takes one error to send, as every in-process reporter does. A failure is reported, never thrown. */
+export function takeError(error: unknown, options: ErrorReporterOptions): void {
+  try {
+    start(error, options);
+  } catch (failure) {
+    // A bad key, address or schema version: the message names the option, never its value.
+    report(failure instanceof Error ? failure.message : 'the report failed', options.onError);
+  }
 }
 
 /**
@@ -178,10 +188,5 @@ export function reportNextError(
   context?: unknown,
   options: NextErrorReporterOptions = {},
 ): void {
-  try {
-    start(error, options);
-  } catch (failure) {
-    // A bad key, address or schema version: the message names the option, never its value.
-    report(failure instanceof Error ? failure.message : 'the report failed', options.onError);
-  }
+  takeError(error, options);
 }
