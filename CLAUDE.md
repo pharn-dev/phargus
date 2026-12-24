@@ -62,7 +62,7 @@ the agent" constraint is the killer adoption feature — never compromise it.**
 
 ## Architecture
 
-One npm package (`@pharn-dev/phargus`) with eight modules under `src/`, each exposed as a subpath
+One npm package (`@pharn-dev/phargus`) with nine modules under `src/`, each exposed as a subpath
 export (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`, …), plus the CLI (`src/cli`, the
 `phargus` executable via `package.json` `bin`, ESM-only and not an `exports` subpath):
 
@@ -77,6 +77,7 @@ phargus/
 │   ├── otel/           # @pharn-dev/phargus/otel — opt-in OTLP/HTTP JSON export (Node core only)
 │   ├── pharn/          # @pharn-dev/phargus/pharn — opt-in link sending error groups to pharn.dev
 │   ├── express/        # @pharn-dev/phargus/express — opt-in Express middlewares: route template, handled errors
+│   ├── fastify/        # @pharn-dev/phargus/fastify — opt-in Fastify plugin: route template, handled errors
 │   ├── cli/            # `phargus serve`: collector + dashboard (+ rules, OTLP, pharn link) on the agent's stdout
 │   ├── shared/         # Node-core helpers for more than one module (not an exports subpath)
 │   └── release/        # release-pipeline tests (public API surface, publish workflow)
@@ -86,7 +87,7 @@ phargus/
 ├── docs/               # LIMITS, THREAT-MODEL, RELEASING, decisions/, schema/ and other docs
 ├── examples/
 │   ├── express-app/    # a node:http app with the agent, wired to collector, dashboard, alert
-│   ├── fastify-app/    # a Fastify-style onError hook reporting handled errors with captureError
+│   ├── fastify-app/    # a Fastify app with phargusPlugin: route templates and handled errors
 │   ├── nextjs-app/     # a Next.js-style onRequestError hook reporting handled errors; serverless/
 │   │                   #   is a real Next.js 16 app (own package.json, not in the root install)
 │   └── worker-pool/    # Worker Threads, a heap snapshot analysed on the analyzer pool
@@ -121,6 +122,9 @@ phargus/
   records the matched route's pattern on the request's span and errors (`route`), `errorMiddleware`
   passes errors to `captureError`. The contract for further framework integrations is in
   `ARCHITECTURE.md` ("Framework integrations").
+- **fastify** — optional. One Fastify plugin that runs in the monitored process, `phargusPlugin`: it
+  records the matched route's template on the request's span and errors (`route`) and reports each
+  error Fastify passes to `onError` hooks as `captureError` does. Same contract as `express`.
 
 ### Dependency boundaries
 
@@ -136,8 +140,9 @@ phargus/
   function's own process, as `ARCHITECTURE.md` says.
 - OTel export lives in an opt-in adapter outside the agent core; so does the pharn.dev link
   (`src/pharn`). The built agent holds no code that opens a connection (a test reads it).
-- `src/express` imports agent files only, never Express or its types (an ESLint rule enforces this).
-  Express is a dev dependency, for its tests.
+- `src/express` and `src/fastify` import agent files only, never their framework or its types (an ESLint
+  rule enforces this). Express and Fastify are dev dependencies, for the tests and
+  `examples/fastify-app`.
 - `src/cli` imports Node core, the collector, dashboard, analyzer, otel, pharn and plugin-runner
   entrypoints, and `src/shared` only (the analyzer for error frame symbolization, which the
   collector takes as a function; otel for the opt-in OTLP export, created only with an endpoint or the

@@ -36,7 +36,7 @@ with an alert rule.
 │  ├─ captureError(): a handled error line (rate-capped),    │
 │  │  queued in the sample lane                              │
 │  ├─ route template per request, from @pharn-dev/phargus/   │
-│  │  express (opt-in middlewares), on spans and errors      │
+│  │  express or /fastify (opt-in), on spans and errors      │
 │  └─ NDJSON exporter: sample lane + span lane, each bounded │
 │     drop-oldest, one pipeline() to stdout or a file        │
 └─────────────────────────────┬──────────────────────────────┘
@@ -103,8 +103,8 @@ with an alert rule.
    in the sample lane (the process is not exiting), at most 10 a second, the rest counted in the
    sample line's `dropped.errors`. It is found through a `globalThis` symbol, so a copy loaded
    through the other module format reaches the agent the first copy started. A framework integration
-   (`src/express`) can also name the route that serves a request; the agent writes it as `route` on
-   the request's span and errors (see "Framework integrations" below).
+   (`src/express`, `src/fastify`) can also name the route that serves a request; the agent writes it
+   as `route` on the request's span and errors (see "Framework integrations" below).
 2. **Transport out of the agent.** Each tick drains the span buffer (`spanBuffer`, default 1024 spans) into the span
    lane (or discards those spans, uncounted, while an OpenTelemetry tracer provider is registered and
    `spansWithOtel` is off; the first time, one warning on stderr says so), then queues one sample line in
@@ -229,6 +229,8 @@ with an alert rule.
   imports it, and a test reads the built agent to prove it holds no code that opens a connection.
 - `src/express` (`@pharn-dev/phargus/express`) — the opt-in Express middlewares. Imports agent files
   only, never Express or its types; an ESLint rule enforces this. The agent never imports it.
+- `src/fastify` (`@pharn-dev/phargus/fastify`) — the opt-in Fastify plugin, under the same rule: agent
+  files only, never Fastify or its types.
 - `src/cli` — the `phargus` executable (`phargus serve`). Node core plus the collector, dashboard,
   analyzer, otel, pharn and plugin-runner entrypoints (`../collector/index.js`, `../dashboard/index.js`,
   `../analyzer/index.js`, `../otel/index.js`, `../pharn/index.js`, `../plugin-runner/index.js`) and `src/shared` only; an ESLint rule enforces this. The
@@ -260,7 +262,7 @@ Other modules may import agent files directly (the collector, dashboard and otel
 
 The agent knows no framework. An integration is a module of its own that runs in the monitored
 process and hands the agent two things: the error a framework caught, and the route template of the
-request. `src/express` is the first one. Any integration follows this contract:
+request. `src/express` and `src/fastify` follow this contract, and so does any further one:
 
 - **Import only `captureRequestError` (`src/agent/capture-error.ts`) and `recordRoute`
   (`src/agent/record-route.ts`)**, never the agent entry (which starts the agent), the framework or
@@ -286,8 +288,9 @@ request. `src/express` is the first one. Any integration follows this contract:
   integration needs no check. Both find the running agent through a `globalThis` symbol, so either
   module format works.
 
-What `@pharn-dev/phargus/express` records for each kind of route is in
-[`docs/API.md`](./docs/API.md#pharn-devphargusexpress).
+What each records for each kind of route is in `docs/API.md`:
+[`@pharn-dev/phargus/express`](./docs/API.md#pharn-devphargusexpress) and
+[`@pharn-dev/phargus/fastify`](./docs/API.md#pharn-devphargusfastify).
 
 ---
 
@@ -313,9 +316,10 @@ What `@pharn-dev/phargus/express` records for each kind of route is in
 
 ## Build & module setup
 
-- One npm package (`@pharn-dev/phargus`); the eight modules live under `src/` and are exposed as subpath
+- One npm package (`@pharn-dev/phargus`); the nine modules live under `src/` and are exposed as subpath
   exports (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`, `@pharn-dev/phargus/analyzer`, `@pharn-dev/phargus/dashboard`,
-  `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`, `@pharn-dev/phargus/pharn`, `@pharn-dev/phargus/express`).
+  `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`, `@pharn-dev/phargus/pharn`, `@pharn-dev/phargus/express`,
+  `@pharn-dev/phargus/fastify`).
 - `tsconfig.base.json` (strict) shared by two builds: `tsconfig.esm.json` →
   `dist/esm`, `tsconfig.cjs.json` → `dist/cjs` (`npm run build`). `scripts/build.mjs` writes the
   version in `package.json` into both copies of `src/shared/sdk.ts`.

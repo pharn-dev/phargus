@@ -97,6 +97,7 @@ const EXPECTED_EXPORTS = {
     'reportNextError',
   ],
   './express': ['errorMiddleware', 'requestMiddleware'],
+  './fastify': ['phargusPlugin'],
 };
 
 const exportedSubpaths = Object.keys(pkg.exports).filter((subpath) => subpath !== './package.json');
