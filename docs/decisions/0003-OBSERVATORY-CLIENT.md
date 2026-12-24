@@ -1,6 +1,6 @@
 # 0003 — Phargus is the Node.js client of pharn-observatory
 
-> **Status: decided, not built** (CORE-1125, 2026-12-14; epic OB4 CORE-858). The owner confirmed it
+> **Status: decided, partly built** (CORE-1125, 2026-12-14; epic OB4 CORE-858). The owner confirmed it
 > on 2026-12-14. pharn-observatory is the pharn.dev product that watches production around each pull
 > request (pharn-app `docs/product/DECISIONS.md`, 2026-12-14, D7). The tasks that build it on this
 > side are CORE-1126 to CORE-1138 in the Linear project `phargus`; the analysis behind them is
@@ -17,7 +17,9 @@ Phargus is the Node.js client of pharn-observatory, and it stays **one package**
 2. **The observatory path is an opt-in entry point.** Network code lives in entry points the app
    loads only when it asks for them, as `@pharn-dev/phargus/pharn` does today (decision 0001). A new
    in-process entry runs the collector and the exporters inside the app's process, off the request
-   path, so a server needs no second process (CORE-1126). The OTLP path is
+   path, so a server needs no second process. Built (CORE-1126) as `@pharn-dev/phargus/observatory`: the
+   collector and the error exporter run in one worker thread for the life of the process, and
+   `PHARGUS_PHARN_KEY` alone turns it on. It sends no OTLP. The OTLP path is
    built for `phargus serve` (CORE-1128): `--otlp-observatory` with the key. The address it sends to
    (`DEFAULT_OBSERVATORY_URL` in `src/cli/otlp-options.ts`) is provisional until the intake exists
    (CORE-873), and `PHARGUS_OBSERVATORY_URL` overrides it. The key alone does not turn OTLP on; a later

@@ -9,6 +9,14 @@ All notable changes to Phargus are recorded here. The format follows
 
 ### Added
 
+- `@pharn-dev/phargus/observatory`, an opt-in entry that sends production errors to pharn.dev from inside
+  the app's process (CORE-1126), with no pipe and no second process:
+  `PHARGUS_PHARN_KEY=<key> node --import @pharn-dev/phargus/observatory dist/server.js`. It runs the agent, and the collector and the
+  exporter in one worker thread; frames are mapped with the source maps next to the built files,
+  relative to the working directory or `PHARGUS_REPO_ROOT`. It sends the same error groups and request
+  counts as `phargus serve` and writes nothing to stdout. The process's exit, also after a crash, waits
+  up to 2 seconds for the last ones, and `close()` sends them from a shutdown handler. Without a key it
+  starts nothing. `bench/overhead.mjs` measures it as the `observatory` variant.
 - `PHARGUS_SPANS_WITH_OTEL=1` (config key `spansWithOtel`, off by default) keeps Phargus's request
   spans next to an OpenTelemetry SDK (CORE-1133); see the change below.
 - `PharnSendResult.retryAfterMs`: a 429's `retry-after` in ms, when the intake sent a usable one

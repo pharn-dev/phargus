@@ -1010,7 +1010,7 @@ or `reportNextError` also makes every OTLP exporter in the process use its
 **With `phargus serve`.** Set `PHARGUS_PHARN_KEY` (a non-empty key turns the link on) and, for a
 test intake, `PHARGUS_PHARN_URL`. `PHARGUS_PHARN_SCHEMA_VERSION` picks the version of the body: `1`,
 the default, or `2`. All three are read from the environment only, never a flag, so the key does not
-show in the process list; the agent ignores them, so an environment shared with the app is fine, though only `phargus serve` needs the key. With a key, `phargus serve` prints the intake's
+show in the process list; the agent ignores them, so an environment shared with the app is fine, though only `phargus serve` needs the key (the observatory entry reads the same variables in the app's own process). With a key, `phargus serve` prints the intake's
 origin once, adds `pharn.dropped` to its `counts:` line, reports the first failure of a streak on
 stderr, and sends what is left when it shuts down. Without `--repo-root` (or `PHARGUS_REPO_ROOT`) it
 prints one warning at start, because no frame can then be sent with a file or line. The key alone starts
@@ -1295,6 +1295,47 @@ field, and the receiver accepts the previous version for at least one minor rele
 and its builder, then copy each file to pharn-app. The `traffic` list (CORE-527) was added to
 version 1 as an optional field before this rule, with `groups` allowed to be empty, so every earlier
 body still validates.
+
+## `@pharn-dev/phargus/observatory`
+
+The pharn.dev link inside a server's own process
+([`decisions/0003-OBSERVATORY-CLIENT.md`](./decisions/0003-OBSERVATORY-CLIENT.md)). Importing it, or
+preloading it with `--import` or `--require`, starts the agent with an output in memory, and one worker
+thread that runs the collector and the exporter of `@pharn-dev/phargus/pharn` until the process ends.
+Load it instead of `@pharn-dev/phargus/agent`, on its own: an app that also imports the agent entry, for
+`captureError`, still gets one agent, and it writes nothing to stdout. When the agent entry was loaded
+first, this one prints a warning and does nothing.
+
+```bash
+PHARGUS_PHARN_KEY=<key> node --import @pharn-dev/phargus/observatory dist/server.js
+```
+
+**Runtime exports**
+
+- `close` — `() => Promise<void>`: sends the errors and request counts seen so far, ends the worker
+  thread and stops the agent; it takes about 5 seconds at most. It never rejects, and does nothing
+  when the observatory is not running. Await it before `process.exit()` in a shutdown handler, and after
+  a `captureError` in the same tick as the exit: that error has not reached the thread yet
+
+It exports no types.
+
+| Variable                       | Meaning                                                                                          |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `PHARGUS_PHARN_KEY`            | The key. Without it nothing starts: no worker thread, no connection, one line on stderr          |
+| `PHARGUS_PHARN_URL`            | The intake's address, for tests (default `DEFAULT_PHARN_URL`)                                    |
+| `PHARGUS_PHARN_SCHEMA_VERSION` | The version of the body, 1 (default) or 2                                                        |
+| `PHARGUS_REPO_ROOT`            | The repository root as deployed (default the working directory); in-app paths are relative to it |
+| `PHARGUS_REPO_SUBDIR`          | The app's folder in a monorepo, put before every in-app path                                     |
+
+The commit comes from the variables the agent reads. The agent's own settings apply too, with three
+differences: `output` is ignored, except that `none` turns everything off; error messages are never
+recorded; and no span is written. Error frames are mapped in the worker thread, as
+`mapErrorFramesInProcess` does.
+
+On the process's exit, also after an uncaught error, it blocks for at most 2 seconds while the thread
+sends what is left. When that fails, one line on stderr says so. The exit code does not change. If the
+thread fails to start or dies, one `[phargus] agent disabled` line says why and the app runs on without
+Phargus. What this mode does not see is in [`LIMITS.md`](./LIMITS.md) sections 2 and 6.
 
 ## `@pharn-dev/phargus/express`
 

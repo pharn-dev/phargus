@@ -81,6 +81,21 @@ describe('error monitor', () => {
     expect(readLines(file).map((line) => line.message)).toEqual(['during']);
   });
 
+  it('hands a record target the record itself, before the listener returns', () => {
+    const records: ErrorRecord[] = [];
+    const monitor = createErrorMonitor(() => {
+      throw new Error('no failure expected');
+    });
+    try {
+      monitor.setTarget({ record: (record) => records.push(record), includeMessage: false });
+      emitMonitor(new RangeError('bad'), 'unhandledRejection');
+      expect(records).toMatchObject([{ type: 'error', origin: 'rejection', class: 'RangeError' }]);
+      expect(records[0]).not.toHaveProperty('message');
+    } finally {
+      monitor.remove();
+    }
+  });
+
   it('reports a write that fails, once per failure, and never throws', () => {
     const failures: unknown[] = [];
     const monitor = createErrorMonitor((err) => {

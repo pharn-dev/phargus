@@ -6,7 +6,7 @@ Two maintained harnesses that keep the agent's overhead and resource claims chec
 - `soak.mjs` — long run under load that fails on leaks.
 
 Both use Node core only (no dependencies, like the agent). They measure the **built package**:
-the targets load `@pharn-dev/phargus/agent` through the package's own `exports` (self-reference by package
+the targets load `@pharn-dev/phargus/agent` (or `/observatory`) through the package's own `exports` (self-reference by package
 name), which is exactly what a user's `--import @pharn-dev/phargus/agent` loads. Build first:
 
 ```bash
@@ -20,20 +20,20 @@ Like `scripts/*.mjs`, these files are plain ESM JavaScript: `npm run lint` cover
 ## Overhead benchmark
 
 ```bash
-node bench/overhead.mjs                       # full run, about 13 minutes
-node bench/overhead.mjs --duration 3 --rounds 1 --warmup 1   # quick look, about 2.5 minutes
+node bench/overhead.mjs                       # full run, about 14 minutes
+node bench/overhead.mjs --duration 3 --rounds 1 --warmup 1   # quick look, about 3 minutes
 ```
 
-| Flag            | Default                                        | Meaning                                                      |
-| --------------- | ---------------------------------------------- | ------------------------------------------------------------ |
-| `--duration`    | `5`                                            | measured seconds per cell                                    |
-| `--warmup`      | `1.5`                                          | seconds of load before measuring                             |
-| `--connections` | `32`                                           | concurrent keep-alive connections                            |
-| `--rounds`      | `3`                                            | interleaved rounds; every number is the median across rounds |
-| `--workloads`   | `trivial,promise,cpu,stream,large`             | comma list                                                   |
-| `--variants`    | `none,idle,full,notrace,pipe,tracing,samplers` | comma list                                                   |
-| `--out`         | a file in the OS temp directory                | where the JSON result goes                                   |
-| `--node-arg`    | none                                           | extra Node flag for every target, repeatable                 |
+| Flag            | Default                                                    | Meaning                                                      |
+| --------------- | ---------------------------------------------------------- | ------------------------------------------------------------ |
+| `--duration`    | `5`                                                        | measured seconds per cell                                    |
+| `--warmup`      | `1.5`                                                      | seconds of load before measuring                             |
+| `--connections` | `32`                                                       | concurrent keep-alive connections                            |
+| `--rounds`      | `3`                                                        | interleaved rounds; every number is the median across rounds |
+| `--workloads`   | `trivial,promise,cpu,stream,large`                         | comma list                                                   |
+| `--variants`    | `none,idle,full,notrace,pipe,observatory,tracing,samplers` | comma list                                                   |
+| `--out`         | a file in the OS temp directory                            | where the JSON result goes                                   |
+| `--node-arg`    | none                                                       | extra Node flag for every target, repeatable                 |
 
 **How it works.** For each cell (workload × variant × round) a fresh target process starts an
 HTTP server on loopback. The harness drives it closed-loop: `--connections` keep-alive sockets,
@@ -58,18 +58,25 @@ drain) on every request. The `bp events` column shows it; in the other workloads
 
 **Variants**
 
-| Variant    | What is loaded                                                                                                             |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `none`     | nothing: the baseline                                                                                                      |
-| `idle`     | `--import @pharn-dev/phargus/agent` with `PHARGUS_ENABLED=false`: installed, switched off by config                        |
-| `full`     | `--import @pharn-dev/phargus/agent` with its defaults: tracing and every sampler, NDJSON to stdout (a file)                |
-| `notrace`  | `--import @pharn-dev/phargus/agent` with `PHARGUS_SPAN_BUFFER=0`: every sampler and the request counter, no HTTP tracing   |
-| `pipe`     | as `full`, but stdout is a pipe read by a reader process (the documented `\| phargus serve` topology)                      |
-| `tracing`  | agent internals from `dist/` (no auto-start): HTTP tracing on, spans flushed once a second to stdout (a file); no samplers |
-| `samplers` | agent internals from `dist/` (no auto-start): samplers and the backpressure probe at 1 s, to stdout (a file); tracing off  |
+| Variant       | What is loaded                                                                                                                                       |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `none`        | nothing: the baseline                                                                                                                                |
+| `idle`        | `--import @pharn-dev/phargus/agent` with `PHARGUS_ENABLED=false`: installed, switched off by config                                                  |
+| `full`        | `--import @pharn-dev/phargus/agent` with its defaults: tracing and every sampler, NDJSON to stdout (a file)                                          |
+| `notrace`     | `--import @pharn-dev/phargus/agent` with `PHARGUS_SPAN_BUFFER=0`: every sampler and the request counter, no HTTP tracing                             |
+| `pipe`        | as `full`, but stdout is a pipe read by a reader process (the documented `\| phargus serve` topology)                                                |
+| `observatory` | `--import @pharn-dev/phargus/observatory` with a key: the agent, plus the collector and the pharn.dev exporter in a worker thread; nothing on stdout |
+| `tracing`     | agent internals from `dist/` (no auto-start): HTTP tracing on, spans flushed once a second to stdout (a file); no samplers                           |
+| `samplers`    | agent internals from `dist/` (no auto-start): samplers and the backpressure probe at 1 s, to stdout (a file); tracing off                            |
 
 `notrace` against `samplers` shows the request counter: beside it they differ only in the auto-start, which
 adds no other work per request.
+
+`observatory` sends to an intake on loopback in the harness (`lib/intake.mjs`), so nothing leaves the
+machine. The cell fails when that intake gets no request or the target writes to stdout: a mode that is
+off would look free. The exporter sends every 10 s, so in a default cell (6.5 s) the only send is the one
+at exit, outside the measured window. Use `--duration 15` to measure one. The CPU time is that of the
+whole process, the worker thread included.
 
 The target's stdout is a file in the cell's temporary directory for every variant but `pipe`. For
 `pipe` the harness forks a reader process (`lib/pipe-reader.mjs`) and hands its stdin to the
@@ -117,11 +124,15 @@ could not be counted); 2 when a budget is `exceeded`.
 
 ## Budget
 
-The benchmark has one budget, in `bench/lib/budget.mjs`:
+The benchmark has two budgets, in `bench/lib/budget.mjs`:
 
-| Workload  | Compared      | Metric     | Budget           |
-| --------- | ------------- | ---------- | ---------------- |
-| `trivial` | `full`/`none` | CPU µs/req | at most **+25%** |
+| Workload  | Compared             | Metric     | Budget           |
+| --------- | -------------------- | ---------- | ---------------- |
+| `trivial` | `full`/`none`        | CPU µs/req | at most **+25%** |
+| `trivial` | `observatory`/`none` | CPU µs/req | at most **+25%** |
+
+The `observatory` budget is new (CORE-1126) and has no history yet: everything measured below is about
+`full`, and the same rule judges both.
 
 The delta depends on the CPU model GitHub picks for the runner. Over 40 nightly runs (Node 22.18,
 15 November to 23 December 2026) its median was about +6% on AMD EPYC 9V45, +15% on Intel Xeon
@@ -206,7 +217,7 @@ of each kind. `--out` also writes everything as JSON.
 Node floor from `.nvmrc`, as two non-required jobs:
 
 - **Nightly benchmark** — a soft check. Tables in the job summary, JSON uploaded as the
-  `overhead-benchmark` artifact (kept 90 days) for comparing runs over time. It fails when the
+  `overhead-benchmark` artifact (kept 90 days) for comparing runs over time. It fails when a
   budget above is `exceeded` (exit 2) or the harness broke (exit 1). The workflow is not a required
   check, so a failure alerts without blocking a merge.
 - **Nightly soak** — fails the workflow on a leak (exit 1 above).

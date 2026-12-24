@@ -62,6 +62,19 @@ Analyzer workers inherit the host's flags, except entry-point and tooling flags 
 agent's `--require` or `--import` reaches the workers too, but the agent starts in the main thread
 only, so pool workers write no sample lines.
 
+## Observatory (`@pharn-dev/phargus/observatory`)
+
+The agent's read grants above, plus:
+
+| Grant                         | Needed for                                                     |
+| ----------------------------- | -------------------------------------------------------------- |
+| `--allow-worker`              | Its worker thread, which collects and sends                    |
+| `--allow-fs-read=<build dir>` | Reading the built files and source maps that error frames name |
+| `--allow-net`                 | Sending, on Node releases whose permission model has this flag |
+
+Without `--allow-worker` it prints one `[phargus] agent disabled: ...` line and the app runs on. The
+thread runs under the host's `--permission` and `--allow-*` flags.
+
 ## Plugin runner (`@pharn-dev/phargus/plugin-runner`)
 
 Rules run in `isolated-vm` inside a forked child process:
@@ -103,8 +116,8 @@ and `fdatasync` on a file descriptor under the permission model, so there compac
 the temp file keeps the mode it was created with, and the rewrite is not flushed to disk before
 the rename.
 
-Only the agent, plugin-runner and window persistence grants are exercised by tests that run under
-`--permission` (`permission-model.ac2/ac3`, `agent-output-rotation.integration.test.ts`,
+Only the agent, observatory (`--allow-worker`), plugin-runner and window persistence grants are exercised by tests that run under
+`--permission` (`permission-model.ac2/ac3`, `agent-output-rotation.integration.test.ts`, `observatory-permission.integration.test.ts`,
 `plugin-runner-caps.integration.test.ts` and `collector-persistence-permission.integration.test.ts`). The analyzer, dashboard and other
 collector rows follow from the files and threads each module uses.
 

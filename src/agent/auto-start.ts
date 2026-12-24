@@ -11,6 +11,7 @@ import { loadAgentConfig, readConfigEnv } from './config.js';
 import type { AgentConfig } from './config.js';
 import { createErrorMonitor, writeFdSync } from './error-monitor.js';
 import type { ErrorMonitor, ErrorTarget, StdoutWriter } from './error-monitor.js';
+import type { ErrorRecord } from './error-record.js';
 import {
   DEFAULT_SPAN_BUFFER_SIZE,
   enable as enableTracing,
@@ -418,17 +419,42 @@ function reportErrorNotRecorded(err: unknown): void {
 }
 
 /**
+ * An output inside this process, given to `startAgent` in place of the configured one. The caller
+ * decides where the lines go; the agent only writes them.
+ */
+export type InProcessOutput = {
+  /** Takes the NDJSON lines. Ended when the agent stops, also when the config file turns it off. */
+  destination: Writable;
+  /** Takes each uncaught error before returning: the process may exit right after. */
+  onUncaughtError(record: ErrorRecord): void;
+};
+
+function inProcessErrorTarget(inProcess: InProcessOutput): ErrorTarget {
+  return {
+    record: (record) => {
+      inProcess.onUncaughtError(record);
+    },
+    includeMessage: false,
+  };
+}
+
+/**
  * Where an error goes before the config file is read: the output the environment names, else
  * stdout, unless a config file (pinned or in `cwd`) might name another output. Then an error
- * before the file is read is not recorded, rather than written where the file says not to.
+ * before the file is read is not recorded, rather than written where the file says not to. With an
+ * in-process output the file cannot name another, but it can turn the agent off, so the same holds.
  */
 export function earlyErrorTarget(
   fromEnv: Partial<AgentConfig>,
   env: Readonly<Record<string, string | undefined>>,
   cwd: string,
+  inProcess?: InProcessOutput,
 ): ErrorTarget | undefined {
   const fileMayChoose =
     env['PHARGUS_CONFIG'] !== undefined || existsSync(path.join(cwd, 'phargus.config.json'));
+  if (inProcess !== undefined) {
+    return fileMayChoose ? undefined : inProcessErrorTarget(inProcess);
+  }
   const output = fromEnv.output ?? (fileMayChoose ? undefined : 'stdout');
   if (output === undefined) {
     return undefined;
@@ -460,13 +486,31 @@ function createDrainUnlessOtel(): () => SpanDrain {
   };
 }
 
-async function start(errors: ErrorMonitor): Promise<void> {
+/**
+ * The drain for this output. An in-process output takes no spans: they stay in the tracer's ring,
+ * which is bounded and overwrites itself, and are not counted as dropped.
+ */
+function drainFor(config: AgentConfig, inProcess: InProcessOutput | undefined): () => SpanDrain {
+  if (inProcess !== undefined) {
+    return () => ({ spans: [], dropped: 0 });
+  }
+  return config.spansWithOtel ? drainSpans : createDrainUnlessOtel();
+}
+
+/** Stops the agent; resolves once its output has taken every queued line. */
+type StopAgent = () => Promise<void>;
+
+/** What stops an agent that is already off: nothing. */
+const ALREADY_STOPPED: StopAgent = () => Promise.resolve();
+
+async function start(errors: ErrorMonitor, inProcess?: InProcessOutput): Promise<StopAgent> {
   const config = await loadAgentConfig(process.cwd(), process.env);
   if (!config.enabled || config.output === 'none') {
     errors.remove();
     disableTracing();
     stopRequestCounter();
-    return;
+    inProcess?.destination.end();
+    return ALREADY_STOPPED;
   }
   // 0 (here only from the config file: in the environment it never enabled tracing) switches
   // tracing off; the samplers and the request counter still run.
@@ -475,11 +519,20 @@ async function start(errors: ErrorMonitor): Promise<void> {
   } else {
     setSpanBufferSize(config.spanBuffer);
   }
-  const destination = openAgentOutput(config.output, config.outputMaxBytes);
+  // pipeline() on a destination that already failed does not settle while its source is idle.
+  const failed = inProcess?.destination.errored;
+  if (failed) {
+    throw failed;
+  }
+  const destination =
+    inProcess?.destination ?? openAgentOutput(config.output, config.outputMaxBytes);
   const output = createAgentExport(
     destination,
-    { queueBound: config.queueBound, includeMessage: config.errorMessages },
-    config.spansWithOtel ? drainSpans : createDrainUnlessOtel(),
+    {
+      queueBound: config.queueBound,
+      includeMessage: inProcess === undefined && config.errorMessages,
+    },
+    drainFor(config, inProcess),
   );
   const commit = readCommit(process.env);
   if (commit.problem !== undefined) {
@@ -491,11 +544,11 @@ async function start(errors: ErrorMonitor): Promise<void> {
     );
   }
   output.exportHeader(commit);
-  errors.setTarget({
-    output: config.output,
-    stdout: destination,
-    includeMessage: config.errorMessages,
-  });
+  errors.setTarget(
+    inProcess === undefined
+      ? { output: config.output, stdout: destination, includeMessage: config.errorMessages }
+      : inProcessErrorTarget(inProcess),
+  );
   let disable = (err: unknown): void => {
     reportOnce(err);
   };
@@ -530,7 +583,7 @@ async function start(errors: ErrorMonitor): Promise<void> {
     }
   });
   setRecordRouteSink(setRequestRoute);
-  disable = (err: unknown): void => {
+  const tearDown = (): void => {
     setCaptureErrorSink(undefined);
     setRecordRouteSink(undefined);
     errors.remove();
@@ -539,17 +592,28 @@ async function start(errors: ErrorMonitor): Promise<void> {
     stopRequestCounter();
     process.off('beforeExit', onBeforeExit);
     destination.removeListener('error', disable);
+  };
+  disable = (err: unknown): void => {
+    tearDown();
     reportOnce(err);
   };
   // pipeline() does not settle while the exporter's source is idle, so listen on the destination too.
   destination.once('error', disable);
   output.done.then(undefined, disable);
   controller.start(config.intervalMs);
+  return async () => {
+    tearDown();
+    await output.stop();
+  };
 }
 
-/** A failed start removes the error listener, switches tracing back off and reports once; it never throws. */
-function failStart(err: unknown, errors?: ErrorMonitor): void {
+/**
+ * A failed start removes the error listener, switches tracing back off, ends an in-process output and
+ * reports once; it never throws.
+ */
+function failStart(err: unknown, errors?: ErrorMonitor, inProcess?: InProcessOutput): void {
   try {
+    inProcess?.destination.end();
     errors?.remove();
     disableTracing();
     stopRequestCounter();
@@ -560,6 +624,16 @@ function failStart(err: unknown, errors?: ErrorMonitor): void {
   reportOnce(err);
 }
 
+/** Marks this process's agent as started. False when it already was, by either module format. */
+export function claimAgent(): boolean {
+  const g = globalThis as AgentGlobal;
+  if (g[AGENT_KEY] === true) {
+    return false;
+  }
+  g[AGENT_KEY] = true;
+  return true;
+}
+
 /**
  * Start the agent once per process (shared across ESM/CJS copies via globalThis). Never throws.
  * Worker threads run preloads too but are not sampled: only the main thread starts the agent.
@@ -568,19 +642,32 @@ export function startAgentOnce(): void {
   if (!isMainThread) {
     return;
   }
-  let errors: ErrorMonitor | undefined;
   try {
-    const g = globalThis as AgentGlobal;
-    if (g[AGENT_KEY] === true) {
-      return;
+    if (claimAgent()) {
+      startAgent();
     }
-    g[AGENT_KEY] = true;
+  } catch (err) {
+    failStart(err);
+  }
+}
+
+/**
+ * Start the agent; the caller has claimed it with `claimAgent`. Never throws. With `openInProcess`
+ * every line goes to the output it returns, whatever `output` says, and no spans are written; it is
+ * called only when the environment does not turn the agent off. Returns what stops the agent, or
+ * undefined when it did not start.
+ */
+export function startAgent(openInProcess?: () => InProcessOutput): StopAgent | undefined {
+  let errors: ErrorMonitor | undefined;
+  let inProcess: InProcessOutput | undefined;
+  try {
     // Off in the environment means off: no patch and no config file lookup. Unknown variables are
     // warned about later by loadAgentConfig; an invalid value throws and is reported below.
     const fromEnv = readConfigEnv(process.env, process.cwd(), () => {});
     if (fromEnv.enabled === false || fromEnv.output === 'none') {
-      return;
+      return undefined;
     }
+    inProcess = openInProcess?.();
     startRequestCounter();
     // Trace from the first tick: requests that arrive while the config loads still get spans.
     // The buffer is bounded, and tracing is switched off again if the agent ends up disabled.
@@ -590,12 +677,19 @@ export function startAgentOnce(): void {
     }
     // Errors from the first tick on: an app that throws while the config loads is still seen.
     errors = createErrorMonitor(reportErrorNotRecorded);
-    errors.setTarget(earlyErrorTarget(fromEnv, process.env, process.cwd()));
+    errors.setTarget(earlyErrorTarget(fromEnv, process.env, process.cwd(), inProcess));
     const monitor = errors;
-    start(monitor).catch((err: unknown) => {
-      failStart(err, monitor);
+    const output = inProcess;
+    const started = start(monitor, output).catch((err: unknown) => {
+      failStart(err, monitor, output);
+      return ALREADY_STOPPED;
     });
+    return async () => {
+      const stop = await started;
+      await stop();
+    };
   } catch (err) {
-    failStart(err, errors);
+    failStart(err, errors, inProcess);
+    return undefined;
   }
 }

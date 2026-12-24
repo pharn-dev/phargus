@@ -18,7 +18,7 @@ Status legend:
 - ✅ Preload via `node --require @pharn-dev/phargus/agent app.js` or `node --import @pharn-dev/phargus/agent app.mjs` (no
   source edit needed).
 - ✅ Zero external dependencies in the agent (Node core only; enforced by ESLint).
-- ✅ Dual package: ESM + CJS, eight subpath exports.
+- ✅ Dual package: ESM + CJS, nine subpath exports.
 - ✅ Config via env vars (`PHARGUS_OUTPUT`, `PHARGUS_OUTPUT_MAX_BYTES`, `PHARGUS_INTERVAL_MS`,
   `PHARGUS_QUEUE_BOUND`, `PHARGUS_SPAN_BUFFER`, `PHARGUS_ERROR_MESSAGES`, `PHARGUS_SPANS_WITH_OTEL`, `PHARGUS_ENABLED`) + `phargus.config.json`, or one explicit `.json` file pinned with `PHARGUS_CONFIG`. A config file is parsed, never executed: a `phargus.config.js` is not read and gets one warning. Unknown `PHARGUS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR` and `PHARGUS_DEBUG` are ignored silently).
 - ✅ A file output has a size bound (`PHARGUS_OUTPUT_MAX_BYTES`, default 64 MiB, `0` = none): at
@@ -186,6 +186,11 @@ Status legend:
   Forced, whatever the endpoint, once the process has a pharn.dev key, in the environment or passed in
   code. A test plants secrets, emails, tokens and paths in requests, a declared route and errors and
   finds none in any OTLP or pharn.dev body.
+- ✅ The pharn.dev link inside a server's process: `node --import @pharn-dev/phargus/observatory` with
+  `PHARGUS_PHARN_KEY` runs the agent, and the collector and exporter in one worker thread, with no pipe,
+  no second process and nothing on stdout. Error frames are mapped with the source maps next to the
+  built files, and the last errors are sent before the process exits, for at most 2 seconds. Without a
+  key it starts nothing.
 - ✅ Optional link to pharn.dev, in `@pharn-dev/phargus/pharn`, outside the agent core: off until a
   key is set (`phargus serve` reads `PHARGUS_PHARN_KEY`), it groups each 10 s interval's errors by
   signature and sends one request with, per group, class, code, origin, frames (repository-relative
