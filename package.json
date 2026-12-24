@@ -112,6 +112,16 @@
         "default": "./dist/cjs/express/index.js"
       }
     },
+    "./observatory": {
+      "import": {
+        "types": "./dist/esm/observatory/auto.d.ts",
+        "default": "./dist/esm/observatory/auto.js"
+      },
+      "require": {
+        "types": "./dist/cjs/observatory/auto.d.ts",
+        "default": "./dist/cjs/observatory/auto.js"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [

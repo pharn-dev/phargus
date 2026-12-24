@@ -66,6 +66,9 @@ const PORTABLE_FLAGS = new Set([
   '--preserve-symlinks',
 ]);
 
+/** The portable flags that load the app's own code into a thread before it starts. */
+const PRELOAD_FLAGS = new Set(['-r', '--require', '--import', '--loader', '--experimental-loader']);
+
 type FlagGroup = { name: string; tokens: string[] };
 
 /** Splits an execArgv into flags, each with the value tokens that belong to it. */
@@ -115,5 +118,17 @@ export function workerExecArgv(
 export function portableExecArgv(argv: readonly string[]): string[] {
   return groupFlags(argv)
     .filter((group) => isPortableFlag(group.name))
+    .flatMap((group) => group.tokens);
+}
+
+/**
+ * The `execArgv` for a thread of Phargus's own that lives as long as the process
+ * (`src/observatory`): the portable flags without the preloads, which would run the app's setup code
+ * a second time there. The permission flags stay, because an explicit list without them would drop
+ * the permission model in the thread.
+ */
+export function threadExecArgv(hostExecArgv: readonly string[] = process.execArgv): string[] {
+  return groupFlags(portableExecArgv(hostExecArgv))
+    .filter((group) => !PRELOAD_FLAGS.has(group.name))
     .flatMap((group) => group.tokens);
 }

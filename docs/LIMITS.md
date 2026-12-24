@@ -8,10 +8,11 @@ implemented. These are the design's inherent limits and the known gaps in what i
 - **Overhead is measured, never zero.** `bench/overhead.mjs` compares agent-off with the agent
   loaded but disabled, the full agent, the agent with tracing off (`notrace`), the full agent
   writing into a pipe (`pipe`), tracing only and samplers only, on HTTP workloads
-  (`trivial`, `promise`, `cpu`, `stream`, `large`). A nightly workflow runs it against one soft
-  budget, in `bench/lib/budget.mjs`: the full agent may cost at most 25% more CPU per request than
-  agent-off on `trivial`. A run fails the nightly workflow (exit 2) only when at least two rounds
-  ran and every round of the full agent is over every agent-off round by more than the budget. The
+  (`trivial`, `promise`, `cpu`, `stream`, `large`). A nightly workflow runs it against two soft
+  budgets, in `bench/lib/budget.mjs`: the full agent, and the `observatory` variant (below), may each
+  cost at most 25% more CPU per request than agent-off on `trivial`. A run fails the nightly workflow
+  (exit 2) only when at least two rounds ran and every round of one of them is over every agent-off
+  round by more than the budget. The
   workflow is not a required check, so an exceeded budget alerts and blocks no merge or release (see
   "Budget" in [`bench/README.md`](../bench/README.md)). Numbers depend on the workload and the
   machine: run it on yours.
@@ -118,6 +119,17 @@ implemented. These are the design's inherent limits and the known gaps in what i
 - **Analysis in Worker Threads is isolated from the event loop, not free.** Workers use CPU and memory
   of the same machine and can still slow the host through contention. Each analyzer worker may use
   up to its `resourceLimits` (default 512 MiB old generation, 64 MiB young generation).
+- **The observatory entry keeps one worker thread for the life of the process.** It has the same
+  `resourceLimits`, takes memory of its own (about 25 MiB of RSS more than the agent alone in an
+  idle app and about 35 MiB more under load, on Node 24 and macOS) and shares the
+  machine's CPU. Your app's event loop pays for the agent, as in every mode, and for handing over a
+  batch of lines, usually one a second. The benchmark's `observatory` variant measures it
+  ([`bench/README.md`](../bench/README.md)).
+  On an Apple M2 with Node 24.13.1, in the rounds no other work disturbed, it cost between 3% less and
+  22% more CPU per request than agent-off (median +3% over 15-second cells, each with one send), against
+  +2% to +20% for the full agent: within the budget, and not told apart from the full agent there.
+  The thread reads a built file or source map of at most 8 MiB (`DEFAULT_MAX_IN_PROCESS_MAP_BYTES`;
+  `phargus serve` reads up to 32 MiB); a larger one leaves its frames unmapped.
 
 ## 2. In-process, so shared fate
 
@@ -146,6 +158,17 @@ implemented. These are the design's inherent limits and the known gaps in what i
   failures is reported as one `PhargusPersistenceWarning` process warning, and the windows, alerts
   and `consume()` carry on. When compaction keeps failing, nothing more is appended, so the file
   stays within `maxBytes`.
+- **With the observatory entry, how the process ends decides what is still sent.** After an uncaught
+  error, on `process.exit()` and when nothing is left to do, the exit waits up to 2 seconds for the
+  errors and request counts of the last 10-second interval; what cannot be sent by then is lost, and
+  one line on stderr says so. A crash while the app starts can miss that limit on a very slow machine.
+  - `SIGKILL`, running out of memory, and `SIGTERM` or `SIGINT` without a handler end the process at
+    once: that interval is lost. Handle the signal and await `close()`.
+  - An error passed to `captureError` in the same tick as `process.exit()` is lost, without a line.
+    Await `close()` first.
+  - Requests after the last sample (one a second by default) are not counted.
+  - `[phargus]` lines go to `process.stderr`, like the agent's own. When stderr is a pipe whose reader
+    is gone, such a line fails as the app's own writes there do: an uncaught `EPIPE` ends the process.
 - **Data is dropped, not queued without limit.** The agent's sample and span output lanes each
   hold `queueBound` lines (default 1024) and drop the oldest; the span buffer holds `spanBuffer`
   spans between ticks (`PHARGUS_SPAN_BUFFER`, default 1024; `0` records none). Above that many
@@ -631,6 +654,9 @@ implemented. These are the design's inherent limits and the known gaps in what i
   collector's windows follow one process per stream (see "Windows and spans are for one process per
   stream" in section 2). An error that ends a worker thread is recorded by the main thread (see "Errors
   of worker threads" in section 3).
+- **The observatory entry follows the same rule.** It starts on the main thread only. Each cluster
+  process, the primary too, has its own worker thread and sends its own errors and counts. Do not
+  bundle the entry: its worker is a file of its own, found next to the installed module.
 - **ESM and CJS can both be loaded.** The package ships both formats. If an application loads
   `@pharn-dev/phargus/agent` once through `import` and once through `require`, it gets two copies of the module
   (the "dual package hazard"). The agent itself starts only once per process, and only the copy
@@ -676,7 +702,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
 
 ## 6. The pharn.dev link
 
-The link to pharn.dev (`@pharn-dev/phargus/pharn`, or `phargus serve` with `PHARGUS_PHARN_KEY`) is
+The link to pharn.dev (`@pharn-dev/phargus/pharn`, or `phargus serve` or
+`@pharn-dev/phargus/observatory` with `PHARGUS_PHARN_KEY`) is
 decided in [`decisions/0001-PHARN-DEV-LINK.md`](./decisions/0001-PHARN-DEV-LINK.md). It is off
 until a key is set, and it sends error locations and request counts only. Metrics and traces go to
 pharn.dev only over OTLP (section 2): with `phargus serve --otlp-observatory` or
@@ -747,6 +774,11 @@ some things:
   without a root; an error raised wholly in a dependency or in Node's own code also has none, so the
   count alone does not prove the root is wrong. Requests sent while `phargus serve` shuts down are
   not shown: the dashboard has closed by then.
+- **Do not combine the observatory entry with `countRequest` or `reportNextError`.** Each sends on its
+  own, so the same requests would be counted twice, and an error passed to `captureError` too. Unlike
+  them, the observatory reads only `PHARGUS_PHARN_KEY`: on a Vercel preview it uses that key as well.
+- **The observatory entry has no dashboard.** It writes nothing to stdout, so a `phargus serve` at the
+  end of a pipe gets no agent lines.
 - **Delivery is best-effort and bounded.** The exporter keeps at most 100 groups per interval and
   10 requests; past that, errors are dropped and counted in `pharn.dropped`, as are errors still
   failing after 3 retries, refused by the intake, or waiting when `phargus serve` stops (it tries

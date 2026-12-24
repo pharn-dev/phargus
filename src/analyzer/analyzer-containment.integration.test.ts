@@ -16,7 +16,7 @@ import {
   summarizeHeapSnapshot,
   type WorkerPool,
 } from './index.js';
-import { portableExecArgv, workerExecArgv } from './worker-exec-argv.js';
+import { portableExecArgv, threadExecArgv, workerExecArgv } from './worker-exec-argv.js';
 
 const srcDir = fileURLToPath(new URL('.', import.meta.url));
 const testWorker = join(srcDir, 'fixtures', 'test-task.worker.ts');
@@ -390,6 +390,28 @@ describe('worker execArgv (F-19)', () => {
         '--permission',
       ]),
     ).toEqual(['--import', 'tsx', '--allow-fs-read=/srv', '--permission']);
+  });
+
+  it('drops the preloads too for a thread that lives as long as the process (CORE-1126)', () => {
+    expect(threadExecArgv([])).toEqual([]);
+    expect(
+      threadExecArgv([
+        '--import',
+        'tsx',
+        '--import=@pharn-dev/phargus/observatory',
+        '-r',
+        './setup.js',
+        '--experimental-loader',
+        './loader.mjs',
+        '--expose-gc',
+        '--permission',
+        '--allow-worker',
+        '--allow-fs-read=/srv',
+        '--no-warnings',
+        '-e',
+        'console.log(-1)',
+      ]),
+    ).toEqual(['--permission', '--allow-worker', '--allow-fs-read=/srv', '--no-warnings']);
   });
 
   const script = `

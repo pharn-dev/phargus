@@ -19,6 +19,10 @@ process for the collector and dashboard, for the plugin runner with `--rules`, a
 exporters with `--otlp-endpoint` or `--otlp-observatory`; `examples/express-app` wires the same libraries by hand,
 with an alert rule.
 
+One entry needs no second process: `@pharn-dev/phargus/observatory` (`src/observatory`, opt-in, off
+without a pharn.dev key) starts the agent with an output in memory, and runs the collector and the
+pharn.dev exporter in one worker thread of the app's process, still off its event loop.
+
 ```
 ┌──────────────── monitored Node.js process ─────────────────┐
 │ user app code (no instrumentation required)                │
@@ -38,7 +42,9 @@ with an alert rule.
 │  ├─ route template per request, from @pharn-dev/phargus/   │
 │  │  express (opt-in middlewares), on spans and errors      │
 │  └─ NDJSON exporter: sample lane + span lane, each bounded │
-│     drop-oldest, one pipeline() to stdout or a file        │
+│     drop-oldest, one pipeline() to stdout or a file, or    │
+│     with @pharn-dev/phargus/observatory to its worker      │
+│     thread: collector + pharn.dev exporter, no stdout      │
 └─────────────────────────────┬──────────────────────────────┘
                               │ NDJSON (sample lines carry dropped counters)
                               ▼
@@ -171,8 +177,11 @@ with an alert rule.
    does it when `PHARGUS_PHARN_KEY` is set): its listener's `error` callback sees every error the
    collector keeps, after symbolization, and its `requests` callback the request counts; it groups
    each interval's errors by signature in bounded memory, and sends one allow-listed request per
-   interval to pharn.dev, one at a time, through a bounded drop-oldest queue. It runs in the
-   collector's process, never the app's. The same payload builder and one-request sender are
+   interval to pharn.dev, one at a time, through a bounded drop-oldest queue. It runs beside the
+   collector: in the process of `phargus serve`, or in the worker thread of
+   `@pharn-dev/phargus/observatory`. There the agent hands its lines over in batches, one on its way at
+   a time, from a queue of 256 that drops the oldest; an uncaught error is queued before the listener
+   returns, and the process's exit waits up to 2 seconds for the thread to send what is left. The same payload builder and one-request sender are
    exported for an in-process reporter where there is no pipe (a serverless function), and
    `reportNextError` is that reporter for Next.js `onRequestError`: in the app's process, a
    request at once for a new error and one more for its repeats within a second, handed to the
@@ -196,7 +205,7 @@ with an alert rule.
    it on files you choose, or hand `createErrorFrameSymbolizer(...).symbolize` to a collector as
    its `symbolizeErrorFrames`. One exception runs on the caller's thread: on a serverless function,
    where there is no worker pool or collector, `mapErrorFramesInProcess` maps an error's frames
-   through the map next to each chunk (the map-reading code is shared with the worker,
+   (the observatory calls it too, in its own worker thread) through the map next to each chunk (the map-reading code is shared with the worker,
    `src/analyzer/source-map-file.ts`), and `addNextServerSourceMapsToTraces`, a Next.js build step,
    ships those maps with the function (`docs/LIMITS.md` section 8).
 
@@ -229,6 +238,10 @@ with an alert rule.
   imports it, and a test reads the built agent to prove it holds no code that opens a connection.
 - `src/express` (`@pharn-dev/phargus/express`) — the opt-in Express middlewares. Imports agent files
   only, never Express or its types; an ESLint rule enforces this. The agent never imports it.
+- `src/observatory` (`@pharn-dev/phargus/observatory`) — the opt-in in-process mode. Imports Node core,
+  agent files, the collector, the analyzer, `src/pharn` and `src/shared`; an ESLint rule enforces this. It
+  starts the agent through `src/agent/auto-start.ts`, never through the auto-starting
+  `src/agent/auto.ts`. All its network code runs in `workers/observatory.worker.ts`. Nothing imports it.
 - `src/cli` — the `phargus` executable (`phargus serve`). Node core plus the collector, dashboard,
   analyzer, otel, pharn and plugin-runner entrypoints (`../collector/index.js`, `../dashboard/index.js`,
   `../analyzer/index.js`, `../otel/index.js`, `../pharn/index.js`, `../plugin-runner/index.js`) and `src/shared` only; an ESLint rule enforces this. The
@@ -300,9 +313,9 @@ What `@pharn-dev/phargus/express` records for each kind of route is in
   covers the paths where the cost is: a 256 KiB response whose `write()` returns false (the
   backpressure probe's stall path), and agent output into a pipe that another process reads, as
   well as into a file.
-- The benchmark is a soft check, not a gate. `bench/README.md` records a budget (`full` against
-  `none` on `trivial`: CPU µs per request at most +25%), and the nightly benchmark fails on it only
-  when every `full` round is over every `none` round by more than the budget. The nightly workflow
+- The benchmark is a soft check, not a gate. `bench/README.md` records two budgets (`full` and
+  `observatory` against `none` on `trivial`: CPU µs per request at most +25%), and the nightly benchmark
+  fails on one only when every round of that variant is over every `none` round by more than the budget. The nightly workflow
   is not a required check, so a failure alerts without blocking a merge or a release; no overhead
   threshold gates either.
 - Backpressure is honored end to end: the agent drops and counts instead of waiting, the
@@ -313,9 +326,9 @@ What `@pharn-dev/phargus/express` records for each kind of route is in
 
 ## Build & module setup
 
-- One npm package (`@pharn-dev/phargus`); the eight modules live under `src/` and are exposed as subpath
+- One npm package (`@pharn-dev/phargus`); the nine modules live under `src/` and are exposed as subpath
   exports (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`, `@pharn-dev/phargus/analyzer`, `@pharn-dev/phargus/dashboard`,
-  `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`, `@pharn-dev/phargus/pharn`, `@pharn-dev/phargus/express`).
+  `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`, `@pharn-dev/phargus/pharn`, `@pharn-dev/phargus/express`, `@pharn-dev/phargus/observatory`).
 - `tsconfig.base.json` (strict) shared by two builds: `tsconfig.esm.json` →
   `dist/esm`, `tsconfig.cjs.json` → `dist/cjs` (`npm run build`). `scripts/build.mjs` writes the
   version in `package.json` into both copies of `src/shared/sdk.ts`.

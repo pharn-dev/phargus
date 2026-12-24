@@ -5,7 +5,7 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { cliEnv, repoRoot } from '../../test/support.js';
 
-// AC-1: the built package's eight subpaths load through `import` and `require`, none of them exposes a
+// AC-1: the built package's nine subpaths load through `import` and `require`, none of them exposes a
 // removed wiring internal at runtime or in its declarations, and the supported names stay. The agent's
 // runtime exports are exactly AGENT_RUNTIME (CORE-363).
 
@@ -18,6 +18,7 @@ const SUBPATHS = [
   'otel',
   'pharn',
   'express',
+  'observatory',
 ] as const;
 type Subpath = (typeof SUBPATHS)[number];
 const FORMATS = ['import', 'require'] as const;
@@ -105,6 +106,8 @@ const PHARN_RUNTIME = [
   'createPharnSender',
   'reportNextError',
 ];
+// The in-process observatory's (CORE-1126): loading it starts it, so there is only a way to stop it.
+const OBSERVATORY_RUNTIME = ['close'];
 const KEPT_COLLECTOR_RUNTIME = ['createCollector', 'createWindowStore', 'createNdjsonDecoder'];
 const KEPT_AGENT_TYPES = [
   'SpanRecord',
@@ -252,14 +255,19 @@ describe('the public API surface of the built package', () => {
         const agent = probe.agent;
         const collector = probe.collector;
         const pharn = probe.pharn;
-        if (!agent.ok || !collector.ok || !pharn.ok)
-          throw new Error(`${format} agent, collector or pharn did not load`);
+        const observatory = probe.observatory;
+        if (!agent.ok || !collector.ok || !pharn.ok || !observatory.ok)
+          throw new Error(`${format} agent, collector, pharn or observatory did not load`);
         expect(agent.keys, `${format} @pharn-dev/phargus/agent runtime exports`).toEqual(
           AGENT_RUNTIME,
         );
         expect(pharn.keys, `${format} @pharn-dev/phargus/pharn runtime exports`).toEqual(
           PHARN_RUNTIME,
         );
+        expect(
+          observatory.keys,
+          `${format} @pharn-dev/phargus/observatory runtime exports`,
+        ).toEqual(OBSERVATORY_RUNTIME);
         expect(
           KEPT_COLLECTOR_RUNTIME.filter((name) => !collector.keys.includes(name)),
           `${format} @pharn-dev/phargus/collector lost`,
