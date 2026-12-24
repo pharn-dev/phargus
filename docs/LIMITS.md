@@ -8,9 +8,10 @@ implemented. These are the design's inherent limits and the known gaps in what i
 - **Overhead is measured, never zero.** `bench/overhead.mjs` compares agent-off with the agent
   loaded but disabled, the full agent, the agent with tracing off (`notrace`), the full agent
   writing into a pipe (`pipe`), tracing only and samplers only, on HTTP workloads
-  (`trivial`, `promise`, `cpu`, `stream`, `large`). A nightly workflow runs it against two soft
-  budgets, in `bench/lib/budget.mjs`: the full agent, and the `observatory` variant (below), may each
-  cost at most 25% more CPU per request than agent-off on `trivial`. A run fails the nightly workflow
+  (`trivial`, `promise`, `cpu`, `stream`, `large`, `outbound`). A nightly workflow runs it against three
+  soft budgets, in `bench/lib/budget.mjs`: the full agent on `trivial` and on `outbound`, and the
+  `observatory` variant (below) on `trivial`, may each cost at most 25% more CPU per request than
+  agent-off. A run fails the nightly workflow
   (exit 2) only when at least two rounds ran and every round of one of them is over every agent-off
   round by more than the budget. The
   workflow is not a required check, so an exceeded budget alerts and blocks no merge or release (see
@@ -69,8 +70,31 @@ implemented. These are the design's inherent limits and the known gaps in what i
   20–40% more CPU per request (trace and span ids now come from a pooled CSPRNG buffer) and from
   20–50% more RSS (buffered spans are now kept as bytes, so they no longer churn V8's old
   generation). Most of the remaining CPU cost on Node 22 is `AsyncLocalStorage` (next item). The
-  one budget (first item) covers only `trivial` and catches a regression that multiplies the
+  budgets (first item) cover only `trivial` and `outbound` and catch a regression that multiplies the
   per-request cost, not one of a few percent; run the benchmark on your own workload.
+- **What a request the app sends costs.** Inside a traced request, each HTTP request the app sends
+  opens a small record and writes one span; one to a host in `PHARGUS_TRACEPARENT_HOSTS` also gets a
+  header. Outside a trace the agent looks for one and returns: about 30 ns per request sent, measured
+  by calling its handlers directly on Node 24.13.1.
+  On `bench/overhead.mjs`'s `outbound` workload (four requests sent per request received, all to an
+  allowed host) the agent of the commit before this feature and the agent with it were measured in the
+  same run, as two variants (an 8-core Apple M2 laptop with other work running, load average about 4,
+  2026-12-24, median of 5 rounds, CPU µs per request received):
+
+  | Node    | `none` | agent before   | agent with client spans | added per request sent |
+  | ------- | ------ | -------------- | ----------------------- | ---------------------- |
+  | 24.13.1 | 157.0  | 164.4 (+4.7%)  | 174.8 (+11.4%)          | about 2.5 µs           |
+  | 22.18.0 | 234.8  | 269.4 (+14.8%) | 282.3 (+20.2%)          | about 3.5 µs           |
+
+  Throughput fell with it: 8,030, 7,725 and 7,276 rps on Node 24.13.1, 5,903, 5,062 and 4,790 on
+  Node 22.18.0. On `trivial`, where the app sends nothing, the two agents measured the same within the
+  spread between rounds: 14.8 and 14.7 CPU µs per request on Node 24.13.1 (`none` 12.6), 15.1 and 15.7
+  on Node 22.18.0 (`none` 12.9). A profile of the `outbound` target on Node 22.18.0 put 6% of its busy
+  CPU in the client span handlers and what they call: about a fifth of that for writing ids as bytes
+  and a sixth for parsing the origin of a `fetch`, which happens only with a host list or
+  `PHARGUS_OUTBOUND_TARGETS`. To repeat the `full` against `none` part:
+  `node bench/overhead.mjs --workloads trivial,outbound --variants none,full`.
+
 - **Tracing can be switched off on its own.** `PHARGUS_SPAN_BUFFER=0` keeps the samplers and the
   backpressure probe and patches nothing for tracing: no `emit` wrap, no `AsyncLocalStorage` context.
   One diagnostics-channel subscriber stays, which adds 1 to a request counter (CORE-1147). Before
@@ -182,8 +206,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
 - **Data is dropped, not queued without limit.** The agent's sample and span output lanes each
   hold `queueBound` lines (default 1024) and drop the oldest; the span buffer holds `spanBuffer`
   spans between ticks (`PHARGUS_SPAN_BUFFER`, default 1024; `0` records none). Above that many
-  requests per sampling interval, spans are dropped: at most `spanBuffer` span lines are written
-  per interval. Every sample
+  requests, received and sent, per sampling interval, spans are dropped: at most `spanBuffer` span
+  lines are written per interval. Every sample
   line carries cumulative `dropped: { samples, spans }` counters; each collector window keeps those
   of its last sample as `dropped`, the dashboard header shows them when either is above 0, and
   `phargus serve` prints them on its `counts:` line (`agent.droppedSamples`, `agent.droppedSpans`).
@@ -240,8 +264,9 @@ implemented. These are the design's inherent limits and the known gaps in what i
   so no traces are exported, only the `phargus.*` metrics, on top of the SDK's. With
   `PHARGUS_SPANS_WITH_OTEL=1` a request that the SDK traces is in the backend twice, as two server spans,
   under the same `service.name` when `OTEL_SERVICE_NAME` is set for both. They share a trace id only when
-  the request came with a `traceparent` header, or when an error was reported or `currentTraceId()` was
-  called while it ran. An empty `OTEL_EXPORTER_OTLP_ENDPOINT=` for `phargus serve` keeps the export off.
+  the request came with a `traceparent` header, or when an error was reported, `currentTraceId()` was
+  called or the app sent an HTTP request while it ran. An empty `OTEL_EXPORTER_OTLP_ENDPOINT=` for
+  `phargus serve` keeps the export off.
   The headers go to whichever endpoint is used, also one given with `--otlp-endpoint`.
   A replayed capture is sent with its old timestamps, and again on each replay; one with more windows or
   spans than the queue holds (2048 of each) can lose the oldest ones. At shutdown `phargus serve` tries
@@ -314,20 +339,57 @@ implemented. These are the design's inherent limits and the known gaps in what i
 
 ## 3. What the data can and cannot tell you
 
-- **Only incoming HTTP requests are traced.** Requests to `node:http` and `node:https` servers get a
-  trace id and a span. Outgoing requests, HTTP/2, database calls and queue consumers get no span of
-  their own; work they do inside a traced request sees that request's trace id. A request that
+- **Only HTTP requests are traced.** Requests to `node:http` and `node:https` servers get a trace id
+  and a span, and so do the HTTP/1.1 requests the app sends while it serves one (next items). HTTP/2
+  servers, database calls and queue consumers get no span of their own; work they do inside a traced
+  request sees that request's trace id. A received request that
   closes before its response finishes (the client disconnects, the response is destroyed or times
   out) still gets a span, marked `aborted: true`, with the status code if a head was sent (else
   `0`) and the time until the close.
 - **Trace context can be lost.** `AsyncLocalStorage` propagates through promises and most callbacks,
   but not across every native addon, connection pool or queue, and not across processes. Spans can
   be missing or attached to the wrong request. Worker Threads need explicit propagation.
-- **No distributed tracing.** A valid incoming W3C `traceparent` is continued: the request's span
-  takes its trace-id as `traceId` and its parent-id as `parentSpanId` (both lowercased), and OTLP
-  export sends that parent. Its trace-flags and any `tracestate` are not kept. A request with no
-  valid header starts a fresh trace and its span has no `parentSpanId`. Phargus does not add a
-  `traceparent` to outgoing requests, so it does not follow a request across services.
+- **A trace crosses services only where you allow it.** A valid incoming W3C `traceparent` is continued:
+  the request's span takes its trace-id as `traceId` and its parent-id as `parentSpanId` (both
+  lowercased), and OTLP export sends that parent. Its trace-flags and any `tracestate` are not kept. A request with no
+  valid header starts a fresh trace and its span has no `parentSpanId`. A request the app sends carries a
+  `traceparent` only to the hosts in `PHARGUS_TRACEPARENT_HOSTS` (none by default). Its trace flag is
+  always `01` (sampled), whatever the incoming one said, and no `tracestate` is sent: Phargus keeps
+  every span it has room for, so a service further on that samples by its parent records each of these
+  traces, also one the caller had not sampled. The redirects that
+  `fetch` follows are requests of their own, each checked against the list.
+  - An entry is compared with the host as the app named it, lowercased: no wildcard, no port, and a
+    trailing dot (`api.internal.`) is another name. `fetch` writes an IPv4 address in its usual form
+    before it is compared (`0177.0.0.1` is `127.0.0.1`); `http.request` does not.
+  - An IPv6 address is listed in brackets, in its shortest form (`[fd00::7]`); any other spelling in
+    the list is a config error. `http.request({ host })` with a longer spelling of a listed address
+    gets no header.
+  - A request whose path is a whole URL goes to a forward proxy, which passes its headers on. The host
+    in that URL is the one compared, not the proxy's, and a plain HTTP proxy on the way sees the header.
+  - A listed name is trusted whatever address it resolves to.
+- **What the span of a request the app sends covers** (CORE-1134).
+  - Its duration ends at the response headers. The time to read the body is not in it, and a connection
+    that breaks after the headers does not mark it `aborted`.
+  - It covers `node:http`, `node:https`, `fetch` and `undici`. `node:http2` and gRPC get no span and no
+    header, and neither does a request answered with `101 Switching Protocols` (a WebSocket), or a
+    `CONNECT` sent with `node:http`, get a span.
+  - `http.request` with its headers given as an array, or with `expect: 100-continue`, has sent them
+    before Phargus sees the request: it gets a span and no `traceparent`.
+  - It needs a trace. A call made outside a request and outside `runWithTrace` (at start, on a timer set
+    there) gets neither a span nor a header, and with `PHARGUS_SPAN_BUFFER=0` no call does.
+  - A call inside `runWithTrace`, or the first call of a request made after its response was finished, has
+    the trace id and no parent, because no span is left to name. A parent that the span buffer dropped,
+    or that was in flight when the process ended, is named and missing.
+  - An `undici` pool that is out of connections starts a waiting request when another one finishes, which
+    can be in that other request's context: its span and header can then name the wrong trace.
+  - These spans share the span buffer with those of the requests received. An app that makes ten calls per
+    request writes eleven spans for each: raise `PHARGUS_SPAN_BUFFER` and `PHARGUS_QUEUE_BOUND` when
+    `dropped.spans` grows.
+  - With `PHARGUS_OUTBOUND_TARGETS=1` the host is recorded as the app named it, an IPv6 address without
+    brackets. For a request to a forward proxy it is the host in the URL, and no path is recorded.
+  - What Phargus itself sends from inside a request, such as `reportError` to pharn.dev, is one too: one
+    span per send, and a header only when its host is listed. `phargus serve` and the observatory send
+    from outside any request, so theirs get neither.
 - **An OpenTelemetry SDK is detected by its registered tracer provider, nothing more** (CORE-1133).
   Phargus looks for the global that `@opentelemetry/api` 1.x sets when a tracer provider is
   registered. Then it writes no request spans, whatever that provider does with requests, and prints one
@@ -687,7 +749,9 @@ implemented. These are the design's inherent limits and the known gaps in what i
   never marked `Secure`, because the dashboard itself always serves plain HTTP; a TLS-terminating
   proxy in front of it does not change that.
 - **What is recorded is not redacted.** Phargus records method, the first 256 characters of the path
-  as requested (no query string), status and timing, and nothing else from a request. A secret in a
+  as requested (no query string), status and timing, and nothing else from a request. Of a request the
+  app sends it records method, status and timing, and the host and path only with
+  `PHARGUS_OUTBOUND_TARGETS=1`. A secret in a
   path segment is recorded as is. The OTLP exporters' `metadata` profile sends no path.
 - **Error messages are off by default, frames are not.** An `error` line never carries the error's
   message unless `PHARGUS_ERROR_MESSAGES=1`, since a message can hold user data; with it on, the

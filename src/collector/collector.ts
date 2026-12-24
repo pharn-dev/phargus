@@ -353,13 +353,15 @@ export function createCollector(options: CollectorOptions): Collector {
           processOf(other).meter.sample(sample);
         },
         span(span, other) {
+          // An outgoing request is not one the process received.
+          const counted = span.kind !== 'client';
           if (other !== undefined) {
-            processOf(other).meter.span(span.startTimeMs);
+            if (counted) processOf(other).meter.span(span.startTimeMs);
             return;
           }
           const stored = withCommit(span, followed.commit);
           spans.push(stored);
-          followed.meter.span(span.startTimeMs);
+          if (counted) followed.meter.span(span.startTimeMs);
           emit('span', stored);
         },
         // Stamped here, in stream order: a later header line with the same pid cannot rename it.

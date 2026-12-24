@@ -2,9 +2,16 @@ import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { EventEmitter } from 'node:events';
 import { Server as HttpServer } from 'node:http';
 import { Server as HttpsServer } from 'node:https';
-import { currentTrace, disableTraceContext, runInTrace, settleRoute } from './context.js';
+import {
+  currentTrace,
+  disableTraceContext,
+  runInTrace,
+  settleRoute,
+  settleSpanId,
+} from './context.js';
 import type { RouteSource, TraceStore } from './context.js';
-import { createSpanBuffer } from './span-buffer.js';
+import { disableClientTracing, enableClientTracing } from './http-client-tracing.js';
+import { createSpanBuffer, spanPath } from './span-buffer.js';
 import type { SpanBuffer, SpanDrain } from './span-buffer.js';
 import { newTraceId, parseTraceparent } from './trace-id.js';
 
@@ -25,9 +32,6 @@ type Inflight = {
   /** The parent-id of a continued `traceparent`; undefined for a fresh trace. */
   parentSpanId: string | undefined;
 };
-
-/** A span keeps at most this many characters of the requested path. */
-const MAX_PATH_CHARS = 256;
 
 const START_CHANNEL = 'http.server.request.start';
 const FINISH_CHANNEL = 'http.server.response.finish';
@@ -70,14 +74,12 @@ function onStart(message: unknown): void {
     const parent = parseTraceparent(headerValue(request.headers));
     // Read now: a framework may rewrite `req.url` before the response finishes.
     const url = typeof request.url === 'string' ? request.url : '';
-    const queryAt = url.indexOf('?');
-    const pathEnd = Math.min(queryAt === -1 ? url.length : queryAt, MAX_PATH_CHARS);
     inflight.set(request, {
-      trace: { traceId: parent?.traceId ?? newTraceId(), route: undefined },
+      trace: { traceId: parent?.traceId ?? newTraceId(), route: undefined, spanId: null },
       startTimeMs: Date.now(),
       startNs: process.hrtime.bigint(),
       method: typeof request.method === 'string' ? request.method : '',
-      path: url.slice(0, pathEnd),
+      path: spanPath(url),
       parentSpanId: parent?.parentSpanId,
     });
     if (message.response instanceof EventEmitter) {
@@ -146,7 +148,8 @@ function onFinish(message: unknown): void {
 function recordSpan(request: object, entry: Inflight, statusCode: number, aborted: boolean): void {
   inflight.delete(request);
   const elapsed = Number(process.hrtime.bigint() - entry.startNs);
-  // The span id is made here, as bytes in the buffer: nothing reads it while the request runs.
+  // Without an outgoing request that named it as its parent, the span id is made here, as bytes in
+  // the buffer.
   buffer.record(
     entry.trace.traceId,
     entry.method,
@@ -157,6 +160,7 @@ function recordSpan(request: object, entry: Inflight, statusCode: number, aborte
     aborted,
     entry.parentSpanId,
     settleRoute(entry.trace),
+    settleSpanId(entry.trace),
   );
 }
 
@@ -239,7 +243,10 @@ function installEmits(): void {
   patchEmit(HttpsServer.prototype);
 }
 
-/** Start tracing inbound HTTP requests. Idempotent: a second call while enabled is a no-op. */
+/**
+ * Start tracing the HTTP requests the application receives, and those it sends while it serves them.
+ * Idempotent: a second call while enabled is a no-op.
+ */
 export function enable(options: HttpTracingOptions = {}): void {
   if (enabled) {
     return;
@@ -250,6 +257,7 @@ export function enable(options: HttpTracingOptions = {}): void {
   installEmits();
   subscribe(START_CHANNEL, onStart);
   subscribe(FINISH_CHANNEL, onFinish);
+  enableClientTracing(() => buffer);
   enabled = true;
 }
 
@@ -260,15 +268,16 @@ export function disable(): void {
   }
   unsubscribe(START_CHANNEL, onStart);
   unsubscribe(FINISH_CHANNEL, onFinish);
+  disableClientTracing();
   disableTraceContext();
   enabled = false;
 }
 
 /**
  * Keep at most `size` spans until the next drain. Spans already buffered move to the new buffer;
- * when it is smaller, the oldest are dropped and counted, like any other overflow. A moved span
- * gets a fresh span id: nothing has read the old one, since a span id leaves the buffer only when
- * drained.
+ * when it is smaller, the oldest are dropped and counted, like any other overflow. A moved span keeps
+ * its span id: the span of an outgoing request can name it as its parent, and a `traceparent` header
+ * can have carried it to another service.
  */
 export function setSpanBufferSize(size: number): void {
   if (size === buffer.capacity) {
@@ -287,6 +296,8 @@ export function setSpanBufferSize(size: number): void {
       span.aborted,
       span.parentSpanId,
       span.route,
+      span.spanId,
+      span.kind === 'client' ? (span.host ?? '') : undefined,
     );
   }
   carriedDrops += previous.dropped;

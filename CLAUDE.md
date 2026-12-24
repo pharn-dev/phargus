@@ -120,7 +120,7 @@ phargus/
   and `reportNextError`, the in-process reporter for Next.js `onRequestError` on a serverless function
   (an error at once and its repeats within a second as one count, handed to `waitUntil`; importing it
   starts no sampler or tracing; with an agent in the process it also records the error and its route
-  template there, and under the observatory it leaves the send to that), and `reportError` and `wrapHandler`, the same for any other function
+  template there, and under the observatory it leaves the send to that while its agent takes errors), and `reportError` and `wrapHandler`, the same for any other function
   (AWS Lambda first), awaited before the handler returns. Node core only, outside the agent.
 - **express** — optional. Two Express middlewares that run in the monitored process: `requestMiddleware`
   records the matched route's pattern on the request's span and errors (`route`), `errorMiddleware`
@@ -174,7 +174,8 @@ These aren't bolted on — each is load-bearing in the design:
 
 - **AsyncLocalStorage** → core tracing mechanism. Each incoming HTTP request's handler
   runs inside an `AsyncLocalStorage` context holding its `traceId`, so the id follows the
-  request's async work with **no instrumentation of user code**. The agent uses no
+  request's async work with **no instrumentation of user code**, and to the spans of the HTTP requests
+  the app sends meanwhile (observed through `diagnostics_channel`, never patched). The agent uses no
   `async_hooks` hooks (`createHook`); `AsyncLocalStorage` does the propagation.
 - **Streams + backpressure** → the agent writes NDJSON through bounded drop-oldest
   queues and never waits on a slow reader. Collector Transform streams turn raw

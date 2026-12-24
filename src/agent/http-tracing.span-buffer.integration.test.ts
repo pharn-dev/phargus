@@ -10,6 +10,7 @@ import {
   enable,
   setSpanBufferSize,
 } from './http-tracing.js';
+import { configureClientTracing } from './http-client-tracing.js';
 
 let server: Server | undefined;
 let port = 0;
@@ -78,5 +79,39 @@ describe('http tracing — the span buffer caps the spans kept per drain (CORE-2
     drained = drainSpans();
     expect(drained.spans).toHaveLength(3);
     expect(drained.dropped).toBe(0);
+  });
+
+  it('setSpanBufferSize() keeps each span’s id, parent, kind and host (CORE-1134)', async () => {
+    configureClientTracing({ outboundTargets: true });
+    const outer = createServer((_req, res) => {
+      send('/inner').then(
+        () => res.end('ok'),
+        (error: unknown) => res.destroy(error as Error),
+      );
+    });
+    await new Promise<void>((resolve) => outer.listen(0, '127.0.0.1', resolve));
+    try {
+      drainSpans();
+      const outerPort = (outer.address() as AddressInfo).port;
+      await new Promise<void>((resolve, reject) => {
+        get({ host: '127.0.0.1', port: outerPort, path: '/outer', agent: false }, (res) => {
+          res.resume();
+          res.on('end', resolve);
+        }).on('error', reject);
+      });
+      await delay(25);
+      setSpanBufferSize(8);
+      setSpanBufferSize(16);
+      const { spans } = drainSpans();
+      const server = spans.find((span) => span.path === '/outer');
+      const client = spans.find((span) => span.kind === 'client');
+      expect(client).toMatchObject({ path: '/inner', host: '127.0.0.1', statusCode: 200 });
+      expect(client?.traceId).toBe(server?.traceId);
+      expect(client?.parentSpanId).toBe(server?.spanId);
+      expect(Object.hasOwn(server ?? {}, 'kind')).toBe(false);
+    } finally {
+      configureClientTracing({});
+      await new Promise<void>((resolve) => outer.close(() => resolve()));
+    }
   });
 });

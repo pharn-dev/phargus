@@ -27,8 +27,12 @@ function raisedByHalf(rounds) {
 }
 
 describe('judgeBudgets', () => {
-  it('records the trivial CPU budgets of full and observatory at +25% and judges by them by default', () => {
-    expect(BUDGETS).toEqual([BUDGET, { ...BUDGET, variant: 'observatory' }]);
+  it('records the CPU budgets of full and observatory on trivial and of full on outbound at +25% and judges by them by default', () => {
+    expect(BUDGETS).toEqual([
+      BUDGET,
+      { ...BUDGET, variant: 'observatory' },
+      { ...BUDGET, workload: 'outbound' },
+    ]);
     expect(judgeBudgets(summary(metric(10, 0), metric(13, 0)))[0].status).toBe('exceeded');
   });
 

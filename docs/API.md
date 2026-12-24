@@ -81,7 +81,12 @@ import: then nothing is patched and no config file is read. A worker thread neve
 - `SpanRecord` — a trace span as it appears in the NDJSON stream: `TraceSpan` plus the writer's `pid`
   (absent on lines from older agents)
 - `TraceSpan` — a finished HTTP request span. `route` is the request's route template, optional as on
-  `ErrorRecord`; `path` is still the path as requested
+  `ErrorRecord`; `path` is still the path as requested. `kind: 'client'` marks a request the app sent
+  while it served another; a span without `kind` is a request it received. A client span's `durationNs`
+  ends at the response headers, its `path` is `''` and `host` is absent unless `outboundTargets` is on
+  (`host` has no port, and an IPv6 address no brackets),
+  and `parentSpanId` is the `spanId` of the request being served. `spanId` is what a `traceparent`
+  header sent with the request carries
 
 ### Reporting handled errors: `captureError`
 
@@ -198,8 +203,8 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
 ```
 
 The template comes from `context.routePath` and goes on the error line and on the failed request's span,
-as `route`. A request that does not fail gets none. Without `context` the error is recorded without a
-route, as with `captureError(error)`, which still works in this hook. `reportNextError` also sends the
+as `route`. A request that does not fail gets none. Without `context` no route is recorded, as with
+`captureError(error)`, which still works in this hook. `reportNextError` also sends the
 error to pharn.dev when `PHARGUS_PHARN_KEY` is set in the app's own process. If the same key is set for
 the `phargus serve` that reads the app's output, the error is counted twice: set it for one of them.
 
@@ -897,7 +902,8 @@ and of a key repeated in one `.json` file only the last counts.
 **Runtime exports**
 
 - `AGGREGATION_TEMPORALITY_DELTA` — the OTLP delta aggregation temporality value
-- `SPAN_KIND_SERVER` — the OTLP server span kind value
+- `SPAN_KIND_CLIENT` — the OTLP client span kind value: a request the app sent
+- `SPAN_KIND_SERVER` — the OTLP server span kind value: a request the app received
 - `STATUS_CODE_ERROR` — the OTLP error status code value
 - `STATUS_CODE_UNSET` — the OTLP unset status code value
 - `createOtlpMetricsExporter` — creates an OTLP/HTTP JSON exporter for collector windows
@@ -907,7 +913,7 @@ and of a key repeated in one `.json` file only the last counts.
 
 **Profile** (`OtlpExporterOptions`, and the `toOtlpMetrics` and `toOtlpTraces` options)
 
-- `profile` — `'default'`, or `'metadata'`: no `url.path`, `host.name` or `process.pid`, and a span
+- `profile` — `'default'`, or `'metadata'`: no `url.path`, `server.address`, `host.name` or `process.pid`, and a span
   named by its method, plus its route template (also sent as `http.route`) when it has one that does
   not look private (an email address, a query, a UUID, a long number, a random token). A method that is
   not an HTTP method is sent as `_OTHER`, in a span named `HTTP`, and a `commit` that is not 7 to 40
@@ -1396,7 +1402,8 @@ a key, and puts the route template on the error line and on the failed request's
   `/route` are taken off. An intercepting segment such as `(.)photo` stays.
 - An error thrown in the proxy (`proxy.ts`) is not recorded: Next.js 16.4.6 does not call `onRequestError` for
   it in the Node.js runtime.
-- Without a `routePath`, or with one that does not start with `/`, the error is recorded without a route.
+- Without a `routePath`, or with one that does not start with `/`, no route is recorded: the error has the
+  route another integration recorded for the request (Express under a custom server), or none.
 - What was run in a real Next.js app, and what was not, is in [`LIMITS.md`](./LIMITS.md) section 3.
 
 While the agent of `@pharn-dev/phargus/observatory` takes errors, `reportNextError` does only that: the

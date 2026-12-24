@@ -203,6 +203,32 @@ describe('reportNextError and the route template (CORE-1151)', () => {
     }
   });
 
+  it('a request the app sends after the hook is still a child of the failed request, which has the route', async () => {
+    const upstream = createServer((_req, res) => res.end('ok'));
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    try {
+      const upstreamPort = (upstream.address() as AddressInfo).port;
+      handle = (path, end) => {
+        onRequestError(path, appRouter('/blog/[slug]'), { env: {} });
+        get({ host: '127.0.0.1', port: upstreamPort, path: '/log', agent: false }, (res) => {
+          res.resume();
+          res.on('end', end);
+        });
+      };
+      expect(await request('/blog/hello')).toBe(500);
+      await errorsWritten(1);
+      const { spans } = drainSpans();
+      const failed = spans.find((span) => span.path === '/blog/hello');
+      const sent = spans.find((span) => span.kind === 'client');
+      expect(failed).toMatchObject({ route: '/blog/[slug]', statusCode: 500 });
+      expect(sent).toMatchObject({ traceId: failed?.traceId, parentSpanId: failed?.spanId });
+      expect(sent).not.toHaveProperty('route');
+    } finally {
+      upstream.closeAllConnections();
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
+  });
+
   it('AC1: an error reported after the span is written has the template; the span does not', async () => {
     let report = (): void => undefined;
     const written = new Promise<void>((resolve) => {

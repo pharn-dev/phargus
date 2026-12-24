@@ -18,6 +18,21 @@ All notable changes to Phargus are recorded here. The format follows
   up to 2 seconds for the last ones, and `close()` sends them from a shutdown handler. When the
   worker thread falls more than 256 lines behind, the oldest are dropped, with one warning, and their
   number is printed at the end. Without a key it starts nothing. `bench/overhead.mjs` measures it as the `observatory` variant.
+- Spans of the HTTP requests the app sends while it serves one (CORE-1134), made with `node:http`,
+  `node:https`, `fetch` or `undici`: the span line has `kind: 'client'`, the method, the status, the time
+  to the response headers, and the request's span as `parentSpanId`. The dashboard's waterfall shows them
+  under the request with an arrow, and OTLP sends them with the kind CLIENT; both mark one as an error
+  from status 400. They are not counted as
+  requests. The span buffer (`PHARGUS_SPAN_BUFFER`) now holds them too, so an app that makes many calls
+  per request fills it sooner. A `phargus serve` older than the agent reads them as requests the app
+  received: update both.
+- `PHARGUS_TRACEPARENT_HOSTS` (config key `traceparentHosts`, empty by default): the host names whose
+  requests get a W3C `traceparent` header, so that one trace covers both services (CORE-1134). `*` is
+  every host, and an IPv6 address goes in brackets (`[fd00::7]`). By default no request is changed. A header the app sets itself is kept, and none is added
+  next to an OpenTelemetry SDK, which sends its own.
+- `PHARGUS_OUTBOUND_TARGETS=1` (config key `outboundTargets`, off by default) records the host and the
+  path, without the query, of those requests (CORE-1134): `host` and `path` on the span line,
+  `server.address` and `url.path` in OTLP on the `default` profile, neither on `metadata`.
 - `PHARGUS_SPANS_WITH_OTEL=1` (config key `spansWithOtel`, off by default) keeps Phargus's request
   spans next to an OpenTelemetry SDK (CORE-1133); see the change below.
 - `PharnSendResult.retryAfterMs`: a 429's `retry-after` in ms, when the intake sent a usable one
@@ -48,7 +63,9 @@ All notable changes to Phargus are recorded here. The format follows
 - Errors that Next.js passes to `onRequestError` carry `route`, the route template (`/blog/[slug]`, never
   the path requested), on the error line and on the failed request's span (CORE-1151). It comes from
   `context.routePath`, when `reportNextError(error, request, context)` is called in a process that runs the
-  agent. An error without a `routePath` is recorded without a route. The route is not sent to pharn.dev.
+  agent. When the hook runs after the response, the span is written by then and only the error line has
+  it. An error without a `routePath` gets no route of its own: one that another integration recorded for
+  the request stays. The route is not sent to pharn.dev.
   Checked by hand on Next.js 16.4.6; CI runs no Next.js.
 - `phargus serve` can send redacted error messages to an address you name, as OTLP log records linked
   to the error group's signature and commit. It is off until `PHARGUS_PHARN_MESSAGES=1`,
@@ -64,7 +81,8 @@ All notable changes to Phargus are recorded here. The format follows
 
 - `reportNextError` also hands the error to the agent when one runs in the process, as `captureError`
   does (CORE-1151). While the agent of `@pharn-dev/phargus/observatory` takes errors, the observatory sends the
-  error and `reportNextError` does not, so it is sent once. When that agent is off (after `close()`, a failed
+  error and `reportNextError` does not, so it is sent once, within the agent's limit of 10 handled errors a
+  second. When that agent is off (after `close()`, a failed
   worker thread, or a config file that says so) or has not read its config yet, `reportNextError` sends it.
   The recipe for a Next.js server in `docs/API.md` now calls it instead of `captureError`,
   which still works. It sends to pharn.dev too when `PHARGUS_PHARN_KEY` is set for the app: when

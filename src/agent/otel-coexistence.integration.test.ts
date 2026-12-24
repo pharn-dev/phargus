@@ -13,10 +13,11 @@ const AGENT = join(repoRoot, 'dist', 'cjs', 'agent', 'auto.js');
 const OTEL_SDK = join(repoRoot, 'src', 'agent', 'fixtures', 'otel-sdk.cjs');
 const FAILING_WORKER = join(repoRoot, 'src', 'agent', 'fixtures', 'failing-worker.cjs');
 
-// Five requests, then, once the agent has had time to write their spans, one that ends the process.
+// Six requests, then, once the agent has had time to write their spans, one that ends the process.
 const APP = `
 const { readFileSync } = require('node:fs');
 const { get } = require('node:http');
+const { createServer: createTcpServer } = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
 const { Worker } = require('node:worker_threads');
 const express = require('express');
@@ -38,10 +39,32 @@ const nextSamples = async (count) => {
   }
 };
 
+// The service /outgoing calls: a raw TCP server, so that no tracer makes a span of its requests.
+const received = [];
+const target = createTcpServer((socket) => {
+  socket.on('error', () => {});
+  socket.once('data', (data) => {
+    received.push(String(data).toLowerCase().includes('traceparent'));
+    socket.end('HTTP/1.1 200 OK\\r\\ncontent-length: 0\\r\\nconnection: close\\r\\n\\r\\n');
+  });
+}).listen(0, '127.0.0.1');
+
 const app = express();
 app.set('env', 'test');
 app.use(requestMiddleware);
 app.get('/ok', (req, res) => res.end('ok'));
+app.get('/outgoing', async (req, res) => {
+  const url = 'http://127.0.0.1:' + target.address().port + '/';
+  await new Promise((resolve, reject) => {
+    get(url, { agent: false }, (reply) => {
+      reply.resume();
+      reply.on('end', resolve);
+    }).on('error', reject);
+  });
+  await (await fetch(url)).text();
+  console.log('received=' + JSON.stringify(received));
+  res.end('ok');
+});
 app.get('/captured', (req, res) => {
   captureError(new RangeError('captured'));
   res.end('ok');
@@ -76,7 +99,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       }).on('error', reject);
     });
   await nextSamples(1);
-  for (const path of ['/ok', '/captured', '/thrown', '/late', '/worker']) await send(path);
+  for (const path of ['/ok', '/outgoing', '/captured', '/thrown', '/late', '/worker']) await send(path);
   // A tick writes its sample before its spans, so the spans of the last request are written by the
   // time the second sample is.
   await nextSamples(2);
@@ -84,7 +107,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
 });
 `;
 
-const PATHS = ['/ok', '/captured', '/thrown', '/late', '/worker', '/crash'];
+const PATHS = ['/ok', '/outgoing', '/captured', '/thrown', '/late', '/worker', '/crash'];
 const ERROR_CLASSES: Record<string, string> = {
   '/captured': 'RangeError',
   '/thrown': 'TypeError',
@@ -98,8 +121,12 @@ type Line = Record<string, unknown>;
 type Run = {
   /** The agent's `error` line for a path, by the class that path throws. */
   errorOf(path: string): Line | undefined;
-  /** The agent's span lines. */
+  /** The agent's span lines of the requests the app received. */
   spans: Line[];
+  /** Its span lines of the two requests the app sent, one with each HTTP client. */
+  outgoing: Line[];
+  /** What the app printed: whether each of those two carried a `traceparent`. */
+  stdout: string;
   /** The agent's cumulative loss counters on its last sample line. */
   dropped: unknown;
   /** What OpenTelemetry traced, one entry per span. */
@@ -132,6 +159,7 @@ function run(name: string, preloads: string[], env: Record<string, string> = {})
       env: cliEnv({
         PHARGUS_OUTPUT: output,
         PHARGUS_INTERVAL_MS: '50',
+        PHARGUS_TRACEPARENT_HOSTS: '*',
         TEST_SPANS_FILE: spansFile,
         ...env,
       }),
@@ -149,7 +177,9 @@ function run(name: string, preloads: string[], env: Record<string, string> = {})
   const otel = linesOf(spansFile) as Run['otel'];
   return {
     errorOf: (path) => errors.find((line) => line['class'] === ERROR_CLASSES[path]),
-    spans: lines.filter((line) => line['type'] === 'span'),
+    spans: lines.filter((line) => line['type'] === 'span' && line['kind'] === undefined),
+    outgoing: lines.filter((line) => line['kind'] === 'client'),
+    stdout: child.stdout,
     dropped: lines.filter((line) => 'eventLoop' in line).at(-1)?.['dropped'],
     otel,
     otelIdOf: (path) => otel.find((span) => span.path === path)?.traceId,
@@ -186,24 +216,29 @@ describe('the agent beside an OpenTelemetry SDK (CORE-1133)', () => {
     }, 60_000);
 
     it(`AC2: requests are not traced twice, and the agent says so once (${order})`, () => {
-      const { spans, dropped, otel, agentLines } = defaultRun(order, preloads);
+      const { spans, outgoing, dropped, otel, agentLines } = defaultRun(order, preloads);
       expect(agentLines).toEqual([expect.stringMatching(SPANS_SKIPPED)]);
       expect(otel.map((span) => span.path)).toEqual(PATHS);
       expect(spans).toEqual([]);
+      expect(outgoing).toEqual([]);
       expect(dropped).toEqual({ samples: 0, spans: 0 });
+    }, 60_000);
+
+    it(`adds no traceparent to outgoing requests, although every host is allowed (${order})`, () => {
+      expect(defaultRun(order, preloads).stdout).toBe('received=[false,false]\n');
     }, 60_000);
   }
 
   it('PHARGUS_SPANS_WITH_OTEL=1 keeps the spans of Phargus, and a span shares its error’s id', () => {
-    const { errorOf, spans, otelIdOf, agentLines } = run('both', [AGENT, OTEL_SDK], {
-      PHARGUS_SPANS_WITH_OTEL: '1',
-    });
+    const both = run('both', [AGENT, OTEL_SDK], { PHARGUS_SPANS_WITH_OTEL: '1' });
+    const { errorOf, spans, outgoing, otelIdOf, agentLines, stdout } = both;
     expect(agentLines).toEqual([]);
     const idOf = (path: string): unknown =>
       spans.find((span) => span['path'] === path)?.['traceId'];
     // The request that crashed the process never finished, so it has no span.
     expect(spans.map((span) => span['path'])).toEqual([
       '/ok',
+      '/outgoing',
       '/captured',
       '/thrown',
       '/late',
@@ -211,6 +246,14 @@ describe('the agent beside an OpenTelemetry SDK (CORE-1133)', () => {
     ]);
     expect(idOf('/thrown')).toBe(otelIdOf('/thrown'));
     expect(errorOf('/thrown')?.['traceId']).toBe(otelIdOf('/thrown'));
+    // A request that sent others shares the OpenTelemetry id with them (CORE-1134).
+    const calling = spans.find((span) => span['path'] === '/outgoing');
+    expect(calling?.['traceId']).toBe(otelIdOf('/outgoing'));
+    expect(outgoing.map((span) => [span['traceId'], span['parentSpanId']])).toEqual([
+      [otelIdOf('/outgoing'), calling?.['spanId']],
+      [otelIdOf('/outgoing'), calling?.['spanId']],
+    ]);
+    expect(stdout).toBe('received=[false,false]\n');
     // Nothing asked for the id of this request, so its span still has the one Phargus gave it.
     expect(idOf('/ok')).toMatch(/^[0-9a-f]{32}$/);
     expect(idOf('/ok')).not.toBe(otelIdOf('/ok'));
