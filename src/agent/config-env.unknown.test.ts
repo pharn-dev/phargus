@@ -78,6 +78,8 @@ describe('agent config — unknown PHARGUS_* variables (F-09)', () => {
         PHARGUS_PHARN_KEY: 'test-key',
         PHARGUS_PHARN_URL: 'http://127.0.0.1:9/',
         PHARGUS_PHARN_SCHEMA_VERSION: '2',
+        PHARGUS_PHARN_MESSAGES: '1',
+        PHARGUS_PHARN_CONTENT_URL: 'http://127.0.0.1:9/',
         PHARGUS_OBSERVATORY: '1',
         PHARGUS_OBSERVATORY_URL: 'http://127.0.0.1:9/',
         PHARGUS_FOO: '1',

@@ -220,8 +220,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   disk that never completes an append stalls it.
 - **The OTLP `metadata` profile is forced only by what the exporter can see.** That is an endpoint on
   `pharn.dev`, `PHARGUS_PHARN_KEY` or `PHARGUS_PHARN_PREVIEW_KEY` in its process's environment, or a key
-  passed to `createPharnExporter`, `createPharnSender`, `reportNextError`, `reportError` or
-  `wrapHandler` in that process. It looks
+  passed to `createPharnExporter`, `createPharnContentExporter`, `createPharnSender`, `reportNextError`,
+  `reportError` or `wrapHandler` in that process. It looks
   when it is created and each time it encodes a batch, and a key once seen counts until the process
   ends. A pharn.dev key passed only in `headers`, with a proxy or a custom domain as the endpoint, is
   not recognized: set `profile: 'metadata'`. Set it too when only the options of
@@ -728,14 +728,15 @@ implemented. These are the design's inherent limits and the known gaps in what i
   reverse proxy. The token gate stops casual access, not a network attacker. The session cookie is
   never marked `Secure`, because the dashboard itself always serves plain HTTP; a TLS-terminating
   proxy in front of it does not change that.
-- **There is no redaction step.** Phargus records method, the first 256 characters of the path
+- **What is recorded is not redacted.** Phargus records method, the first 256 characters of the path
   as requested (no query string), status and timing, and nothing else from a request. Of a request the
   app sends it records method, status and timing, and the host and path only with
   `PHARGUS_OUTBOUND_TARGETS=1`. A secret in a
   path segment is recorded as is. The OTLP exporters' `metadata` profile sends no path.
 - **Error messages are off by default, frames are not.** An `error` line never carries the error's
   message unless `PHARGUS_ERROR_MESSAGES=1`, since a message can hold user data; with it on, the
-  message (cut to 1024 characters) reaches the output, the collector's windows and the dashboard.
+  message (cut to 1024 characters) reaches the output, the collector's windows and the dashboard, as
+  it is. It is redacted only on its way to a content endpoint, off by default (section 6).
   The class name, the `code` (only letters, digits and `_`) and the frames' file paths and function
   names are always recorded, so a file path that holds a secret is recorded as is.
 - **Sandboxed rules are limited, not safe.** `isolated-vm` constrains memory, time, result size and
@@ -815,12 +816,14 @@ implemented. These are the design's inherent limits and the known gaps in what i
 The link to pharn.dev (`@pharn-dev/phargus/pharn`, or `phargus serve` or
 `@pharn-dev/phargus/observatory` with `PHARGUS_PHARN_KEY`) is
 decided in [`decisions/0001-PHARN-DEV-LINK.md`](./decisions/0001-PHARN-DEV-LINK.md). It is off
-until a key is set, and it sends error locations and request counts only. Metrics and traces go to
+until a key is set, and it sends error locations and request counts only. Redacted error messages go
+apart from it, only with `PHARGUS_PHARN_MESSAGES` on under `phargus serve`, or from a
+`createPharnContentExporter` of your own (the last item of this section). Metrics and traces go to
 pharn.dev only over OTLP (section 2): with `phargus serve --otlp-observatory` or
 `PHARGUS_OBSERVATORY=1`, or when an OTLP endpoint names pharn.dev. So by design the link cannot tell
 some things:
 
-- **Errors that differ only by message look like one error.** The message is never sent, so two
+- **Errors that differ only by message look like one error.** The link never sends the message, so two
   errors with the same class, code and frames are the same error to the receiver.
 - **No grouping by route.** The request path, the query and the `route` template are never sent,
   so the receiver cannot say which endpoint an error came from, only which code raised it.
@@ -898,6 +901,40 @@ some things:
 - **Per-commit request counts are counts, not traces** (from phase 3). Requests an older agent
   dropped the spans of are sent as their own count, so an error rate per commit is a bound, not an
   exact figure, whenever that count is above 0.
+- **Redaction of error messages is best effort.** It is off by default, and there are two ways to turn
+  it on: `PHARGUS_PHARN_MESSAGES` for `phargus serve`, and `createPharnContentExporter` in code, which
+  does not read that switch. Redaction works on the shape of words, and knows no names. The rules are in
+  [`API.md`](./API.md#pharn-devpharguspharn).
+  - Sent as they are:
+    - names of people and places;
+    - a user name, host name or secret of letters only, also joined by `_` or `-`, with no label or
+      known prefix, unless its letters look random: `alice`, `db-internal`, `opensesame`,
+      `abcd-efgh-ijkl-mnop`;
+    - a secret after a label with no `:`, `=` or `->` right after it: `password is hunter`,
+      `password 'hunter'`, `password for alice: hunter`, `<password>hunter</password>`;
+    - plain words after the closing quote of a labelled value, or on a next line that is not indented;
+    - a value whose label is spelled with a look-alike letter of another script;
+    - the second and later words of a quoted value after `Bearer` or `Basic`, and the value of a label
+      the rules do not know, such as `oauth: opensesame`;
+    - numbers of up to 5 digits, also with a fraction, and fewer than nine digits in spaced groups: a
+      PIN, a postcode, `555 0104`, coordinates such as `52.22977`;
+    - plain words of user text that an error quotes, such as a JSON parse error.
+  - An id (`[id:…]`) is a pseudonym, not anonymous. The endpoint gets the key as the bearer token of the
+    same request. So whoever runs it can recover any value from a small set by trying them all: an IPv4
+    address, a numeric id or a short phone number, an email from a list.
+  - Masked without need:
+    - the rest of the line after a label and a sign, and the indented lines after it. This also hits
+      words that only contain a label: `author:`, `keyword:`, `passed:`, `side:`, `ping:`,
+      `TokenExpiredError: jwt expired`, and a line with a URL that has `?user=` in it;
+    - names with a dot: `this.foo.bar`, `JSON.parse`, `Node.js`;
+    - class names with many capitals (`DOMException`, `XMLHttpRequest`) and words of 20 letters or more;
+    - the word after `Basic`, as in "Basic validation failed", and lists such as `404,500,503`;
+    - `utf8`, `P2002`, `application/json`, versions, dates and file paths become ids, and a long hex id
+      becomes `[secret]`, so two of them cannot be told apart.
+  - Only the first message of each error group in each 10 s window leaves, and it stands for the others.
+    The window is one for all groups, so a group seen at the end of one and at the start of the next
+    sends two.
+  - The observatory entry, `reportNextError`, `reportError` and `wrapHandler` never send a message.
 
 ## 7. Serverless platforms
 

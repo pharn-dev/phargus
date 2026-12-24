@@ -104,6 +104,7 @@ const PHARN_RUNTIME = [
   'DEFAULT_PHARN_URL',
   'buildPharnPayload',
   'countRequest',
+  'createPharnContentExporter',
   'createPharnExporter',
   'createPharnSender',
   'reportError',
