@@ -196,7 +196,10 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
    platform's `waitUntil` and never awaited by the hook. `countRequest` counts the instance's requests,
    which go with the next error or on their own at most once a minute. `reportError` and `wrapHandler`
    (`src/pharn/serverless.ts`) do both for a function without Next.js, such as AWS Lambda, and wait for
-   the send before the handler returns. All use the one send in
+   the send before the handler returns. In a process that runs the agent, `reportNextError` also hands it
+   the error and the route template. Under `@pharn-dev/phargus/observatory`, which marks the process
+   (`src/shared/observatory-mark.ts`), it leaves the send to that thread while the agent takes errors
+   (`capturesErrors` in `src/agent/capture-error.ts`), and sends the error itself when it does not. All use the one send in
    `src/pharn/in-process.ts`, which also counts the repeats, limits the requests in flight, and after a
    failure worth another attempt puts the errors back and pauses. It imports agent files (the error
    record and commit readers) but not the agent entry, so it starts no sampler and no request tracing.
@@ -290,12 +293,14 @@ Other modules may import agent files directly (the collector, dashboard and otel
 
 The agent knows no framework. An integration is a module of its own that runs in the monitored
 process and hands the agent two things: the error a framework caught, and the route template of the
-request. `src/express`, `src/fastify`, `src/hono` and `src/nestjs` are such modules. Any integration follows this contract:
+request. `src/express`, `src/fastify`, `src/hono` and `src/nestjs` are such modules; `reportNextError` in
+`src/pharn/next.ts` does the same for Next.js. Any integration follows this contract:
 
-- **Import only `captureRequestError` (`src/agent/capture-error.ts`) and `recordRoute`
+- **Import only `captureRequestError` or `captureError` (`src/agent/capture-error.ts`) and `recordRoute`
   (`src/agent/record-route.ts`)**, never the agent entry (which starts the agent), the framework or
   its types. The framework's objects are described by the few fields that are read.
-  Both functions are internal: neither is an export of `@pharn-dev/phargus/agent`.
+  `captureRequestError` and `recordRoute` are internal: neither is an export of
+  `@pharn-dev/phargus/agent`. `src/pharn` also sends errors itself, so it imports more than these.
 - **Call `recordRoute(request, source)` early, with the request object the `node:http` server
   emitted**, not a wrapper (`request.raw` in Fastify). The agent finds the request's trace from it, so
   the async context does not matter. `source` is a function that returns the template or `undefined`.
@@ -315,11 +320,13 @@ request. `src/express`, `src/fastify`, `src/hono` and `src/nestjs` are such modu
   the request's span is written, or for an object the agent did not see, it uses the current trace.
   `src/nestjs` passes an empty object where Nest has no request (a GraphQL resolver). The call leaves
   out an error whose `statusCode` or `status` is 400 to 499, so an integration adds no filter of its own.
-- **A framework that does not hand over that request** (Next.js `onRequestError`, a Lambda handler)
-  calls `captureError(error)`, from the same file: its line uses the current trace and names no route
-  of its own.
-- **Do nothing while the agent is off.** `captureRequestError` and `recordRoute` are no-ops then, so an
-  integration needs no check. Both find the running agent through a `globalThis` symbol, so either
+- **For a framework that does not hand over that request** (Next.js `onRequestError`), call
+  `recordRoute(undefined, source)`, then `captureError(error)`: both go to the trace of the current
+  async context, so the hook must run in the request's. Outside any trace the route goes nowhere and
+  the line has no trace id. `source` must hold nothing of the request: it may be kept after the span is
+  written. A Lambda handler has no route.
+- **Do nothing while the agent is off.** `captureRequestError`, `captureError` and `recordRoute` are
+  no-ops then, so an integration needs no check. They find the running agent through a `globalThis` symbol, so either
   module format works.
 
 What each records for each kind of route is in `docs/API.md`:

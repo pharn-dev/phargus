@@ -2,7 +2,13 @@ import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { EventEmitter } from 'node:events';
 import { Server as HttpServer } from 'node:http';
 import { Server as HttpsServer } from 'node:https';
-import { disableTraceContext, runInTrace, settleRoute, settleSpanId } from './context.js';
+import {
+  currentTrace,
+  disableTraceContext,
+  runInTrace,
+  settleRoute,
+  settleSpanId,
+} from './context.js';
 import type { RouteSource, TraceStore } from './context.js';
 import { disableClientTracing, enableClientTracing } from './http-client-tracing.js';
 import { createSpanBuffer, spanPath } from './span-buffer.js';
@@ -166,9 +172,12 @@ export function requestTrace(request: object): TraceStore | undefined {
   return enabled ? inflight.get(request)?.trace : undefined;
 }
 
-/** Set where a request in flight reads its route from; a late call keeps nothing. */
-export function setRequestRoute(request: object, source: RouteSource): void {
-  const trace = requestTrace(request);
+/**
+ * Set where a request in flight reads its route from; a late call keeps nothing. Without a request
+ * the route is the current trace's, also after its span is written: an error reported then has it.
+ */
+export function setRequestRoute(request: object | undefined, source: RouteSource): void {
+  const trace = request === undefined ? currentTrace() : requestTrace(request);
   if (trace !== undefined) {
     trace.route = source;
   }

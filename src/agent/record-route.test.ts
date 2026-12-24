@@ -18,7 +18,7 @@ function storeWith(route: TraceStore['route']): TraceStore {
 
 describe('recordRoute', () => {
   it('hands the request and the source to the sink, and does nothing without one', () => {
-    const calls: [object, RouteSource][] = [];
+    const calls: [object | undefined, RouteSource][] = [];
     const request = {};
     const source = (): string => '/users/:id';
     recordRoute(request, source);
@@ -31,6 +31,16 @@ describe('recordRoute', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.[0]).toBe(request);
     expect(calls[0]?.[1]).toBe(source);
+  });
+
+  it('hands undefined to the sink for the request of the current async context', () => {
+    const calls: [object | undefined, RouteSource][] = [];
+    setRecordRouteSink((...call) => {
+      calls.push(call);
+    });
+    const source = (): string => '/blog/[slug]';
+    recordRoute(undefined, source);
+    expect(calls).toEqual([[undefined, source]]);
   });
 
   it('a sink that throws never reaches the caller', () => {

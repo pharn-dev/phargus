@@ -1,6 +1,8 @@
 import { isAbsolute, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { captureError, capturesErrors } from '../agent/capture-error.js';
 import { buildErrorRecord, type ErrorFrame } from '../agent/error-record.js';
+import { recordRoute } from '../agent/record-route.js';
 import { mapErrorFramesInProcess } from '../analyzer/error-frames-in-process.js';
 import {
   holdError,
@@ -12,6 +14,7 @@ import {
   report,
   type InProcessOptions,
 } from './in-process.js';
+import { observatoryRuns } from '../shared/observatory-mark.js';
 import { REPO_SUBDIR_VARIABLE, repoSubdirPrefixer } from '../shared/repo-subdir.js';
 import { toPayloadGroup, type PharnError } from './payload.js';
 
@@ -21,6 +24,10 @@ import { toPayloadGroup, type PharnError } from './payload.js';
 // repeats within a second into one more. The hook never waits on it: the promise goes to the
 // platform's `waitUntil` when there is one, else it runs on its own with a short timeout. Importing
 // this file starts nothing: no sampler, no request tracing.
+//
+// In a process that runs the agent (a Next.js server), `reportNextError` also hands it the error and
+// the route template (CORE-1151). While the observatory's agent takes errors it does only that: the
+// observatory's thread sends them.
 
 export { MAX_IN_FLIGHT, PHARN_KEY_VARIABLE, PHARN_PREVIEW_KEY_VARIABLE, PHARN_URL_VARIABLE };
 
@@ -163,6 +170,25 @@ export function takeError(error: unknown, options: ErrorReporterOptions): void {
 }
 
 /**
+ * The route template in `context.routePath`, which names files of the app, never the path requested.
+ * It is usually the route (`/blog/[slug]`), but for an App Router revalidation or a failed prerender
+ * it can be the file's entry, `/(shop)/blog/[slug]/page`: the route groups, the parallel slots and the
+ * last `/page` or `/route` are taken off. A folder of the app named `page` or `route` at the end of an
+ * App Router route goes with them. An intercepting segment (`(.)photo`) stays.
+ */
+function routeTemplateOf(context: unknown): string | undefined {
+  const { routePath, routerKind } = (context ?? {}) as {
+    routePath?: unknown;
+    routerKind?: unknown;
+  };
+  if (typeof routePath !== 'string' || !routePath.startsWith('/')) return undefined;
+  if (routerKind !== 'App Router') return routePath;
+  return (
+    routePath.replace(/\/(?:\([^/]*\)|@[^/]*)(?=\/|$)/g, '').replace(/\/(?:page|route)$/, '') || '/'
+  );
+}
+
+/**
  * Report one error from Next.js's `onRequestError(error, request, context)` to pharn.dev: builds the
  * allow-listed payload for this error (`docs/schema/`, version 1 or 2 as set, origin `handled`,
  * the commit from `PHARGUS_COMMIT`, the revision in `OTEL_RESOURCE_ATTRIBUTES` or a platform
@@ -181,6 +207,12 @@ export function takeError(error: unknown, options: ErrorReporterOptions): void {
  * `request` and `context` are taken so the hook's arguments can be passed through; nothing of
  * them is sent (no path, header or route). Nothing is sent without a key, nor, without a preview
  * key, where `VERCEL_ENV` is set and is not `production`.
+ *
+ * With the agent in the process the error is also recorded as `captureError` does, key or not, and
+ * `context.routePath` is the route template on that line and on the request's span. While the agent of
+ * `@pharn-dev/phargus/observatory` takes errors that is all: its worker thread sends the error, and
+ * `options` are not used. Before that agent has read its config, and once it is off (after `close()`,
+ * a failed worker thread, or a config file that says so), the error is sent from here.
  */
 export function reportNextError(
   error: unknown,
@@ -188,5 +220,19 @@ export function reportNextError(
   context?: unknown,
   options: NextErrorReporterOptions = {},
 ): void {
-  takeError(error, options);
+  let route: string | undefined;
+  try {
+    route = routeTemplateOf(context);
+  } catch {
+    // A context that cannot be read names no route.
+  }
+  // Read now, so the agent keeps the template and nothing else of `context`. Without one, a route
+  // another integration recorded for the request (Express under a custom server) stays.
+  if (route !== undefined) {
+    const template = route;
+    recordRoute(undefined, () => template);
+  }
+  captureError(error);
+  // The observatory's thread sends what its agent takes. When that agent takes nothing, this does.
+  if (!(observatoryRuns() && capturesErrors())) takeError(error, options);
 }

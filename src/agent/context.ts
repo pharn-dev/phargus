@@ -15,8 +15,8 @@ export type TraceStore = {
   traceId: string;
   /**
    * A request's route: the integration's source until the span is written, then the template itself.
-   * Only the HTTP tracer sets it, and only while the request is in flight, because the source holds
-   * the framework's request.
+   * Only the HTTP tracer sets it. A source that came with its request is set only while that request
+   * is in flight, because it holds the framework's request; one that came without holds nothing of it.
    */
   route: RouteSource | string | undefined;
   /**
