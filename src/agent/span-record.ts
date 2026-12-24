@@ -44,9 +44,15 @@ export type AgentLossCounters = { samples: number; spans: number; errors?: numbe
 
 /**
  * A sample line as the auto-started agent writes it: the sample, the writer's integer
- * `process.pid`, and its loss accounting. Lines from older agents carry no `pid`.
+ * `process.pid`, `requests` (HTTP requests received since the agent started: a cumulative integer,
+ * counted with or without tracing), and its loss accounting. Lines from older agents carry no
+ * `pid` or no `requests`.
  */
-export type AgentSampleLine = AgentSample & { pid: number; dropped: AgentLossCounters };
+export type AgentSampleLine = AgentSample & {
+  pid: number;
+  requests: number;
+  dropped: AgentLossCounters;
+};
 
 export function isSpanRecord(value: unknown): value is SpanRecord {
   return (

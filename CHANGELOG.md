@@ -14,12 +14,22 @@ All notable changes to Phargus are recorded here. The format follows
   version instead of that of `phargus serve`. Set `PHARGUS_PHARN_SCHEMA_VERSION=2` or the
   `schemaVersion` option; version 1 is the default and unchanged. Both schemas now ship in the npm
   package.
+- Sample lines carry `requests`, the HTTP requests the process has received since the agent started: a
+  cumulative integer, counted with or without tracing (CORE-1147). `AgentSampleLine` has the field;
+  lines from older agents lack it. `CollectorListener` has a new `requests` callback, with the new
+  type `CommitRequests`.
 
 ### Changed
 
 - The agent's header line carries `nodeVersion`, and is written also when no commit variable is set
   (CORE-1129): then just before the process's first sample, span or handled error, so a process that
   ends before any of them writes no header line. A `CollectorListener` can read it with `header`.
+- The `traffic` count sent to pharn.dev, and the 100 requests the "new since this commit" alert waits
+  for, come from the agent's request counter instead of from spans (CORE-1147). Both now work with
+  `PHARGUS_SPAN_BUFFER=0`, and a dropped span no longer turns the count into a lower bound. With an
+  older agent they are counted from spans as before. A collector that did not read the agent's header
+  line (it joined the stream late) counts from the first sample line it reads, plus the spans it read
+  before that line, not from the agent's start.
 
 ## [0.6.0] - 2026-12-23
 

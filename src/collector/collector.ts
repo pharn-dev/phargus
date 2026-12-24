@@ -12,7 +12,9 @@ import type { AggregatedWindow } from './window.js';
 import { createWindowAggregator } from './window-aggregator.js';
 import { createWindowStore, type PersistOptions } from './window-store.js';
 import { createPersistQueue, DEFAULT_PERSIST_QUEUE_SIZE } from './persist-queue.js';
+import type { CommitRequests } from './commit-requests.js';
 import { createNewSinceCommitTracker } from './new-since-commit.js';
+import { createRequestMeter } from './request-meter.js';
 import { compareCommits, type CommitRegressionReport } from './commit-regression.js';
 import {
   createErrorSymbolizationStage,
@@ -114,7 +116,7 @@ export type Collector = {
   close(): Promise<void>;
 };
 
-/** A live observer of the collector's recorded windows, alerts, spans and errors. */
+/** A live observer of the collector's recorded windows, alerts, spans, errors and request counts. */
 export type CollectorListener = {
   /**
    * The followed process's header line: its Node.js version and commit. It comes before the
@@ -130,6 +132,11 @@ export type CollectorListener = {
    * first 10 errors; this sees all of them.
    */
   error?(error: ErrorRecord): void;
+  /**
+   * Each time the followed process reports requests it served: those since the previous call, with
+   * the run's commit. They come from the agent's request counter, so tracing may be off (CORE-1147).
+   */
+  requests?(added: CommitRequests): void;
   /** After each window, when `collector.regression` has a report: that report. */
   regression?(report: CommitRegressionReport): void;
 };
@@ -322,6 +329,11 @@ export function createCollector(options: CollectorOptions): Collector {
     async consume(source: Readable | AsyncIterable<unknown>): Promise<void> {
       // The commit this run's process named in its header line; absent until (and unless) one does.
       let commit: string | undefined;
+      const meter = createRequestMeter((requests, dropped) => {
+        const added = withCommit({ requests, dropped }, commit);
+        newSinceCommit.requests(added);
+        emit('requests', added);
+      });
       const guard = createRecordGuard(
         (record, reason) => {
           ignored = ignored >= Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : ignored + 1;
@@ -330,12 +342,17 @@ export function createCollector(options: CollectorOptions): Collector {
         (span) => {
           const stored = withCommit(span, commit);
           spans.push(stored);
-          newSinceCommit.span(stored);
+          meter.span(span.startTimeMs);
           emit('span', stored);
         },
         (header) => {
           commit = header.commit;
+          // Written once, before the process's samples and spans: a new process, also with the old pid.
+          meter.header();
           emit('header', header);
+        },
+        (sample) => {
+          meter.sample(sample);
         },
       );
       // Error records go into windows; each carries the run's commit, as spans and windows do.

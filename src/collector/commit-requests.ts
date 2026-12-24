@@ -1,31 +1,25 @@
-import type { SpanRecord } from '../agent/span-record.js';
-import type { AggregatedWindow } from './window.js';
-
 // CORE-527: how much traffic each commit served, so "no errors since the deploy" can be told apart
-// from "no requests since the deploy". Counted from what the collector already receives: one span
-// per incoming HTTP request, and the agent's cumulative span-drop counter on each window. The agent
-// does no extra work for it.
+// from "no requests since the deploy". Fed from the collector's `requests` listener callback, which
+// reads the request counter on the agent's sample lines (CORE-1147, see request-meter.ts).
 
-/** Most commits counted at once; a span or drop of a commit past this is not counted. */
+/** Most commits counted at once; requests of a commit past this are not counted. */
 export const MAX_REQUEST_COMMITS = 100;
 
 /**
- * One commit's requests since the last `take()`: `requests` spans the collector received and
- * `dropped` spans the agent dropped (its buffer or output queue was full), so the commit served at
- * least `requests` requests. `commit` is absent for a process that named none.
+ * Requests one commit served since the previous count. `dropped` is 0 with an agent that counts its
+ * requests. With an older one, `requests` is the spans the collector received and `dropped` the
+ * spans the agent dropped, so the commit served at least `requests` requests. `commit` is absent
+ * for a process that named none.
  */
 export type CommitRequests = { commit?: string; requests: number; dropped: number };
 
 /** Counts requests per commit for one export interval; fed from a collector listener. */
 export type CommitRequestCounter = {
-  /** One kept span: one request of the span's commit. */
-  span(span: SpanRecord): void;
-  /** One closed window: the spans the agent dropped since the commit's previous window. */
-  window(window: AggregatedWindow): void;
+  /** Requests the collector counted since its previous call, on their commit. */
+  add(added: CommitRequests): void;
   /**
-   * The commits with any span data since the last call (a request or a dropped span), in the
-   * order first seen, then starts over. A commit with no span data is absent, never 0: a process
-   * that serves no HTTP has no request count.
+   * The commits with any request data since the last call, in the order first seen, then starts
+   * over. A commit with none is absent, never 0: a process that serves no HTTP has no request count.
    */
   take(): CommitRequests[];
 };
@@ -36,37 +30,18 @@ function saturatingAdd(a: number, b: number): number {
 
 export function createCommitRequestCounter(): CommitRequestCounter {
   let counts = new Map<string, CommitRequests>();
-  /** Each commit's cumulative span-drop counter at its latest window, kept across intervals. */
-  const lastDropped = new Map<string, number>();
-
-  const entry = (commit: string | undefined): CommitRequests | undefined => {
-    const key = commit ?? '';
-    let found = counts.get(key);
-    if (found === undefined) {
-      if (counts.size >= MAX_REQUEST_COMMITS) return undefined;
-      found = { ...(commit === undefined ? {} : { commit }), requests: 0, dropped: 0 };
-      counts.set(key, found);
-    }
-    return found;
-  };
 
   return {
-    span(span) {
-      const counted = entry(span.commit);
-      if (counted !== undefined) counted.requests = saturatingAdd(counted.requests, 1);
-    },
-    window(window) {
-      const key = window.commit ?? '';
-      const total = window.dropped.spans;
-      const previous = lastDropped.get(key) ?? 0;
-      // A counter below the previous one is a new process of the same commit: it counts from 0.
-      const added = total >= previous ? total - previous : total;
-      if (lastDropped.has(key) || lastDropped.size < MAX_REQUEST_COMMITS) {
-        lastDropped.set(key, total);
+    add({ commit, requests, dropped }) {
+      const key = commit ?? '';
+      let counted = counts.get(key);
+      if (counted === undefined) {
+        if (counts.size >= MAX_REQUEST_COMMITS) return;
+        counted = { ...(commit === undefined ? {} : { commit }), requests: 0, dropped: 0 };
+        counts.set(key, counted);
       }
-      if (added === 0) return;
-      const counted = entry(window.commit);
-      if (counted !== undefined) counted.dropped = saturatingAdd(counted.dropped, added);
+      counted.requests = saturatingAdd(counted.requests, requests);
+      counted.dropped = saturatingAdd(counted.dropped, dropped);
     },
     take() {
       const taken = [...counts.values()];

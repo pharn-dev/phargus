@@ -103,7 +103,7 @@ function variantSpec(variant, { agentUrl, indexUrl }) {
       // As `full`, but stdout is a pipe that a reader process consumes (see runCell).
       return { execArgv: ['--import', agentUrl], env: {} };
     case 'notrace':
-      // The agent with PHARGUS_SPAN_BUFFER=0: every sampler, no HTTP tracing.
+      // The agent with PHARGUS_SPAN_BUFFER=0: every sampler and the request counter, no HTTP tracing.
       return { execArgv: ['--import', agentUrl], env: { PHARGUS_SPAN_BUFFER: '0' } };
     case 'tracing':
     case 'samplers':

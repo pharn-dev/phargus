@@ -427,10 +427,11 @@ header shows the short sha or "commit unknown", and the OTLP resource carries it
 
 `PHARGUS_SPAN_BUFFER=0` keeps the samplers and the backpressure probe and drops request tracing,
 its per-request CPU cost included: nothing wraps `http.Server`, no span line is written and
-`currentTraceId()` returns `undefined`. Like `PHARGUS_ENABLED`, the variable is read before
-anything is patched; `spanBuffer: 0` in a config file switches tracing off once the file is read.
-Any other value caps the span lines written per interval; the rest are counted in the sample
-line's `dropped.spans`. A smaller buffer also shortens the burst each tick spends serializing
+`currentTraceId()` returns `undefined`. The request counter stays on (`requests` on each sample
+line). Like `PHARGUS_ENABLED`, the variable is read before anything is patched; `spanBuffer: 0` in a
+config file switches tracing off once the file is read. Any other value caps the span lines written
+per interval; the rest are counted in the sample line's `dropped.spans`. A smaller buffer also
+shortens the burst each tick spends serializing
 spans under load (see [`docs/LIMITS.md`](./docs/LIMITS.md) §1).
 
 ### Report errors your app handled
@@ -618,7 +619,7 @@ pharn.dev accepted whose errors were all sent without a frame in your own code.
 Every 10 seconds it sends one request with the errors seen since the last one: per group the
 class, code, origin (`uncaught`, `rejection`, `handled`), frames (repository-relative path, line,
 column, function name), commit, count, first and last seen, per commit the number of requests it
-served (a count only, marked as a lower bound when the agent dropped spans), and once the Node.js
+served (a count only; from an older agent, a lower bound when it dropped spans), and once the Node.js
 version of `phargus serve`. Never the
 message, the stack text, variable values, request paths, headers, host names or absolute paths, nor
 a class name, code or function name that looks like a random token. The payload is built from an allow-list and checked against
@@ -665,7 +666,7 @@ page again in the same request, so leave the call out of that action when the pa
 
 | Deploy                                                      | Request counts sent, so an error rate is possible    |
 | ----------------------------------------------------------- | ---------------------------------------------------- |
-| A server piped into `phargus serve` with a key              | Yes, from the requests the agent traced              |
+| A server piped into `phargus serve` with a key              | Yes, from the agent's request counter                |
 | Next.js on a serverless function, code calls `countRequest` | Yes, approximate: the rate can read high or read low |
 | Next.js on a serverless function, `reportNextError` only    | No, errors only                                      |
 | Edge runtime code, or a function without Next.js            | No                                                   |

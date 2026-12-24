@@ -17,6 +17,7 @@ export type {
   RegressionVerdict,
   RouteComparison,
 } from './commit-regression.js';
+export type { CommitRequests } from './commit-requests.js';
 export { createWindowStore, type PersistOptions, type WindowStore } from './window-store.js';
 export {
   createNdjsonDecoder,

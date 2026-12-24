@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { startAgentOnce } from './auto-start.js';
 import { disable, drainSpans } from './http-tracing.js';
+import { requestCount, stopRequestCounter } from './request-counter.js';
 
 const AGENT_KEY = Symbol.for('phargus.agent');
 
@@ -17,6 +18,7 @@ const dir = mkdtempSync(join(tmpdir(), 'phargus-auto-start-span-buffer-'));
 afterEach(() => {
   vi.unstubAllEnvs();
   disable();
+  stopRequestCounter();
   drainSpans();
   delete (globalThis as AgentGlobal)[AGENT_KEY];
 });
@@ -74,13 +76,15 @@ describe('startAgentOnce — spanBuffer (CORE-275)', () => {
     expect(dropped).toBe(16);
   });
 
-  it('spanBuffer: 0 in a pinned config file switches tracing off once the file is read', async () => {
+  it('spanBuffer: 0 in a pinned config file switches tracing off once the file is read, not the request counter', async () => {
     const config = join(dir, 'off.json');
     writeFileSync(config, JSON.stringify({ spanBuffer: 0 }));
     await startWith('file-0', { PHARGUS_CONFIG: config });
     // The preload installed the emit wrapper before the file was read; it stays, inert.
     expect(Object.hasOwn(Server.prototype, 'emit')).toBe(true);
+    const before = requestCount();
     await serve(3);
     expect(drainSpans()).toEqual({ spans: [], dropped: 0 });
+    expect(requestCount() - before).toBe(3);
   });
 });

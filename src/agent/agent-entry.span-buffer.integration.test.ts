@@ -172,7 +172,7 @@ const APP_BODY = [
 ].join('\n');
 
 type AppResults = { ownEmitAtStart: boolean; traceIds: (string | null)[] };
-type Line = { type?: string; dropped?: { samples: number; spans: number } };
+type Line = { type?: string; requests?: number; dropped?: { samples: number; spans: number } };
 
 function runApp(
   dir: string,
@@ -209,7 +209,7 @@ function runApp(
 
 describe('phargus/agent entry — PHARGUS_SPAN_BUFFER=0 switches tracing off, not the samplers (CORE-275)', () => {
   for (const preload of PRELOADS) {
-    it(`${preload}: emit is never patched, currentTraceId() is undefined in the handler, no span line is written, and sample lines continue`, () => {
+    it(`${preload}: emit is never patched, currentTraceId() is undefined in the handler, no span line is written, and sample lines continue and count the requests`, () => {
       const { results, lines } = runApp(
         caseDir(),
         preload,
@@ -222,6 +222,7 @@ describe('phargus/agent entry — PHARGUS_SPAN_BUFFER=0 switches tracing off, no
       expect(lines.filter((l) => l.type === 'span')).toEqual([]);
       const samples = lines.filter((l) => l.type === undefined);
       expect(samples.length, 'sample lines').toBeGreaterThanOrEqual(2);
+      expect(samples.at(-1)?.requests).toBe(5);
     }, 300_000);
 
     it(`${preload}: without PHARGUS_SPAN_BUFFER the same app is traced (control)`, () => {

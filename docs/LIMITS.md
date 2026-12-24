@@ -60,10 +60,11 @@ implemented. These are the design's inherent limits and the known gaps in what i
   one budget (first item) covers only `trivial` and catches a regression that multiplies the
   per-request cost, not one of a few percent; run the benchmark on your own workload.
 - **Tracing can be switched off on its own.** `PHARGUS_SPAN_BUFFER=0` keeps the samplers and the
-  backpressure probe and patches nothing for tracing: no `emit` wrap, no diagnostics-channel
-  subscription, no `AsyncLocalStorage` context. On `bench/overhead.mjs` (Node 24.13, an 8-core
-  Apple M2 laptop shared with other work, so rps varied by 30–48% between rounds and only CPU per
-  request is worth reading; median of 5 rounds, 2026-11-24), the full agent cost 18% more CPU per
+  backpressure probe and patches nothing for tracing: no `emit` wrap, no `AsyncLocalStorage` context.
+  One diagnostics-channel subscriber stays, which adds 1 to a request counter (CORE-1147). Before
+  that counter was added, on `bench/overhead.mjs` (Node 24.13, an 8-core Apple M2 laptop shared with
+  other work, so rps varied by 30–48% between rounds and only CPU per request is worth reading;
+  median of 5 rounds, 2026-11-24), the full agent cost 18% more CPU per
   request on `trivial` and 30% on `promise`, and the agent with `PHARGUS_SPAN_BUFFER=0` was within
   noise of agent-off (−5% and +4%).
 - **Each tick serializes the interval's spans in one burst.** With at least `spanBuffer` requests
@@ -620,17 +621,28 @@ until a key is set, and it sends error locations only, so by design it cannot te
   commit within one interval (10 s under `phargus serve`); the frames sent are the first error's,
   so another error of the group that differs only in a line number inside the same functions is
   counted, not shown.
-- **A request count is a count of spans.** The per-commit `traffic` counts the spans `phargus serve`
-  received from the process it follows (section 2), one per incoming HTTP request the agent traced
-  (section 1), so a process that serves no HTTP (a worker, a queue consumer), runs with
-  `PHARGUS_SPAN_BUFFER=0`, or received no request in the interval sends no entry: no request data,
-  not zero requests. Spans the agent dropped are sent as `dropped` and mark the count as a lower
-  bound (`lowerBound: true`). Drops are read from the cumulative counter of each window, so they
-  land in the interval of the window that reports them, which can be one interval after the
-  requests; two processes of the same commit read by one collector at the same time mix their
-  counters, and a collector attached to an agent that had already dropped spans counts those drops
-  in its first interval. On a serverless function the count is one of `countRequest` calls instead
-  (section 7).
+- **A request count is what the agent's counter saw.** The per-commit `traffic` counts the HTTP/1
+  requests to `node:http` and `node:https` servers on the main thread of the process `phargus serve`
+  follows (section 2), from the agent's start, with or without tracing (CORE-1147).
+  - HTTP/2, `CONNECT` and upgrades the app handles are not counted.
+  - A process that serves no HTTP (a worker, a queue consumer), or received no request in the
+    interval, sends no entry: no request data, not zero requests.
+  - The count comes with each sample line, so it can land in the interval after the requests.
+    Requests after the last sample line are missed when the process is killed or tracing is off. A
+    clean exit with tracing on still writes their spans, which are counted. Then only the requests
+    whose spans the agent dropped, or that started in the same millisecond as that line, are missed.
+  - A clock set back near a sample line can make the count a little too high or too low. The next
+    requests correct it, unless the process exits first.
+  - Without a header line (the collector joined the stream late), the count starts at the first
+    sample line the collector reads, and names no commit. Of the requests before that line, only
+    those whose span the collector read are counted.
+  - A process restarted with the same `pid` on the same stream (a container) counts from 0 again at
+    its header line. Without one it is seen by its counter going down; when its first count is
+    already at or above the old one, up to the old total is missed.
+  - An older agent writes no counter. Its spans are counted instead, and the spans it dropped are
+    sent as `dropped` and mark the count as a lower bound (`lowerBound: true`). A collector that joins
+    late counts all the spans dropped until then in its first interval.
+  - On a serverless function the count is one of `countRequest` calls instead (section 7).
 - **Without `--repo-root`, no frame has a location.** A frame is sent with a path only when the
   collector marked it in-app; without a repository root every frame is sent with its function name
   alone, and the signature falls back to file basenames (section 3). `phargus serve` warns about it
@@ -643,9 +655,9 @@ until a key is set, and it sends error locations only, so by design it cannot te
   failing after 3 retries, refused by the intake, or waiting when `phargus serve` stops (it tries
   for 2 seconds at shutdown). A process killed without a signal loses what it had queued. After a
   401 or 403 nothing is sent for 5 minutes.
-- **Per-commit request counts are counts, not traces** (from phase 3). Requests the agent could
-  not count are sent as their own count, so an error rate per commit is a bound, not an exact
-  figure, whenever that count is above 0.
+- **Per-commit request counts are counts, not traces** (from phase 3). Requests an older agent
+  dropped the spans of are sent as their own count, so an error rate per commit is a bound, not an
+  exact figure, whenever that count is above 0.
 
 ## 7. Serverless platforms
 

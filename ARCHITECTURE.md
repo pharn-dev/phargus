@@ -74,7 +74,8 @@ with an alert rule.
    `pid`. Tracing subscribes to the `http.server.request.start` and
    `http.server.response.finish` diagnostics channels and wraps `Server.prototype.emit` for
    `node:http` and `node:https`, so each request's handler runs inside an `AsyncLocalStorage`
-   context holding its trace id. A sampler controller ticks every `intervalMs`: event loop delay
+   context holding its trace id. A second subscriber of `http.server.request.start` only counts
+   requests, with tracing on or off. A sampler controller ticks every `intervalMs`: event loop delay
    (`monitorEventLoopDelay` at an explicit 10 ms resolution, which is subtracted so the values are
    delay beyond the timer interval; a tick after the process was stopped carries `suspendedMs`
    instead of event loop figures, see `docs/LIMITS.md` §9; above a 20 ms interval each tick reads
@@ -102,7 +103,8 @@ with an alert rule.
    value that is not one) comes before them: queued at start when such a variable is set, else held
    and written with the first queued line, so a process that ends before it writes no header line.
    One `stream/promises` `pipeline()` writes to stdout or a file without ever making the app wait.
-   Every sample line carries cumulative `dropped: { samples, spans }` counters.
+   Every sample line carries cumulative `requests` (HTTP requests received) and
+   `dropped: { samples, spans }` counters.
 3. **Aggregation (collector).** `createNdjsonDecoder()` turns the byte stream into parsed objects
    with bounded memory per line, skipping and counting lines that are not JSON objects
    (`invalid`) or are longer than `maxLineBytes` (`oversized`). With `deopts: true`, as in
@@ -117,10 +119,14 @@ with an alert rule.
    ahead of the collector's `Date.now()`, is `malformed`. Each run follows the first `pid`
    it sees on any line: a sample, span, error or header with another `pid` is `other-process`, and
    the run emits one process warning naming how many other processes it skipped; samples and spans
-   without a `pid` (an older agent) pass. Windows follow sample timestamps: a
-   sample up to 60 windows older than the open window is counted in its `late` and dropped, and
-   one more than 60 windows older (a clock stepped back) emits the open window and restarts
-   aggregation at the sample's time, so window `start` values are then not monotonic. A span with a
+   without a `pid` (an older agent) pass. The guard also reads each sample's `requests`; the increase
+   goes to the listeners' `requests` callback (an older agent's spans are counted instead). A header
+   line starts that count from 0; without one, the first sample is the starting point. A span counts
+   on its own only before the first sample, or when its request started after the latest one (a
+   clean exit's last spans). Windows follow sample timestamps: a sample up to 60 windows older than
+   the open window is counted in its `late` and dropped, and one more than 60 windows older (a clock
+   stepped back) emits the open window and restarts aggregation at the sample's time, so window
+   `start` values are then not monotonic. A span with a
    route template also passes through the guard, in stream order, to a bounded tally that the next
    window to close takes as its `routes` (median request time per template), which the commit
    comparison (`collector.regression`) reads. Then span
@@ -145,12 +151,13 @@ with an alert rule.
    calls `collector.subscribe(exporter.listener)`, and they send windows as OTLP metrics and spans
    as OTLP traces. `@pharn-dev/phargus/pharn`'s exporter subscribes the same way (`phargus serve`
    does it when `PHARGUS_PHARN_KEY` is set): its listener's `error` callback sees every error the
-   collector keeps, after symbolization, groups each interval's errors by signature in bounded
-   memory, and sends one allow-listed request per interval to pharn.dev, one at a time, through a
-   bounded drop-oldest queue. It runs in the collector's process, never the app's. The same payload
-   builder and one-request sender are exported for an in-process reporter where there is no pipe
-   (a serverless function), and `reportNextError` is that reporter for Next.js `onRequestError`:
-   in the app's process, one request per error, handed to the platform's `waitUntil` and never
+   collector keeps, after symbolization, and its `requests` callback the request counts; it groups
+   each interval's errors by signature in bounded memory, and sends one allow-listed request per
+   interval to pharn.dev, one at a time, through a bounded drop-oldest queue. It runs in the
+   collector's process, never the app's. The same payload builder and one-request sender are
+   exported for an in-process reporter where there is no pipe (a serverless function), and
+   `reportNextError` is that reporter for Next.js `onRequestError`: in the app's process, one
+   request per error, handed to the platform's `waitUntil` and never
    awaited by the hook. `countRequest` counts the instance's requests, which go with the next error
    or on their own at most once a minute; both use the one send in `src/pharn/in-process.ts`. It
    imports agent files (the error record and commit readers) but not the
