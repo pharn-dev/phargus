@@ -1337,7 +1337,9 @@ request tracing (only `@pharn-dev/phargus/agent` does), so on a function the rep
 until a request fails. `request` and `context` are accepted so the hook's arguments pass straight
 through; nothing of them is sent (no path, header or route). `reportNextError` never sends the
 error's message, redacted or not: `PHARGUS_PHARN_MESSAGES` does nothing here. In a process that also
-runs the agent, `context.routePath` is used there, as said below. Covered by
+runs the agent, `context.routePath` is used there, as said below, and the error line it hands to the agent
+is like any `captureError` line: it has the message only with `PHARGUS_ERROR_MESSAGES=1`, and a
+`phargus serve` with `PHARGUS_PHARN_MESSAGES=1` then treats it as any other error. Covered by
 [`examples/nextjs-app`](../examples/nextjs-app/README.md#on-a-serverless-function):
 
 ```ts
