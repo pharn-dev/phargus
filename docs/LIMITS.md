@@ -882,11 +882,15 @@ Only the frame mapping in section 8 was checked on Vercel itself.
   - **The last minute's counts are lost when the instance is retired.** Nothing is sent then: there is
     no Lambda extension and no SIGTERM handler.
   - **Each failing invocation sends its own request.** The instance is frozen after it, so the second
-    that groups repeats ends early.
+    that groups repeats ends early. In `wrapHandler` it sends two when something was already due: errors
+    held through a pause, or counts that have waited a minute. Those leave when the invocation is
+    counted, before its own error.
   - **An intake that is slow or down delays an invocation that sends**, by up to `timeoutMs` (default
-    5 s). `wrapHandler` stops waiting 500 ms before the time the context says is left; a request cut
-    off then goes on when the instance runs again, or is lost with it. `reportError` alone has no such
-    limit: set `timeoutMs` below the function's timeout, which is 3 s by default.
+    5 s). `wrapHandler` stops waiting 500 ms before the time the context says is left, also for an
+    error reported with `reportError` inside it. A request cut off then goes on when the instance runs
+    again, and the next invocation waits for it within the same limits; it is lost if the instance is
+    retired first. `reportError` without the wrapper has no such limit: set `timeoutMs` below the
+    function's timeout, which is 3 s by default.
   - **Only what the handler throws, or the code reports, is sent.** An error while the module loads, a
     timeout and a crash of the process are not.
   - **An invocation that Lambda retries is counted again**, and so is its error.

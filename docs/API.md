@@ -1000,7 +1000,7 @@ reads the built agent files to prove it). A key passed to `createPharnExporter`,
 - `createPharnExporter` — creates the collector listener that sends each interval's error groups
 - `createPharnSender` — creates a sender that POSTs one body, for use inside the app's own process
 - `reportError` — reports one error from any serverless function (AWS Lambda first); its promise
-  resolves once the request has ended
+  resolves once the request has ended, or at once inside a handler in `wrapHandler`, which then waits
 - `reportNextError` — reports one error from Next.js `onRequestError` in the app's own process (a
   serverless function): starts one request, handed to `waitUntil`; its repeats within a second go in
   one more, with their count
@@ -1319,8 +1319,9 @@ export const handler = wrapHandler(async (event: { orderId: string }) => {
   whatever happens to the request.
 - **It waits.** Lambda freezes the instance once the handler has returned and has no `waitUntil`, so an
   invocation that starts a request waits for its end: at most `timeoutMs`, and at most the time the
-  context's `getRemainingTimeInMillis()` says is left less 500 ms. Any other invocation waits for
-  nothing. A repeat within a second does not wait for that second: it leaves at once.
+  context's `getRemainingTimeInMillis()` says is left less 500 ms. One that starts none waits only
+  for a request an earlier invocation left unfinished, within the same limits. A repeat within a second
+  does not wait for that second: it leaves when the handler ends.
 - **Counts** follow `countRequest`'s rule: they leave with the next error, or on their own with an
   invocation a minute or more after the first unsent one. Do not call `countRequest()` in a wrapped
   handler, or the invocation is counted twice.
@@ -1328,8 +1329,11 @@ export const handler = wrapHandler(async (event: { orderId: string }) => {
   sent. Without a key nothing is counted and `fetch` is never called.
 - **Options** are those of `reportNextError` above, in `ErrorReporterOptions`. Set the commit in
   `PHARGUS_COMMIT`: none of the platform variables Phargus reads is Lambda's.
-- **Async handlers only.** A handler that answers through a callback is refused by the types. For a
-  streaming handler wrap the function first: `awslambda.streamifyResponse(wrapHandler(fn))`.
+- **Async handlers only.** A handler that answers through a callback is refused by the types. With
+  `Handler` from `@types/aws-lambda`, annotate the wrapped export
+  (`export const handler: Handler<E, R> = wrapHandler(async (event) => { ... })`), not the inner
+  function: that type also allows a callback, so `wrapHandler` refuses it. For a streaming handler wrap
+  the function first: `awslambda.streamifyResponse(wrapHandler(fn))`.
 
 **`reportError(error, options?)`** reports one error in the same way, for a handler that catches its
 errors itself. It never rejects. Await it before the handler returns; where the platform has a
@@ -1348,10 +1352,12 @@ export const handler = async (event: { orderId: string }) => {
 };
 ```
 
-It does not see the context, so only `timeoutMs` bounds its wait: set it below the function's own
-timeout (Lambda's default is 3 s). It counts no invocation. Inside a wrapped handler, report an error or
-throw it, not both: that counts it twice. "Bursts" above applies to both functions, except that a
-repeat leaves at once.
+Outside a wrapped handler it waits for the request to end. It does not see the context, so only
+`timeoutMs` bounds that wait: set it below the function's own timeout (Lambda's default is 3 s). Inside
+a handler wrapped with `wrapHandler` its promise resolves at once, and the wrapper waits for the request
+when the handler ends, within the limits above. Report an error there or throw it, not both: that counts
+it twice. `reportError` counts no invocation. "Bursts" above applies to both functions, except that no
+repeat waits past the end of the handler.
 
 What the count misses or counts twice is in [`LIMITS.md`](./LIMITS.md) section 7.
 

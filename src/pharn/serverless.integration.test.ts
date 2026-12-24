@@ -3,9 +3,7 @@ import { performance } from 'node:perf_hooks';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { schemaErrors, startIntake, type Intake } from './fixtures/intake.js';
 import { COUNT_FLUSH_MS, DEFAULT_PAUSE_MS, flush } from './in-process.js';
-import type { ErrorReporterOptions } from './next.js';
-import type { PharnPayload } from './payload.js';
-import { reportError, wrapHandler } from './serverless.js';
+import { reportError, wrapHandler, type ErrorReporterOptions, type PharnPayload } from './index.js';
 
 // CORE-1152: errors and request counts from a serverless function without Next.js, AWS Lambda first.
 // Lambda freezes the instance once the handler's promise settles and has no `waitUntil`, so what an
@@ -57,6 +55,26 @@ function failing(value: unknown): (...args: unknown[]) => Promise<never> {
   return () => Promise.reject(value as Error);
 }
 
+/** A handler that catches its error, reports it and answers 500. */
+const catching: (...args: unknown[]) => Promise<{ statusCode: number }> = async () => {
+  try {
+    return await failing(new TypeError('card 4242 declined'))();
+  } catch (error) {
+    await reportError(error);
+    return { statusCode: 500 };
+  }
+};
+
+/** Makes the intake hold its answers; the returned function sends them, and answers 202 from then on. */
+function holdAnswers(): () => void {
+  const waiting: ServerResponse[] = [];
+  intake.respond((res) => waiting.push(res));
+  return () => {
+    intake.respond((res) => res.writeHead(202).end());
+    for (const res of waiting) res.writeHead(202).end();
+  };
+}
+
 /** The result of a healthy invocation that sends: counts have waited a minute for it. */
 async function invokeWithCountsDue(
   options: ErrorReporterOptions,
@@ -93,12 +111,16 @@ beforeEach(async () => {
   fetchSpy = vi.spyOn(globalThis, 'fetch');
 });
 afterEach(async () => {
-  await flush();
-  delete (globalThis as TestGlobal)[REQUEST_CONTEXT];
-  delete (globalThis as TestGlobal)[SHARED_STATE];
-  vi.restoreAllMocks();
-  vi.unstubAllEnvs();
-  await intake.close();
+  try {
+    // The sends in flight end before the intake closes.
+    await flush();
+  } finally {
+    delete (globalThis as TestGlobal)[REQUEST_CONTEXT];
+    delete (globalThis as TestGlobal)[SHARED_STATE];
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    await intake.close();
+  }
 });
 
 describe('wrapHandler', () => {
@@ -181,17 +203,22 @@ describe('wrapHandler', () => {
     expect(warnings[0]?.message).not.toContain('bad key');
   });
 
-  it('a context whose getRemainingTimeInMillis throws or gives no number changes neither the result nor the send', async () => {
+  it('a context whose getRemainingTimeInMillis throws or gives no usable number changes neither the result nor the wait for the send', async () => {
+    const answered = answerAfter(50);
     const broken = [
       () => {
         throw new Error('no time');
       },
       () => undefined,
+      () => Number.NaN,
+      () => Infinity,
+      () => 2 ** 32,
     ];
-    for (const getRemainingTimeInMillis of broken) {
+    for (const [index, getRemainingTimeInMillis] of broken.entries()) {
       await expect(invokeWithCountsDue({}, {}, { getRemainingTimeInMillis })).resolves.toBe('ok');
+      expect(answered()).toBe(index + 1);
     }
-    expect(requestsReceived()).toBe(4);
+    expect(requestsReceived()).toBe(2 * broken.length);
     expect(warnings).toEqual([]);
   });
 
@@ -211,16 +238,14 @@ describe('wrapHandler', () => {
   ])(
     'waits for a hung intake no longer than the time left less 500 ms, called as %s',
     async (_name, argsOf) => {
-      const waiting: ServerResponse[] = [];
-      intake.respond((res) => waiting.push(res));
+      const release = holdAnswers();
       const args = argsOf({ getRemainingTimeInMillis: () => 700 });
       const started = Date.now();
       await expect(invokeWithCountsDue({}, ...args)).resolves.toBe('ok');
       const waited = Date.now() - started;
       expect(waited).toBeGreaterThanOrEqual(150);
       expect(waited).toBeLessThan(2500);
-      intake.respond((res) => res.writeHead(202).end());
-      for (const res of waiting) res.writeHead(202).end();
+      release();
     },
   );
 
@@ -258,15 +283,7 @@ describe('wrapHandler', () => {
 describe('reportError', () => {
   it('a handler that catches: the intake has answered with the error before the handler returns its 500', async () => {
     const answered = answerAfter(200);
-    const handler = async (): Promise<{ statusCode: number }> => {
-      try {
-        return await failing(new TypeError('card 4242 declined'))();
-      } catch (error) {
-        await reportError(error);
-        return { statusCode: 500 };
-      }
-    };
-    await expect(handler()).resolves.toEqual({ statusCode: 500 });
+    await expect(catching()).resolves.toEqual({ statusCode: 500 });
     expect(answered()).toBe(1);
     expect(bodies()).toMatchObject([
       { groups: [{ class: 'TypeError', origin: 'handled', commit: COMMIT, count: 1 }] },
@@ -296,6 +313,33 @@ describe('reportError', () => {
     expect(handed).toHaveLength(1);
     await handed[0];
     expect(answered()).toBe(1);
+  });
+
+  it('inside a wrapped handler a hung intake holds the invocation no longer than the time left less 500 ms', async () => {
+    const release = holdAnswers();
+    const started = Date.now();
+    await expect(
+      wrapHandler(catching)({}, { getRemainingTimeInMillis: () => 700 }),
+    ).resolves.toEqual({ statusCode: 500 });
+    const waited = Date.now() - started;
+    expect(waited).toBeGreaterThanOrEqual(150);
+    expect(waited).toBeLessThan(2500);
+    release();
+  });
+
+  it('inside a wrapped handler: the intake has answered with the error and the invocation before the wrapper returns', async () => {
+    const answered = answerAfter(200);
+    await expect(wrapHandler(catching)()).resolves.toEqual({ statusCode: 500 });
+    expect(answered()).toBe(1);
+    expect(bodies()).toMatchObject([
+      {
+        groups: [{ class: 'TypeError', count: 1 }],
+        traffic: [{ commit: COMMIT, requests: 1, dropped: 0 }],
+      },
+    ]);
+    // Once the invocation has ended, `reportError` waits by itself again.
+    await reportError(new RangeError('x'));
+    expect(answered()).toBe(2);
   });
 });
 
