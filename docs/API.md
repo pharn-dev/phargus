@@ -978,7 +978,8 @@ or `reportNextError` also makes every OTLP exporter in the process use its
 - `createPharnExporter` — creates the collector listener that sends each interval's error groups
 - `createPharnSender` — creates a sender that POSTs one body, for use inside the app's own process
 - `reportNextError` — reports one error from Next.js `onRequestError` in the app's own process (a
-  serverless function): builds its payload and starts one request, handed to `waitUntil`
+  serverless function): starts one request, handed to `waitUntil`; its repeats within a second go in
+  one more, with their count
 
 **Types**
 
@@ -994,7 +995,8 @@ or `reportNextError` also makes every OTLP exporter in the process use its
 - `PharnPayloadGroup` — one group as sent
 - `PharnPayloadTraffic` — one commit's requests as sent: `{ commit?, requests, dropped, lowerBound? }`
 - `PharnTrafficInput` — one commit's requests for `buildPharnPayload`: `{ commit?, requests, dropped }`
-- `PharnSendResult` — how one request ended
+- `PharnSendResult` — how one request ended; `retryAfterMs` is a 429's `retry-after`, when it sent a
+  usable one
 - `PharnSender` — the sender: `origin` and `send(payload, signal?)`
 - `PharnSenderOptions` — options for `createPharnSender`
 
@@ -1150,26 +1152,28 @@ version 2. `groups` and `traffic` are those of version 1; three things differ:
 
 **`createPharnSender({ key, url?, timeoutMs? })`** sends one body with `send(payload, signal?)`:
 one POST, no retry, no redirect followed, and a promise that never rejects and resolves with
-`{ ok: true, status }` or `{ ok: false, status?, retry, unauthorized, reason }`. It is the piece an
-in-process reporter uses where there is no pipe into `phargus serve` (a serverless function): build
-the body with `buildPharnPayload`, call `send`, and hand the promise to the platform's `waitUntil`
-so the instance is not frozen mid-request. `reportNextError` does exactly that for Next.js. Every
-request to pharn.dev carries `user-agent: phargus/<version> node/<version>`; the body is not compressed.
+`{ ok: true, status }` or `{ ok: false, status?, retry, unauthorized, retryAfterMs?, reason }`. It is
+the piece an in-process reporter uses where there is no pipe into `phargus serve` (a serverless
+function): build the body with `buildPharnPayload`, call `send`, and hand the promise to the
+platform's `waitUntil` so the instance is not frozen mid-request. `reportNextError` does exactly
+that for Next.js. Every request to pharn.dev carries `user-agent: phargus/<version> node/<version>`;
+the body is not compressed.
 
 **`reportNextError(error, request?, context?, options?)`** reports one error from Next.js's
 `onRequestError` hook inside the app's own process, for a serverless function (Vercel and the
 like), where there is no pipe into `phargus serve` and no timer is guaranteed after the response.
-It builds the payload for that one error (origin `handled`, count 1, through the same allow-list
-as above) and starts one request. It returns `undefined` at once and never throws; the hook must
-not await anything for it, because Next.js awaits `onRequestError` before a route handler's 500.
-The request is handed to the platform's `waitUntil`, read the way `@vercel/functions` reads it
+It builds the payload for that error (origin `handled`, through the same allow-list as above) and
+starts one request; repeats of the error go in a later one ("Bursts" below). It returns `undefined`
+at once and never throws; the hook must not await anything for it, because Next.js awaits
+`onRequestError` before a route handler's 500. The request is handed to the platform's `waitUntil`,
+read the way `@vercel/functions` reads it
 (`globalThis[Symbol.for('@vercel/request-context')]?.get?.()?.waitUntil?.(promise)`, no dependency),
 so the function is not frozen mid-send; where there is none, it runs on its own, bounded by
-`timeoutMs`. It starts on the next turn of the event loop, so not even the first `fetch` call runs
-inside the hook. Importing `@pharn-dev/phargus/pharn` starts no sampler and no request tracing (only
-`@pharn-dev/phargus/agent` does), so on a function the reporter costs nothing until a request
-fails. `request` and `context` are accepted so the hook's arguments pass straight through; nothing
-of them is sent (no path, header or route). Covered by
+`timeoutMs` for each request. It starts on the next turn of the event loop, so not even the first
+`fetch` call runs inside the hook. Importing `@pharn-dev/phargus/pharn` starts no sampler and no
+request tracing (only `@pharn-dev/phargus/agent` does), so on a function the reporter costs nothing
+until a request fails. `request` and `context` are accepted so the hook's arguments pass straight
+through; nothing of them is sent (no path, header or route). Covered by
 [`examples/nextjs-app`](../examples/nextjs-app/README.md#on-a-serverless-function):
 
 ```ts
@@ -1212,9 +1216,22 @@ sent with its source path and line (`lib/thrower.ts`, line 3), which needs
 `addNextServerSourceMapsToTraces` in `next.config` (see "Error frames on a serverless function"
 under the collector); any other frame is sent at its built position (a Next.js chunk such as
 `.next/server/chunks/ssr/[root-of-the-server]__….js`, line 1) with `unmapped: true`, never a guessed
-source line. At most 10 error sends are in flight in one process; an
-error past that is not sent, and reported through `onError`. The requests counted by `countRequest`
-and not yet sent go with the error, as the payload's `traffic`.
+source line. The requests counted by `countRequest` and not yet sent go with the error, as the
+payload's `traffic`.
+
+**Bursts.** Each instance limits what it sends:
+
+- The first error of a kind (one class, code and stack) leaves at once. Its repeats within the
+  next second leave together when that second ends, as one group with their `count`, `firstSeen` and
+  `lastSeen`. The promise handed to `waitUntil` for a repeat lasts until then.
+- At most 10 requests are in flight. An error past that is held and counted, and leaves with the next
+  request.
+- After a 429 nothing is sent, request counts included, for the time in its `retry-after`: at least
+  1 s, at most 60 s, and 5 s without a usable one. The errors of the refused request are held again.
+  No timer runs for the pause: what was held leaves with the first request after it.
+- At most 50 different errors are held at once. One past that is not sent, and is reported through
+  `onError` like any failure.
+- Only a 429 puts errors back. After any other failure the errors of that request are not sent again.
 
 **`countRequest()`** counts one request the function instance serves. Without it pharn.dev gets errors
 from a serverless function but cannot tell "no errors since the deploy" from "no requests". Call it

@@ -198,8 +198,9 @@ Status legend:
   `PHARGUS_REPO_ROOT` gives one warning at start, and `noInAppFrames` counts the accepted requests
   that carried errors but no in-app frame. The payload builder and a one-request sender are
   exported for an in-process reporter, and `reportNextError` is that reporter for Next.js
-  `onRequestError` on a serverless function: one request per error, handed to the platform's
-  `waitUntil` (`@vercel/request-context`) and never awaited by the hook, the commit from
+  `onRequestError` on a serverless function: an error leaves at once and its repeats within a
+  second as one group with their count, at most 10 requests in flight, a pause after a 429, handed to
+  the platform's `waitUntil` (`@vercel/request-context`) and never awaited by the hook, the commit from
   `VERCEL_GIT_COMMIT_SHA`, frames mapped in-process to their source path and line when the chunk
   maps were shipped (`addNextServerSourceMapsToTraces`), else at their built position flagged
   `unmapped`, nothing sent from a

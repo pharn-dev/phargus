@@ -8,13 +8,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cliEnv, repoRoot, sleep, waitFor } from '../../test/support.js';
 import { startIntake, schemaErrors, type Intake } from './fixtures/intake.js';
-import { MAX_IN_FLIGHT, reportNextError, type NextErrorReporterOptions } from './next.js';
+import { reportNextError, type NextErrorReporterOptions } from './next.js';
 import type { PharnPayload } from './payload.js';
 
 // CORE-548: a Next.js error reported from `onRequestError` inside the app's own process, as on a
-// serverless function: one request per error, never awaited by the hook, handed to the platform's
-// `waitUntil` when there is one, the commit from VERCEL_GIT_COMMIT_SHA, and nothing sent without a
-// key or from a preview deployment without its own key.
+// serverless function: a request at once for each new error, never awaited by the hook, handed to
+// the platform's `waitUntil` when there is one, the commit from VERCEL_GIT_COMMIT_SHA, and nothing
+// sent without a key or from a preview deployment without its own key. Repeats of an error, the
+// in-flight limit and a 429 are in `error-bursts.integration.test.ts`.
 
 /** Test values, not credentials: built so no secret scanner reads them as ones. */
 const KEY = ['test', 'key', 'next'].join('-');
@@ -25,7 +26,10 @@ const ROOT = '/var/task';
 const CHUNK = '.next/server/chunks/ssr/[root-of-the-server]__00dwdzktw1can._.js';
 const REQUEST_CONTEXT = Symbol.for('@vercel/request-context');
 
-type ContextGlobal = { [REQUEST_CONTEXT]?: unknown };
+/** What the reporter keeps per process: each test starts without it. */
+const SHARED_STATE = Symbol.for('phargus.pharn.inProcess');
+
+type ContextGlobal = { [REQUEST_CONTEXT]?: unknown; [SHARED_STATE]?: unknown };
 
 /** The error a Server Component render throws, as Next passes it: the original, with a `digest`. */
 function serverComponentError(): Error {
@@ -40,12 +44,12 @@ function serverComponentError(): Error {
   return error;
 }
 
-/** The error a route handler throws. */
-function routeHandlerError(): TypeError {
+/** The error a route handler throws. Another `column` makes it another error, not a repeat. */
+function routeHandlerError(column = 220): TypeError {
   const error = new TypeError('secret token abc');
   error.stack = [
     'TypeError: secret token abc',
-    `    at GET (${ROOT}/.next/server/app/api/boom/route.js:1:220)`,
+    `    at GET (${ROOT}/.next/server/app/api/boom/route.js:1:${String(column)})`,
   ].join('\n');
   return error;
 }
@@ -84,9 +88,11 @@ function bodies(): PharnPayload[] {
 beforeEach(async () => {
   intake = await startIntake();
   warnings = [];
+  delete (globalThis as ContextGlobal)[SHARED_STATE];
 });
 afterEach(async () => {
   delete (globalThis as ContextGlobal)[REQUEST_CONTEXT];
+  delete (globalThis as ContextGlobal)[SHARED_STATE];
   vi.restoreAllMocks();
   await intake.close();
 });
@@ -266,11 +272,11 @@ describe('reportNextError', () => {
       },
     };
     expect(() => {
-      reportNextError(routeHandlerError(), ROUTE_REQUEST, ROUTE_CONTEXT, options());
+      reportNextError(routeHandlerError(2), ROUTE_REQUEST, ROUTE_CONTEXT, options());
     }).not.toThrow();
     (globalThis as ContextGlobal)[REQUEST_CONTEXT] = { get: 'not a function' };
     expect(() => {
-      reportNextError(routeHandlerError(), ROUTE_REQUEST, ROUTE_CONTEXT, options());
+      reportNextError(routeHandlerError(3), ROUTE_REQUEST, ROUTE_CONTEXT, options());
     }).not.toThrow();
     await waitFor(
       () => intake.requests.length === 3,
@@ -312,7 +318,7 @@ describe('reportNextError', () => {
         VERCEL_ENV: 'preview',
       },
     });
-    reportNextError(routeHandlerError(), ROUTE_REQUEST, ROUTE_CONTEXT, {
+    reportNextError(routeHandlerError(2), ROUTE_REQUEST, ROUTE_CONTEXT, {
       ...options(),
       previewKey: PREVIEW_KEY,
       env: { PHARGUS_PHARN_URL: intake.url, VERCEL_ENV: 'preview' },
@@ -378,7 +384,7 @@ describe('reportNextError', () => {
   it('reports a failed send once per failure streak, to onError, naming the origin but never the key', async () => {
     intake.respond((res) => res.writeHead(500).end());
     reportNextError(routeHandlerError(), undefined, undefined, options());
-    reportNextError(routeHandlerError(), undefined, undefined, options());
+    reportNextError(routeHandlerError(2), undefined, undefined, options());
     await waitFor(
       () => intake.requests.length === 2,
       10_000,
@@ -396,7 +402,7 @@ describe('reportNextError', () => {
 
     // A success ends the streak: the next failure is reported again.
     intake.respond((res) => res.writeHead(202).end());
-    reportNextError(routeHandlerError(), undefined, undefined, options());
+    reportNextError(routeHandlerError(3), undefined, undefined, options());
     await waitFor(
       () => intake.requests.length === 3,
       10_000,
@@ -404,7 +410,7 @@ describe('reportNextError', () => {
     );
     await sleep(100);
     intake.respond((res) => res.writeHead(401).end());
-    reportNextError(routeHandlerError(), undefined, undefined, options());
+    reportNextError(routeHandlerError(4), undefined, undefined, options());
     await waitFor(
       () => warnings.length === 2,
       10_000,
@@ -412,37 +418,13 @@ describe('reportNextError', () => {
     );
     expect(warnings[1]?.message).toMatch(/refused/);
     intake.respond((res) => res.writeHead(202).end());
-    reportNextError(routeHandlerError(), undefined, undefined, options());
+    reportNextError(routeHandlerError(5), undefined, undefined, options());
     await waitFor(
       () => intake.requests.length === 5,
       10_000,
       () => 'a fifth request',
     );
     await sleep(100);
-  });
-
-  it(`keeps at most ${String(MAX_IN_FLIGHT)} sends in flight and reports the ones it drops`, async () => {
-    const answers: (() => void)[] = [];
-    intake.respond((res) => answers.push(() => res.writeHead(202).end()));
-    for (let i = 0; i < MAX_IN_FLIGHT + 5; i += 1) {
-      reportNextError(routeHandlerError(), undefined, undefined, options());
-    }
-    await waitFor(
-      () => intake.requests.length === MAX_IN_FLIGHT,
-      10_000,
-      () => `${String(MAX_IN_FLIGHT)} requests`,
-    );
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]?.message).toMatch(/in flight/);
-    for (const answer of answers.splice(0)) answer();
-    await sleep(200);
-    intake.respond((res) => res.writeHead(202).end());
-    reportNextError(routeHandlerError(), undefined, undefined, options());
-    await waitFor(
-      () => intake.requests.length === MAX_IN_FLIGHT + 1,
-      10_000,
-      () => 'one more request once the others finished',
-    );
   });
 
   it('a frame named by a file: URL inside the root is in-app; one outside the root is not', async () => {
@@ -504,7 +486,7 @@ describe('reportNextError', () => {
     delete withoutOnError.onError;
     reportNextError(new Błąd('x'), undefined, undefined, withoutOnError);
     expect(emitSpy).toHaveBeenCalledTimes(2);
-    reportNextError(routeHandlerError(), undefined, undefined, options());
+    reportNextError(routeHandlerError(2), undefined, undefined, options());
     await waitFor(
       () => intake.requests.length === 2,
       10_000,

@@ -5,7 +5,14 @@ import { performance } from 'node:perf_hooks';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { repoRoot, sleep, waitFor } from '../../test/support.js';
 import { schemaErrors, startIntake, type Intake } from './fixtures/intake.js';
-import { COUNT_FLUSH_MS, countRequest, openLink, startSend, type Link } from './in-process.js';
+import {
+  COUNT_FLUSH_MS,
+  countRequest,
+  holdError,
+  openLink,
+  startSend,
+  type Link,
+} from './in-process.js';
 import { reportNextError } from './next.js';
 import type { PharnPayload } from './payload.js';
 
@@ -329,9 +336,10 @@ describe('startSend', () => {
     ]);
   });
 
-  it('never rejects when the groups do: sends nothing and reports the intake’s origin, not the key', async () => {
-    const groupsOf = (): Promise<never> => Promise.reject(new Error('no groups'));
-    await expect(startSend(openedLink(), groupsOf)).resolves.toBeUndefined();
+  it('never rejects when building an error does: sends nothing and reports the intake’s origin, not the key', async () => {
+    holdError(openedLink(), 'an error', 1, () => Promise.reject(new Error('no error')));
+    expect(handed).toHaveLength(1);
+    await expect(handed[0]).resolves.toBeUndefined();
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.message).toContain(new URL(intake.url).origin);

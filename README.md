@@ -761,7 +761,8 @@ groups once.
 
 On a serverless function there is no pipe into `phargus serve`. For Next.js, report each error from
 `onRequestError` in `instrumentation.ts` with `reportNextError` from `@pharn-dev/phargus/pharn`,
-which hands its one request to the platform's `waitUntil`; the recipe is in
+which hands its request to the platform's `waitUntil` and sends repeats within a second as one
+count; the recipe is in
 [`examples/nextjs-app`](./examples/nextjs-app/README.md#on-a-serverless-function).
 
 An error rate also needs the number of requests. On a function, call `countRequest()` from the same

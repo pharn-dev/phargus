@@ -166,10 +166,11 @@ with an alert rule.
    interval to pharn.dev, one at a time, through a bounded drop-oldest queue. It runs in the
    collector's process, never the app's. The same payload builder and one-request sender are
    exported for an in-process reporter where there is no pipe (a serverless function), and
-   `reportNextError` is that reporter for Next.js `onRequestError`: in the app's process, one
-   request per error, handed to the platform's `waitUntil` and never
-   awaited by the hook. `countRequest` counts the instance's requests, which go with the next error
-   or on their own at most once a minute; both use the one send in `src/pharn/in-process.ts`. It
+   `reportNextError` is that reporter for Next.js `onRequestError`: in the app's process, a
+   request at once for a new error and one more for its repeats within a second, handed to the
+   platform's `waitUntil` and never awaited by the hook. `countRequest` counts the instance's requests,
+   which go with the next error or on their own at most once a minute; both use the one send in
+   `src/pharn/in-process.ts`, which also counts the repeats, limits the requests in flight and pauses after a 429. It
    imports agent files (the error record and commit readers) but not the
    agent entry, so it starts no sampler and no request tracing. `@pharn-dev/phargus/plugin-runner` runs
    rules in a sandboxed child process. The collector schedules them when it is given `rules`, each an
