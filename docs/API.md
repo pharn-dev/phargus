@@ -551,7 +551,9 @@ value per window is the template's `medianNs` in the window's `routes`, over the
 then by route; `notEnoughData` is how many templates had fewer on either, and `dropped` how many
 requests the windows of both commits left out because they already listed 64 templates. Only a span's
 `route` is read, which an app with a framework integration records (`@pharn-dev/phargus/express`,
-`@pharn-dev/phargus/fastify`; `@pharn-dev/phargus/hono` and `@pharn-dev/phargus/nestjs` for failed requests only), never its `path`,
+`@pharn-dev/phargus/fastify`; for failed requests only `@pharn-dev/phargus/hono`,
+`@pharn-dev/phargus/nestjs` and, on Next.js, `reportNextError` when it runs before the span is
+written), never its `path`,
 which holds ids: requests without a template are not compared, and `routes` is absent when no window
 of either commit saw one.
 
@@ -941,8 +943,8 @@ and of a key repeated in one `.json` file only the last counts.
 Both exporters use `'metadata'` whatever `profile` says for an endpoint on `pharn.dev` or a subdomain,
 and for any endpoint once the process has a pharn.dev key: `PHARGUS_PHARN_KEY` or
 `PHARGUS_PHARN_PREVIEW_KEY` set (not empty), or a key passed to `createPharnExporter`,
-`createPharnSender`, `reportNextError`, `reportError` or `wrapHandler` (the last three from the first
-request they start). They look for a key when they are created and again for each batch, and a key once seen counts until the process ends.
+`createPharnContentExporter`, `createPharnSender`, `reportNextError`, `reportError` or `wrapHandler` (the last three from the first
+request they start). They look for a key when they are created and again for each batch, and a key once seen counts until the process ends. A key passed in code counts in the thread it was passed in: an exporter in another worker thread needs `profile: 'metadata'`.
 `toOtlpMetrics` and `toOtlpTraces` do not look for one: if you send their result to pharn.dev yourself,
 pass `profile: 'metadata'`.
 
@@ -1185,7 +1187,8 @@ object:
   function name only. `file`, which is absolute, is never sent.
 - `path` is relative to the repository only when the root is the repository. For an app in a folder
   of it, `PHARGUS_REPO_SUBDIR` (`apps/web`) puts that folder before every in-app path in
-  `phargus serve` (also `--repo-subdir`) and `reportNextError`, before the signature is computed.
+  `phargus serve` (also `--repo-subdir`), `@pharn-dev/phargus/observatory`, `reportNextError`,
+  `reportError` and `wrapHandler`, before the signature is computed.
   `createErrorFrameSymbolizer` and `mapErrorFramesInProcess` do not read it: with a collector of
   your own, add the folder to each frame's `path` in the `symbolizeErrorFrames` function you pass.
   Give a frame whose `path` would be over 512 characters `inApp: false` and no `path`: one longer

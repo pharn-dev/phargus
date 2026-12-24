@@ -651,7 +651,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   a 4xx status from an upstream call is left out even when the app answers 500, and an error with no
   status is reported even when the app answers 400. Hono's `HTTPException` and
   NestJS's `HttpException` carry their `status`, so one with a 4xx status is left out, in NestJS also
-  outside HTTP. Your own `captureError` call always reports.
+  outside HTTP. The rule does not apply to your own `captureError` call, `reportNextError`, `reportError` or
+  `wrapHandler`.
 - **The same handled error is written once per trace, by object.** A trace is one request or one
   `runWithTrace` call, so in a long `runWithTrace` later repeats of one error object are neither
   written nor counted. An error object shared between requests is written once for each. These repeats
@@ -853,8 +854,10 @@ until a key is set, and it sends error locations and request counts only. Redact
 apart from it, only with `PHARGUS_PHARN_MESSAGES` on under `phargus serve`, or from a
 `createPharnContentExporter` of your own (the last item of this section). Metrics and traces go to
 pharn.dev only over OTLP (section 2): with `phargus serve --otlp-observatory` or
-`PHARGUS_OBSERVATORY=1`, or when an OTLP endpoint names pharn.dev. So by design the link cannot tell
-some things:
+`PHARGUS_OBSERVATORY=1`, or when an OTLP endpoint names pharn.dev. The address the first two send to is
+provisional until pharn.dev's OTLP intake exists
+([`decisions/0003-OBSERVATORY-CLIENT.md`](./decisions/0003-OBSERVATORY-CLIENT.md)). So by design the link
+cannot tell some things:
 
 - **Errors that differ only by message look like one error.** The link never sends the message, so two
   errors with the same class, code and frames are the same error to the receiver.
@@ -1027,8 +1030,9 @@ Only the frame mapping in section 8 was checked on Vercel itself.
     (a redirect, a 400, a 401 or another 4xx) they are lost.
   - **A request that timed out can be counted twice.** The instance cannot tell whether the intake
     took it first, so its errors and counts are sent again, in a new body.
-- **Which deploys have an error rate.** One whose request counts are sent: a server piped into
-  `phargus serve` with a key (section 6), a Next.js app on a function whose code calls
+- **Which deploys have an error rate.** One whose request counts are sent: a server that loads
+  `@pharn-dev/phargus/observatory`, or is piped into `phargus serve`, with a key (section 6), a Next.js
+  app on a function whose code calls
   `countRequest` (`@pharn-dev/phargus/pharn`, CORE-1140), and a function without Next.js whose handler
   is in `wrapHandler` (CORE-1152). With `reportNextError` or `reportError` alone, or in the Edge
   runtime, no count is sent and there is no error rate. On a
@@ -1121,8 +1125,8 @@ a Vercel preview deployment; the evidence is in
   needs `repoRoot` set.
 - **In a monorepo, name the app's folder.** Paths are relative to the root, so for an app in
   `apps/web` they lack that folder. `PHARGUS_REPO_SUBDIR=apps/web` puts it before every in-app path
-  that `reportNextError`, `reportError` and `wrapHandler` send, and that `phargus serve` keeps and sends (there also
-  `--repo-subdir`). Phargus does not check that the folder exists or that it is the right one.
+  that `reportNextError`, `reportError`, `wrapHandler` and the observatory entry send, and that
+  `phargus serve` keeps and sends (there also `--repo-subdir`). Phargus does not check that the folder exists or that it is the right one.
   - The folder is always added, also when a path already starts with it. When the root is already
     the root of the repository, leave the setting unset, or the folder appears twice.
   - A path that is over 512 characters with the folder is left out: its frame is kept and sent as
@@ -1220,7 +1224,7 @@ a Vercel preview deployment; the evidence is in
     them.
   - **Bounded.** A window lists the first 64 templates it sees, and takes each median over the first
     256 durations of the template. Requests of further templates are counted in `routes.dropped`.
-  - **Different handlers can share a template.** The mount path of a mounted router is left out
+  - **Different handlers can share a template.** The mount path of a mounted Express router is left out
     (section 3), so `/:id` under two mounts is compared as one route, and so are the methods of one
     template (`GET` and `POST /orders`). A changed mix of them can look like a regression.
   - **An aborted request counts** with the time until it was closed.
