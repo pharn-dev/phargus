@@ -45,9 +45,18 @@ All notable changes to Phargus are recorded here. The format follows
   error rate, reports an error the handler throws, and waits for the request to end before it returns;
   the handler's result or error stays the same. `reportError` is for a handler that catches its errors
   itself. Nothing is sent without a key, and nothing of the event or the context ever (CORE-1152).
+- Errors that Next.js passes to `onRequestError` carry `route`, the route template (`/blog/[slug]`, never
+  the path requested), on the error line and on the failed request's span (CORE-1151). It comes from
+  `context.routePath`, when `reportNextError(error, request, context)` is called in a process that runs the
+  agent. An error without a `routePath` is recorded without a route. The route is not sent to pharn.dev.
 
 ### Changed
 
+- `reportNextError` also hands the error to the agent when one runs in the process, as `captureError`
+  does, and leaves the send to `@pharn-dev/phargus/observatory` when that runs, so the error is sent once
+  (CORE-1151). The recipe for a Next.js server in `docs/API.md` now calls it instead of `captureError`,
+  which still works. It sends to pharn.dev too when `PHARGUS_PHARN_KEY` is set for the app: when
+  `phargus serve` reads that app's output with a key, leave the key out of the app's environment.
 - Next to an OpenTelemetry SDK, detected by its registered tracer provider, error lines and
   `currentTraceId()` carry the active OpenTelemetry span's trace id, and the agent writes no request
   spans, so requests are not traced twice (CORE-1133). The first time it skips any, it prints one

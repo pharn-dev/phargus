@@ -87,8 +87,9 @@ Status legend:
   `@pharn-dev/phargus/fastify`, a request's span and error lines carry `route` when a route had
   matched by the time the line is written: its pattern as the app declares it (`/users/:id`), not the
   path of the request. The commit comparison (§4), the dashboard and the OTLP `metadata` profile use
-  it. With `@pharn-dev/phargus/hono` only failed requests carry it. Missing: the mount path of a
-  mounted Express router, Hono's successful requests and other frameworks.
+  it. With `@pharn-dev/phargus/hono`, and on Next.js with `reportNextError` (`/blog/[slug]`,
+  CORE-1151), only failed requests carry it. Missing: the mount path of a mounted Express router, the
+  successful requests of Hono and Next.js, and other frameworks.
 - ✅ Request counter: every sample line carries `requests`, the HTTP requests received since the
   agent started, counted with or without tracing (CORE-1147).
 - ✅ Loss accounting: bounded output lanes with `dropped: { samples, spans }` on every sample line,
@@ -124,7 +125,7 @@ Status legend:
   writes at most 10 lines a second (the rest counted in `dropped.errors`). For Express,
   `@pharn-dev/phargus/express` ships the error middleware; for Fastify, `@pharn-dev/phargus/fastify`
   ships a plugin; for Hono on Node.js, `@pharn-dev/phargus/hono` ships a handler for `app.onError`;
-  `docs/API.md` has a recipe for a Next.js `onRequestError`. Each but Hono has an example under
+  `docs/API.md` has a recipe for a Next.js `onRequestError` (with `reportNextError`). Each but Hono has an example under
   `examples/`. The integrations leave out an error whose `statusCode` or `status` is 400 to 499. The
   dashboard lists handled errors with their origin.
 
@@ -217,6 +218,8 @@ Status legend:
   maps were shipped (`addNextServerSourceMapsToTraces`), else at their built position flagged
   `unmapped`, nothing sent from a
   non-production `VERCEL_ENV` without its own preview key; it starts neither sampler nor tracing.
+  In a process that runs the agent it also records the error there with its route template, and under the
+  observatory entry it leaves the send to that one (CORE-1151).
   `countRequest()`, called once per request, gives such a deploy an error rate: the instance's
   request count goes with the next error, or on its own at most once a minute (CORE-1140).
   For a function without Next.js, AWS Lambda first, `wrapHandler(handler)` counts each invocation and

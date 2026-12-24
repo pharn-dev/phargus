@@ -149,6 +149,48 @@ describe('agent HTTP tracing — route template on spans (CORE-1135)', () => {
     expect(nested?.route).toBeUndefined();
   });
 
+  it('without a request object the route goes to the current trace, across its async work', async () => {
+    const waiting: (() => void)[] = [];
+    handler = (req, res) => {
+      const kind = (req.url ?? '').split('/')[1] ?? '';
+      waiting.push(() => res.end('ok'));
+      setImmediate(() => {
+        recordRoute(undefined, () => `/${kind}/[id]`);
+        if (waiting.length === 2) waiting.forEach((finish) => finish());
+      });
+    };
+    // Both wait for each other, so each is in flight while the other records its route.
+    await Promise.all([get('/a/1'), get('/b/2')]);
+    const spans = await nextSpans(2);
+    expect(spans.get('/a/1')?.route).toBe('/a/[id]');
+    expect(spans.get('/b/2')?.route).toBe('/b/[id]');
+  });
+
+  it('without a request object and outside any trace the route goes nowhere', async () => {
+    let release = (): void => undefined;
+    let arrived = (): void => undefined;
+    const inFlight = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
+    handler = (_req, res) => {
+      release = () => res.end('ok');
+      arrived();
+    };
+    const done = get('/outside');
+    await inFlight;
+    // The request is in flight, but this is the test's context, not the request's.
+    expect(currentTrace()).toBeUndefined();
+    let read = false;
+    recordRoute(undefined, () => {
+      read = true;
+      return '/nowhere';
+    });
+    release();
+    await done;
+    expect((await nextSpans(1)).get('/outside')).not.toHaveProperty('route');
+    expect(read).toBe(false);
+  });
+
   it("once the span is written, the request's trace holds the template and takes no other source", async () => {
     let store: TraceStore | undefined;
     let request: IncomingMessage | undefined;

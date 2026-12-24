@@ -20,10 +20,10 @@ import {
 import type { ErrorRecord } from './error-record.js';
 import type { SpanRecord } from './span-record.js';
 
-// The Fastify plugin (CORE-1149) and the Next.js recipe for `captureError` (CORE-521), each run as its
-// example app: a route throws, the plugin or the framework-shaped hook hands the error to the agent,
-// the app answers 500, and the agent's output holds one handled error line with the trace id of that
-// request's span. With the plugin, both also carry the route's template.
+// The Fastify plugin (CORE-1149) and the Next.js recipe (CORE-521), each run as its example app: a
+// route throws, the plugin or the framework-shaped hook hands the error to the agent, the app answers
+// 500, and the agent's output holds one handled error line with the trace id of that request's span.
+// Both also carry the route's template (the Next.js recipe since CORE-1151).
 
 afterAll(cleanup, 60_000);
 
@@ -82,7 +82,8 @@ const RECIPES: Recipe[] = [
   {
     name: 'Next.js instrumentation onRequestError',
     entry: 'examples/nextjs-app/server.mjs',
-    route: '/api/boom',
+    route: '/api/boom/42',
+    template: '/api/boom/[id]',
     listening: /\[nextjs-app\] listening on http:\/\/127\.0\.0\.1:(\d+)/,
   },
 ];

@@ -598,7 +598,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   has them; today those are `@pharn-dev/phargus/express`, `@pharn-dev/phargus/fastify` and
   `@pharn-dev/phargus/hono` (`API.md` has the rule for each kind of route:
   [Express](./API.md#pharn-devphargusexpress), [Fastify](./API.md#pharn-devphargusfastify),
-  [Hono](./API.md#pharn-devphargushono)).
+  [Hono](./API.md#pharn-devphargushono)), and, for Next.js, `reportNextError`
+  ([its rules](./API.md#pharn-devpharguspharn)).
   - **In Express, the mount path of a mounted router is left out of `route`.** `router.get('/:id')`
     mounted at `/users` and at `/orders` reads `/:id` in both, so `route` alone does not tell them
     apart; the span's raw `path` does. `req.baseUrl` gives the mount path only as request text, which
@@ -636,6 +637,18 @@ implemented. These are the design's inherent limits and the known gaps in what i
     Bun, Deno and Cloudflare Workers are not covered. CI tests Hono 5. Hono 4.13.28 and 4.9.9 were
     checked by hand, so a later 4.x release could change it unseen. From 4.8.0 to 4.9.8 an error that
     middleware on `/api/*` throws before the handler runs has no `route`.
+  - **With Next.js, only failed requests have a `route`.** It comes from `onRequestError`, which Next.js
+    calls for errors only, so the spans of other requests carry none. Request times per route (`routes`)
+    and the commit comparison cover failed requests only.
+  - **With Next.js the route goes to the trace the hook runs in.** Outside a request's async context the
+    error line has no `route` and no `traceId`. When the hook runs after the response was sent, the error
+    line has the `route` and the span, written by then, does not.
+  - **With Next.js some routes are not the route's own path.** An error in the proxy has `/proxy`
+    (`/middleware` in Next.js 15) for every path. An App Router folder named `page` or `route` at the end
+    of a route loses that segment: `/blog/page` reads `/blog`. Next.js passes some errors with the file's
+    entry (`/blog/[slug]/page`), and the two cannot be told apart.
+  - The Next.js route was tested with arguments shaped like those of Next.js 16.4.6, not in a running
+    Next.js app.
 - **An error's signature groups by function, not by line, and can merge or split bugs.** Each error
   a window lists carries a `signature` (`errorSignature`, docs/API.md "Error signature"): the
   class plus the source file and function name of its 3 innermost in-app frames. An edit that moves
@@ -821,9 +834,16 @@ some things:
   without a root; an error raised wholly in a dependency or in Node's own code also has none, so the
   count alone does not prove the root is wrong. Requests sent while `phargus serve` shuts down are
   not shown: the dashboard has closed by then.
-- **Do not combine the observatory entry with `countRequest` or `reportNextError`.** Each sends on its
-  own, so the same requests would be counted twice, and an error passed to `captureError` too. Unlike
-  them, the observatory reads only `PHARGUS_PHARN_KEY`: on a Vercel preview it uses that key as well.
+- **Do not combine the observatory entry with `countRequest`, `reportError` or `wrapHandler`.** Each sends
+  on its own, so the same requests would be counted twice, and an error passed to `captureError` too.
+  Unlike them, the observatory reads only `PHARGUS_PHARN_KEY`: on a Vercel preview it uses that key as well.
+- **`reportNextError` leaves the send to the observatory once that has started.** The error is then sent
+  once, within the agent's limit of 10 handled errors a second (section 3). It is not sent when the
+  observatory stops later: after `close()`, when its worker thread fails, or when a config file turns the
+  agent off.
+- **One key in two places counts a Next.js error twice.** `reportNextError` sends from the app when
+  `PHARGUS_PHARN_KEY` is set there, and so does a `phargus serve` that has a key and reads the output of the
+  app's agent. Set the key for one of them. `phargus serve` also sends the request counts.
 - **The observatory entry has no dashboard.** It writes nothing to stdout, so a `phargus serve` at the
   end of a pipe gets no agent lines.
 - **Delivery is best-effort and bounded.** The exporter keeps at most 100 groups per interval and

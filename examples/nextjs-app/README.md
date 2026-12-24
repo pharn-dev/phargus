@@ -1,20 +1,21 @@
 # nextjs-app example
 
-Two recipes: `captureError` for a Next.js app run as a long-lived server (below), and
-`reportNextError` for one on a serverless function ([On a serverless function](#on-a-serverless-function)).
+Two recipes that call `reportNextError` in `onRequestError`: one for a Next.js app run as a long-lived
+server, with the agent (below), and one for a serverless function, without it
+([On a serverless function](#on-a-serverless-function)).
 
-The `captureError` recipe for Next.js 15 and later: [`instrumentation.js`](./instrumentation.js) is
+The server recipe for Next.js 15 and later: [`instrumentation.js`](./instrumentation.js) is
 the file you put at the root of a Next.js app, or in `src/` for a `src/app` or `src/pages` layout
 (as `instrumentation.ts` or `.js`). `register()` starts
 the agent in the Node.js runtime, and `onRequestError` hands every error Next caught while serving a
-request to `captureError`, which records it as an `error` line with origin `handled` and the trace id
-of the request.
+request to `reportNextError`, which records it as an `error` line with origin `handled`, the trace id
+of the request and its route template (`/blog/[slug]`), taken from `context.routePath`. The request's span
+gets the template too.
 
 The example for this recipe does not install Next:
 [`server.mjs`](./server.mjs) stands in for the Next.js server. It sets `NEXT_RUNTIME=nodejs`, calls
-`register()` before serving, and when its route handler (`GET /api/boom`) throws it awaits
-`onRequestError(error)`, then answers 500. Next also passes the request and the route context; the
-recipe does not use them.
+`register()` before serving, and when its route handler (`GET /api/boom/[id]`) throws it awaits
+`onRequestError(error, request, context)` with arguments shaped like Next's, then answers 500.
 
 ## Run it
 
@@ -24,8 +25,11 @@ From the repo root, after `npm run build`:
 APP_PORT=3000 node examples/nextjs-app/server.mjs | node dist/esm/cli/bin.js serve
 ```
 
-Then `curl http://127.0.0.1:3000/api/boom`: it answers 500, and the dashboard lists the error with
-origin `handled`.
+Then `curl http://127.0.0.1:3000/api/boom/42`: it answers 500, and the dashboard lists the error with
+origin `handled`. The agent's `error` line has the template, `/api/boom/[id]`, as `route`.
+
+`reportNextError` also sends the error to pharn.dev when `PHARGUS_PHARN_KEY` is set for the app. Set the key
+for the app or for `phargus serve`, not for both: each would send the error.
 
 In a real Next.js app, run it as a long-lived server (`next start`, or `output: 'standalone'`) and
 pipe its stdout into `phargus serve` the same way. On a serverless function nothing reads the
@@ -35,14 +39,14 @@ render passes may not be the original instance; in the CORE-525 spike
 added.
 
 `src/agent/example-error-recipes.integration.test.ts` runs this example and checks that the error
-line and the request span share a trace id.
+line and the request span share a trace id and the route template.
 
 ## On a serverless function
 
 A serverless function (Vercel and the like) has no pipe into `phargus serve`, and no timer is
-guaranteed to run after the response, so the agent's output reaches nothing. Report errors from
-`onRequestError` instead, inside the function, with `reportNextError` from
-`@pharn-dev/phargus/pharn`. These are the lines of
+guaranteed to run after the response, so the agent's output reaches nothing. Leave out `register()` and
+call only `reportNextError` from `@pharn-dev/phargus/pharn` in `onRequestError`: it sends the error from
+inside the function. These are the lines of
 [`serverless/instrumentation.ts`](./serverless/instrumentation.ts):
 
 ```ts
