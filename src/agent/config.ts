@@ -19,6 +19,16 @@ export type AgentConfig = Readonly<{
    * process. Off by default: OpenTelemetry already traces those requests.
    */
   spansWithOtel: boolean;
+  /**
+   * Comma-separated names of the hosts whose requests from the app get a `traceparent` header; `*` is
+   * every host, and an IPv6 address is in brackets (`[::1]`). Empty by default: no request is changed.
+   */
+  traceparentHosts: string;
+  /**
+   * Whether the span of an outgoing request records its host and path (without the query). Off by
+   * default: they can name customers and internal services.
+   */
+  outboundTargets: boolean;
 }>;
 
 export type AgentConfigKey = keyof AgentConfig;
@@ -32,6 +42,8 @@ export const defaultAgentConfig: AgentConfig = Object.freeze({
   spanBuffer: 1024,
   errorMessages: false,
   spansWithOtel: false,
+  traceparentHosts: '',
+  outboundTargets: false,
 });
 
 export type LoadAgentConfigOptions = {
@@ -70,6 +82,8 @@ const VARIABLES: Readonly<Record<string, AgentConfigKey>> = {
   PHARGUS_SPAN_BUFFER: 'spanBuffer',
   PHARGUS_ERROR_MESSAGES: 'errorMessages',
   PHARGUS_SPANS_WITH_OTEL: 'spansWithOtel',
+  PHARGUS_TRACEPARENT_HOSTS: 'traceparentHosts',
+  PHARGUS_OUTBOUND_TARGETS: 'outboundTargets',
 };
 
 const VALID_VARIABLES = [...Object.keys(VARIABLES), CONFIG_FILE_VARIABLE, COMMIT_VARIABLE].join(
@@ -100,15 +114,40 @@ const BOOLEAN_KEYS: ReadonlySet<AgentConfigKey> = new Set([
   'enabled',
   'errorMessages',
   'spansWithOtel',
+  'outboundTargets',
 ]);
 
-/** The inclusive range of each integer key; the other keys are booleans and `output`. */
+/** The inclusive range of each integer key; the other keys are booleans, `output` and `traceparentHosts`. */
 const INTEGER_RANGES: Partial<Record<AgentConfigKey, readonly [number, number]>> = {
   intervalMs: [1, 3_600_000],
   queueBound: [1, 1_000_000],
   outputMaxBytes: [0, Number.MAX_SAFE_INTEGER],
   spanBuffer: [0, 65_536],
 };
+
+/**
+ * One entry of `traceparentHosts`: a host name, an IPv4 address or `*`; empty between commas. An IPv6
+ * address in brackets is the other form (`isIpv6Host`).
+ */
+const TRACEPARENT_HOST = /^(\*|[\w.-]*)$/;
+
+/**
+ * Whether `entry` is an IPv6 address as a URL shows it: in brackets, in its shortest form. The app's
+ * clients name the address in that form, so another one would match no request.
+ */
+function isIpv6Host(entry: string): boolean {
+  return entry.startsWith('[') && URL.parse(`http://${entry}`)?.hostname === entry.toLowerCase();
+}
+
+function isHostList(value: unknown): boolean {
+  return (
+    typeof value === 'string' &&
+    value
+      .split(',')
+      .map((entry) => entry.trim())
+      .every((entry) => TRACEPARENT_HOST.test(entry) || isIpv6Host(entry))
+  );
+}
 
 function describe(value: unknown): string {
   if (typeof value === 'string') {
@@ -131,6 +170,14 @@ export function validateConfigValue(source: string, key: AgentConfigKey, value: 
         key,
         `expected an integer from ${String(min)} to ${String(max)}, got ${describe(value)}`,
       );
+    }
+  } else if (key === 'traceparentHosts') {
+    if (!isHostList(value)) {
+      // The value is not repeated: a URL pasted here can hold a password.
+      const expected =
+        'expected host names separated by commas, or *, without a port or a path; ' +
+        'an IPv6 address in brackets, in its shortest form, such as [fd00::7]';
+      throw new PhargusConfigError(source, key, expected);
     }
   } else if (
     BOOLEAN_KEYS.has(key) ? typeof value !== 'boolean' : typeof value !== 'string' || value === ''

@@ -102,4 +102,31 @@ describe('requests counted by consume() (CORE-1147)', () => {
       { commit: A, requests: 1, dropped: 0 },
     ]);
   });
+
+  it('spans of outgoing requests are kept, and are not requests, from any process (CORE-1134)', async () => {
+    const client = (startTimeMs: number, pid: number): unknown => ({
+      ...(span(startTimeMs) as object),
+      pid,
+      kind: 'client',
+    });
+    const collector = createCollector({ windowMs: 1000, capacity: 10 });
+    expect(
+      await requestsOf(collector, [
+        header(A),
+        client(500, 1),
+        sample(1000, 3),
+        client(1500, 1),
+        client(1500, 2),
+        span(1500),
+      ]),
+    ).toEqual([
+      { commit: A, requests: 3, dropped: 0 },
+      { commit: A, requests: 1, dropped: 0 },
+    ]);
+    expect(collector.spans.snapshot().map(({ kind }) => kind)).toEqual([
+      'client',
+      'client',
+      undefined,
+    ]);
+  });
 });

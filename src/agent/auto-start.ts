@@ -12,6 +12,7 @@ import type { AgentConfig } from './config.js';
 import { createErrorMonitor, writeFdSync } from './error-monitor.js';
 import type { ErrorMonitor, ErrorTarget, StdoutWriter } from './error-monitor.js';
 import type { ErrorRecord } from './error-record.js';
+import { configureClientTracing } from './http-client-tracing.js';
 import {
   DEFAULT_SPAN_BUFFER_SIZE,
   enable as enableTracing,
@@ -517,6 +518,7 @@ async function start(errors: ErrorMonitor, inProcess?: InProcessOutput): Promise
   if (config.spanBuffer === 0) {
     disableTracing();
   } else {
+    configureClientTracing(config);
     setSpanBufferSize(config.spanBuffer);
   }
   // pipeline() on a destination that already failed does not settle while its source is idle.
@@ -673,6 +675,7 @@ export function startAgent(openInProcess?: () => InProcessOutput): StopAgent | u
     // The buffer is bounded, and tracing is switched off again if the agent ends up disabled.
     // PHARGUS_SPAN_BUFFER=0 means no tracing at all; the request counter still runs.
     if (fromEnv.spanBuffer !== 0) {
+      configureClientTracing(fromEnv);
       enableTracing({ spanBufferSize: fromEnv.spanBuffer ?? DEFAULT_SPAN_BUFFER_SIZE });
     }
     // Errors from the first tick on: an app that throws while the config loads is still seen.

@@ -1,5 +1,6 @@
 // A loopback stand-in for pharn.dev's intake, so the `observatory` variant sends nothing off the
-// machine. It runs in the harness, not in the measured target. Node core only.
+// machine, and the service the `outbound` workload calls. It runs in the harness, not in the measured
+// target. Node core only.
 import http from 'node:http';
 
 /** Answers every request 202 and counts it. */

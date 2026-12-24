@@ -93,14 +93,14 @@ function cut(text: string): string {
  * Rebuild a span line as a fresh object holding only the agent's span fields, strings cut to
  * MAX_SPAN_STRING_LENGTH. Returns undefined when any field is missing or has the wrong type:
  * ids that are not lowercase hex of the agent's length, a non-string name, method or path, a
- * count that is not a non-negative safe integer, or an optional field (`pid` included) of the
- * wrong type.
+ * count that is not a non-negative safe integer, a `kind` other than `client`, or an optional field
+ * (`pid` included) of the wrong type.
  */
 export function parseSpanRecord(value: unknown): SpanRecord | undefined {
   if (!isPlainObject(value) || !isSpanRecord(value)) {
     return undefined;
   }
-  const { pid, traceId, spanId, name, method, path, parentSpanId, aborted, route } =
+  const { pid, traceId, spanId, name, method, path, parentSpanId, aborted, route, kind, host } =
     value as Record<string, unknown>;
   const statusCode = nonNegativeInt(value.statusCode);
   const startTimeMs = nonNegativeInt(value.startTimeMs);
@@ -120,6 +120,8 @@ export function parseSpanRecord(value: unknown): SpanRecord | undefined {
       (typeof parentSpanId !== 'string' || !SPAN_ID_PATTERN.test(parentSpanId))) ||
     (aborted !== undefined && typeof aborted !== 'boolean') ||
     (route !== undefined && typeof route !== 'string') ||
+    (kind !== undefined && kind !== 'client') ||
+    (host !== undefined && typeof host !== 'string') ||
     (pid !== undefined && !Number.isSafeInteger(pid))
   ) {
     return undefined;
@@ -147,6 +149,12 @@ export function parseSpanRecord(value: unknown): SpanRecord | undefined {
   }
   if (route !== undefined) {
     span.route = cut(route);
+  }
+  if (kind !== undefined) {
+    span.kind = kind;
+  }
+  if (host !== undefined) {
+    span.host = cut(host);
   }
   return span;
 }

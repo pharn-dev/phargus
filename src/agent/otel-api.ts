@@ -1,7 +1,8 @@
 // What the agent reads from an OpenTelemetry SDK in the same process (CORE-1133). The OpenTelemetry
 // API package registers its parts on globalThis, so the agent finds them there and imports nothing.
 // Both functions read the global on every call, because an SDK can start after the agent. They run
-// once per error, per `currentTraceId()` call and per tick, never per request.
+// once per error, per `currentTraceId()` call, per tick and per request the app sends inside a trace,
+// never per request it receives.
 
 /** Where `@opentelemetry/api` 1.x registers: `trace`, `context` and others are set on this object. */
 const API_KEY = Symbol.for('opentelemetry.js.api.1');
