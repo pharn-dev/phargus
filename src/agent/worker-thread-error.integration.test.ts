@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { cleanup, cliEnv, repoRoot, RUN_TIMEOUT_MS, tempDir } from '../../test/support.js';
 import type { ErrorRecord } from './error-record.js';
+import type { SpanRecord } from './span-record.js';
 
 // CORE-1127: a worker thread runs no agent of its own. When an error ends it, the main thread's agent
 // writes one `error` line with the worker's frames, and the app behaves as it does without the agent.
@@ -65,12 +66,15 @@ function node(args: readonly string[], env: Record<string, string>): SpawnSyncRe
   return result;
 }
 
-function errorLines(text: string): ErrorRecord[] {
+function agentLines(text: string): Array<ErrorRecord | SpanRecord> {
   return text
     .split('\n')
     .filter((line) => line.startsWith('{'))
-    .map((line) => JSON.parse(line) as ErrorRecord)
-    .filter((line) => line.type === 'error');
+    .map((line) => JSON.parse(line) as ErrorRecord | SpanRecord);
+}
+
+function errorLines(text: string): ErrorRecord[] {
+  return agentLines(text).filter((line) => line.type === 'error');
 }
 
 // Each app reports what it sees on stderr, so an extra listener or a changed order would show.
@@ -89,6 +93,38 @@ const RETHROWS = app('rethrows.cjs', "worker.on('error', (error) => { throw erro
 const REJECTS = app(
   'rejects.cjs',
   "void new Promise((_resolve, reject) => worker.on('error', reject));",
+);
+
+const FAILING_WORKER = join(repoRoot, 'src', 'agent', 'fixtures', 'failing-worker.cjs');
+
+// `/start` starts the worker and ends. `/work` makes it fail, and is in flight until it has.
+const SERVES = write(
+  'serves.cjs',
+  `const { createServer, get } = require('node:http');
+const { Worker } = require('node:worker_threads');
+let worker;
+const server = createServer((request, response) => {
+  if (request.url === '/start') {
+    worker = new Worker(${JSON.stringify(FAILING_WORKER)});
+    response.end();
+    return;
+  }
+  worker.once('error', () => response.end());
+  worker.postMessage('fail');
+});
+const send = (path) =>
+  new Promise((resolve, reject) => {
+    get({ host: '127.0.0.1', port: server.address().port, path, agent: false }, (response) => {
+      response.resume();
+      response.on('end', resolve);
+    }).on('error', reject);
+  });
+server.listen(0, '127.0.0.1', async () => {
+  await send('/start');
+  await send('/work');
+  server.close();
+});
+`,
 );
 
 describe('agent — an error that ends a worker thread', () => {
@@ -124,6 +160,24 @@ describe('agent — an error that ends a worker thread', () => {
         function: 'charge',
       });
       expect(withAgent.stdout).not.toContain('4111');
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'the line has the trace id of the request that started the worker, not of the one it works for',
+    () => {
+      const run = node(['--import', ESM_ENTRY, SERVES], {});
+      expect(run.status, run.stderr).toBe(0);
+      const idOf = (path: string): string | undefined =>
+        agentLines(run.stdout).find((line) => line.type === 'span' && line.path === path)?.traceId;
+      const started = idOf('/start');
+      expect(started, run.stdout).toMatch(/^[0-9a-f]{32}$/);
+      expect(idOf('/work')).toMatch(/^[0-9a-f]{32}$/);
+      expect(idOf('/work')).not.toBe(started);
+      const errors = errorLines(run.stdout);
+      expect(errors, run.stdout).toHaveLength(1);
+      expect(errors[0]).toMatchObject({ origin: 'uncaught', class: 'URIError', traceId: started });
     },
     TEST_TIMEOUT_MS,
   );

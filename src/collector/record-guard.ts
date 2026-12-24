@@ -24,7 +24,10 @@ export type IgnoredRecordHandler = (record: unknown, reason: IgnoredReason) => v
 /** The keys the agent always writes on a sample line and `addSample` reads. */
 const SAMPLE_KEYS = ['timestamp', 'eventLoop', 'memory', 'gc', 'backpressure'] as const;
 
-/** Distinct other pids counted for a run's warning; from this many on it says "or more". */
+/**
+ * Most other processes one run keeps apart: the pids counted for its warning, which from this many on
+ * says "or more", and the processes whose commit and request count `createRunProcesses` remembers.
+ */
 export const MAX_COUNTED_OTHER_PIDS = 1024;
 
 /** How far ahead of the collector's clock a sample's timestamp may be: 24 hours, in ms. */

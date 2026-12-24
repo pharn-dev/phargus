@@ -1,5 +1,6 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import { join } from 'node:path';
+import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { pathToFileURL } from 'node:url';
 import { expect } from 'vitest';
@@ -28,8 +29,9 @@ export const HANDLED = { a: 1 + 2, b: 3 + 4 };
 
 /**
  * Runs the cluster app with the agent in every process, its shared stdout read by one collector that
- * `exporter` listens to. Lets the workers crash once every request and handled error has arrived, and
- * resolves, with every error the collector kept, when the app has exited and its output is read.
+ * `exporter` listens to. Tells the primary to crash the workers once every request and handled error
+ * has arrived, and resolves, with every error the collector kept, when the app has exited and its
+ * output is read.
  */
 export async function runCluster(
   exporter: PharnExporter,
@@ -55,8 +57,11 @@ export async function runCluster(
         PHARGUS_INTERVAL_MS: '100',
         ...env,
       }),
-      stdio: ['pipe', 'pipe', 'pipe'],
-    }),
+      // No stdin: the workers would inherit it, and on Windows a read pending on it in the primary can
+      // keep them from starting.
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      // Node's types have no overload for a fourth entry.
+    }) as ChildProcessByStdio<null, Readable, Readable>,
     'never-read',
   );
   const consumed = pipeline(run.child.stdout, createNdjsonDecoder(), (records) =>
@@ -72,7 +77,7 @@ export async function runCluster(
       `every request and handled error; got ${String(requests)} and ${String(errors.length)}\n` +
       diagnostics(run),
   );
-  run.child.stdin.end();
+  run.child.send('crash');
   const exit = await waitForExit(run, RUN_TIMEOUT_MS);
   expect(exit.code, diagnostics(run)).toBe(0);
   await consumed;

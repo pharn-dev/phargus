@@ -296,6 +296,32 @@ describe('a new-since-commit alert', () => {
         signatureOf('fresh'),
       ]);
     });
+
+    it('an error restored from a process that named no commit is not remembered on the window’s', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'phargus-new-since-commit-'));
+      dirs.push(dir);
+      const persist = { path: join(dir, 'windows.ndjson'), maxBytes: 1_000_000 };
+
+      const before = collector({ persist });
+      await before.consume(
+        Readable.from([
+          ...capture(COMMIT_A, 10_000, ['known']),
+          // This process wrote no header line.
+          by(OTHER_PID, error('fresh', 12_200)),
+        ]),
+      );
+      await before.close();
+      const [last] = before.windows.snapshot().slice(-1);
+      expect(last?.commit).toBe(COMMIT_A);
+      expect(last?.errors?.items.map((item) => item.commit)).toEqual([undefined]);
+
+      const restarted = collector({ persist });
+      await restarted.consume(Readable.from(capture(COMMIT_B, 20_000, ['known', 'fresh'])));
+      await restarted.close();
+      expect(newSince(restarted.alerts.snapshot()).map((a) => a.signature)).toEqual([
+        signatureOf('fresh'),
+      ]);
+    });
   });
 
   it('carries no message and no path, and goes through every sink, the webhook included', async () => {

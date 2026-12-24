@@ -1,8 +1,8 @@
 // A node:cluster app for the pharn link tests: 4 workers, all writing to the stdout they inherit from
 // the primary. Worker n (1 to 4) serves 5n requests, sent to itself on a port of its own so that the
 // count does not depend on how cluster spreads connections, and catches an error in n of them.
-// Workers 1 and 2 run CLUSTER_COMMIT_A, 3 and 4 CLUSTER_COMMIT_B. When the primary's stdin ends,
-// every worker crashes with an uncaught error and the primary exits 0.
+// Workers 1 and 2 run CLUSTER_COMMIT_A, 3 and 4 CLUSTER_COMMIT_B. When the primary gets a message from
+// its parent, every worker crashes with an uncaught error and the primary exits 0.
 import cluster from 'node:cluster';
 import { createServer, get } from 'node:http';
 import { captureError } from '../../../dist/esm/agent/index.js';
@@ -18,16 +18,19 @@ function crash() {
 }
 
 function runPrimary() {
+  // Shown only when a run fails: which workers started.
+  cluster.on('online', (worker) => console.error(`worker ${String(worker.id)} online`));
   const workers = [1, 2, 3, 4].map((n) =>
     cluster.fork({
       CLUSTER_WORKER: String(n),
       PHARGUS_COMMIT: n <= 2 ? CLUSTER_COMMIT_A : CLUSTER_COMMIT_B,
     }),
   );
-  process.stdin.on('end', () => {
+  // Once: with no listener left, the channel does not keep the primary alive, so it exits 0 after its
+  // last worker.
+  process.once('message', () => {
     for (const worker of workers) worker.send('crash');
   });
-  process.stdin.resume();
 }
 
 async function runWorker(n) {

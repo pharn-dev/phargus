@@ -489,6 +489,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   - The `traceId` is that of the request that started the worker, not of the one it was working for.
   - An error the worker handles itself is not seen, nor one in a worker that another worker started, or
     that was started before the agent.
+  - The agent's listener on a worker is on `events.errorMonitor`. `worker.listenerCount('error')` is
+    unchanged. `worker.eventNames()` and `worker.listenerCount(events.errorMonitor)` show it.
   - An app that calls `worker.removeAllListeners()` removes the agent's listener too. That worker's
     error is then recorded only when no `error` listener is left on it.
   - An app that passes the worker's error to `captureError` gets a second line, with origin `handled`.

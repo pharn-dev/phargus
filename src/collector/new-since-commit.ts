@@ -46,7 +46,7 @@ type CommitErrors = {
 export type NewSinceCommitTracker = {
   /**
    * A window restored from disk: its commit and the errors it lists on that commit are remembered,
-   * never raised. One it lists on another commit (another process's) is not.
+   * never raised. One it lists on another commit, or on none (another process's), is not.
    */
   restore(window: AggregatedWindow): void;
   /** Requests the followed process's commit served since the previous call, from any process on it. */
@@ -84,7 +84,7 @@ export function createNewSinceCommitTracker(
       if (window.commit === undefined) return;
       on(window.commit);
       for (const item of window.errors?.items ?? []) {
-        if ((item.commit ?? window.commit) !== window.commit) continue;
+        if (item.commit !== window.commit) continue;
         remember(window.commit, item.signature, item.class, true);
       }
     },

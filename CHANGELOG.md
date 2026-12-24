@@ -13,6 +13,12 @@ All notable changes to Phargus are recorded here. The format follows
   spans next to an OpenTelemetry SDK (CORE-1133); see the change below.
 - `PharnSendResult.retryAfterMs`: a 429's `retry-after` in ms, when the intake sent a usable one
   (CORE-1142).
+- An error that ends a worker thread is recorded also when the app listens for the worker's `error`
+  event (CORE-1127): one `error` line from the main thread, origin `uncaught`, with the worker's frames.
+  The app's listeners, exit code and stderr are what they are without the agent.
+- Error lines carry `causes`, the class names of up to 3 errors behind the error, from `cause` or the
+  first of an `AggregateError`'s `errors` (CORE-1127). They are in the dashboard's data and persisted
+  windows, never in the pharn.dev payload.
 
 ### Changed
 
@@ -30,6 +36,12 @@ All notable changes to Phargus are recorded here. The format follows
   a 408 or a 429 the errors of that request are held and sent again; they used to be lost. Sending
   pauses first, for 5 s or for a 429's `retry-after` (1 s to 60 s). The first error, or request counted
   with `countRequest`, after the pause sends what was held.
+- The collector keeps the errors and request counts of every process on a stream, each on the commit
+  that process named (CORE-1127). It kept those of the first process only, so a `node:cluster` app's
+  worker errors never reached the dashboard or pharn.dev. Windows and spans still follow one process.
+  For an app with several processes, `traffic`, the `error` and `requests` listeners and a window's
+  `errors` now report more, and `collector.ignored` no longer counts other processes' errors and header
+  lines. "New since this commit" counts every process on the followed process's commit.
 
 ## [0.7.0] - 2026-12-24
 
@@ -70,12 +82,6 @@ the end-to-end check of version 2 against the pharn.dev intake (CORE-1294) passe
   address. OTLP goes to one destination: `--otlp-endpoint` next to the observatory opt-in exits 2, and the
   opt-in wins over `OTEL_EXPORTER_OTLP_ENDPOINT` with a warning. The `counts:` line then has `otlp.sent`
   and `otlp.dropped`.
-- An error that ends a worker thread is recorded also when the app listens for the worker's `error`
-  event (CORE-1127): one `error` line from the main thread, origin `uncaught`, with the worker's frames.
-  The app's listeners, exit code and stderr are what they are without the agent.
-- Error lines carry `causes`, the class names of up to 3 errors behind the error, from `cause` or the
-  first of an `AggregateError`'s `errors` (CORE-1127). They are in the dashboard's data and persisted
-  windows, never in the pharn.dev payload.
 
 ### Changed
 
@@ -109,12 +115,6 @@ the end-to-end check of version 2 against the pharn.dev intake (CORE-1294) passe
   `service.name` when `OTEL_SERVICE_NAME` is set for both, and the `phargus.*` metrics on top of the
   SDK's. To keep the old behaviour, give `phargus serve` an empty variable, which counts as unset:
   `node --import @pharn-dev/phargus/agent app.mjs | OTEL_EXPORTER_OTLP_ENDPOINT= npx phargus serve`.
-- The collector keeps the errors and request counts of every process on a stream, each on the commit
-  that process named (CORE-1127). It kept those of the first process only, so a `node:cluster` app's
-  worker errors never reached the dashboard or pharn.dev. Windows and spans still follow one process.
-  For an app with several processes, `traffic`, the `error` and `requests` listeners and a window's
-  `errors` now report more, and `collector.ignored` no longer counts other processes' errors and header
-  lines. "New since this commit" counts every process on the followed process's commit.
 
 ## [0.6.0] - 2026-12-23
 

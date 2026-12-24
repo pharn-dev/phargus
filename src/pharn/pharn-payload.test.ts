@@ -352,6 +352,16 @@ describe('the version 2 body (CORE-1129)', () => {
     });
   });
 
+  it('neither version names the causes of an error (CORE-1127)', () => {
+    const v1 = buildV1([group(EVERY_FIELD as unknown as ErrorRecord)]);
+    for (const body of [v1, v2]) {
+      const json = JSON.stringify(body);
+      expect(json).toContain('"class":"TypeError"');
+      expect(json).not.toContain('"causes"');
+      expect(json).not.toContain('DatabaseError');
+    }
+  });
+
   it('leaves out a Node.js version that is unknown or not three numbers', () => {
     for (const version of [undefined, '', 'v22.18.0', '25.0.0-nightly20260101']) {
       const body = buildPharnPayloadV2(
