@@ -101,7 +101,7 @@ function variantSpec(variant, { agentUrl, indexUrl, observatoryUrl }, intake) {
       // The agent's defaults: tracing plus every sampler, NDJSON to stdout (here a file).
       return { execArgv: ['--import', agentUrl], env: {} };
     case 'pipe':
-      // As `full`, but stdout is a pipe that a reader process consumes (see runCell).
+      // As `full`, but stdout is a pipe that a reader process consumes (see measureCell).
       return { execArgv: ['--import', agentUrl], env: {} };
     case 'notrace':
       // The agent with PHARGUS_SPAN_BUFFER=0: every sampler and the request counter, no HTTP tracing.
@@ -142,8 +142,7 @@ async function stopChild(child, name, cell) {
   if ((await child.waitExit(EXIT_TIMEOUT_MS)) === undefined) await child.kill();
 }
 
-async function runCell(opts, agent, workload, variant, round) {
-  const intake = variant === 'observatory' ? await startIntake() : undefined;
+async function measureCell(opts, agent, intake, workload, variant, round) {
   const spec = variantSpec(variant, agent, intake);
   const cwd = await mkdtemp(path.join(os.tmpdir(), 'phargus-bench-'));
   const cell = { round, workload, variant, ok: false };
@@ -235,11 +234,20 @@ async function runCell(opts, agent, workload, variant, round) {
       if (cell.output !== undefined && cell.output.bytes > 0) {
         failCell(cell, `the observatory wrote ${cell.output.bytes} bytes to stdout`);
       }
-      await intake.close();
     }
     await rm(cwd, { recursive: true, force: true });
   }
   return cell;
+}
+
+async function runCell(opts, agent, workload, variant, round) {
+  const intake = variant === 'observatory' ? await startIntake() : undefined;
+  try {
+    return await measureCell(opts, agent, intake, workload, variant, round);
+  } finally {
+    // Also when the cell's setup failed: an open server would keep the harness alive.
+    await intake?.close();
+  }
 }
 
 function metricsOf(cell) {

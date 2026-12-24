@@ -79,6 +79,10 @@ export async function runObservatory(
         if (!error) port.postMessage(TAKEN);
       });
     });
+    port.on('messageerror', (error: unknown) => {
+      // Fails the pipeline below, also while it waits for lines.
+      decoder.destroy(new Error(`a message could not be read: ${reasonOf(error)}`));
+    });
     report(
       `sending error groups and request counts to ${exporter.origin} (PHARGUS_PHARN_KEY is set): ` +
         'class, code, origin, frames, commit and counts, never messages',

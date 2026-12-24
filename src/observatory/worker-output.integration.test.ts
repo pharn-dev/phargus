@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, repoRoot } from '../../test/support.js';
 import type { ErrorRecord } from '../agent/error-record.js';
-import { startIntake } from '../pharn/fixtures/intake.js';
+import { schemaErrors, startIntake } from '../pharn/fixtures/intake.js';
 import type { PharnPayload } from '../pharn/index.js';
 import { openWorkerOutput } from './worker-output.js';
 
@@ -38,6 +38,7 @@ describe('openWorkerOutput with a real worker thread', () => {
         expect(intake.requests).toHaveLength(1);
         const body = JSON.parse(intake.requests[0]?.body ?? '') as PharnPayload;
         expect(body.groups).toMatchObject([{ class: 'RangeError', commit: 'abcdef1', count: 1 }]);
+        expect(schemaErrors(body, 2)).toEqual([]);
       } finally {
         await intake.close();
       }

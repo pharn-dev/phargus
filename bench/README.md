@@ -131,8 +131,10 @@ The benchmark has two budgets, in `bench/lib/budget.mjs`:
 | `trivial` | `full`/`none`        | CPU µs/req | at most **+25%** |
 | `trivial` | `observatory`/`none` | CPU µs/req | at most **+25%** |
 
-The `observatory` budget is new (CORE-1126) and has no history yet: everything measured below is about
-`full`, and the same rule judges both.
+The `observatory` budget is new (CORE-1126) and has no nightly history yet: everything measured below is
+about `full`, and the same rule judges both. One local measurement (Apple M2, Node 24.13.1, rounds
+without other load): `observatory` between -3% and +22%, median +3% over 15-second cells; `full` between
++2% and +20%.
 
 The delta depends on the CPU model GitHub picks for the runner. Over 40 nightly runs (Node 22.18,
 15 November to 23 December 2026) its median was about +6% on AMD EPYC 9V45, +15% on Intel Xeon

@@ -35,6 +35,10 @@ describe('a clustered app', () => {
         );
         const first = await waitForNumber(run, 'first');
         const second = await waitForNumber(run, 'second');
+        // Only the primary reads stdin: on Windows a worker that shares it may never start.
+        for (const name of ['first', 'second']) {
+          expect(run.stderr()).toContain(`${name} stdin ignored: true`);
+        }
         const sending = (): string[] =>
           phargusLines(run).filter((line) => line.includes('sending error groups'));
         await waitFor(

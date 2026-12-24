@@ -73,7 +73,9 @@ The agent's read grants above, plus:
 | `--allow-net`                 | Sending, on Node releases whose permission model has this flag |
 
 Without `--allow-worker` it prints one `[phargus] agent disabled: ...` line and the app runs on. The
-thread runs under the host's `--permission` and `--allow-*` flags.
+thread runs under the host's `--permission` and `--allow-*` flags. `NODE_OPTIONS` is passed on to it
+unchanged, so that permission flags in it hold there too, and a preload named in it then also runs in
+the thread; one named on the command line never does.
 
 ## Plugin runner (`@pharn-dev/phargus/plugin-runner`)
 

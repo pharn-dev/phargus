@@ -120,11 +120,16 @@ implemented. These are the design's inherent limits and the known gaps in what i
   of the same machine and can still slow the host through contention. Each analyzer worker may use
   up to its `resourceLimits` (default 512 MiB old generation, 64 MiB young generation).
 - **The observatory entry keeps one worker thread for the life of the process.** It has the same
-  `resourceLimits`, takes memory of its own (about 23 MiB of RSS more than the agent alone in an idle app, on Node 24 and
-  macOS) and shares the
+  `resourceLimits`, takes memory of its own (about 25 MiB of RSS more than the agent alone in an
+  idle app and about 35 MiB more under load, on Node 24 and macOS) and shares the
   machine's CPU. Your app's event loop pays for the agent, as in every mode, and for handing over a
   batch of lines, usually one a second. The benchmark's `observatory` variant measures it
   ([`bench/README.md`](../bench/README.md)).
+  On an Apple M2 with Node 24.13.1, in the rounds no other work disturbed, it cost between 3% less and
+  22% more CPU per request than agent-off (median +3% over 15-second cells, each with one send), against
+  +2% to +20% for the full agent: within the budget, and not told apart from the full agent there.
+  The thread reads a built file or source map of at most 8 MiB (`DEFAULT_MAX_IN_PROCESS_MAP_BYTES`;
+  `phargus serve` reads up to 32 MiB); a larger one leaves its frames unmapped.
 
 ## 2. In-process, so shared fate
 
@@ -162,6 +167,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   - An error passed to `captureError` in the same tick as `process.exit()` is lost, without a line.
     Await `close()` first.
   - Requests after the last sample (one a second by default) are not counted.
+  - `[phargus]` lines go to `process.stderr`, like the agent's own. When stderr is a pipe whose reader
+    is gone, such a line fails as the app's own writes there do: an uncaught `EPIPE` ends the process.
 - **Data is dropped, not queued without limit.** The agent's sample and span output lanes each
   hold `queueBound` lines (default 1024) and drop the oldest; the span buffer holds `spanBuffer`
   spans between ticks (`PHARGUS_SPAN_BUFFER`, default 1024; `0` records none). Above that many

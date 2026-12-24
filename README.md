@@ -721,25 +721,35 @@ and no second process. Nothing is written to stdout. Without a key it starts not
 on stderr. What it needs:
 
 - **Source maps next to the built files,** as your build writes them (`dist/server.js.map`), so that
-  frames name your source files.
+  frames name your source files. A built file or source map over 8 MiB leaves its frames unmapped
+  (`phargus serve` reads up to 32 MiB).
 - **The working directory at the root of the repository.** Frame paths are relative to it. Set
   `PHARGUS_REPO_ROOT` when the app starts elsewhere, and `PHARGUS_REPO_SUBDIR` in a monorepo (below).
 - **The commit,** from `PHARGUS_COMMIT` or a variable your platform sets
   ([Configuration](#configuration)).
 
 Load it with the `node` flag, not through `NODE_OPTIONS`, which would start it in `npm` too. When the
-process exits, also by a crash, the last errors and request counts are sent first, for at most 2 seconds.
-A signal that ends the process without a handler sends nothing more. In your own shutdown handler, wait
-for `close()`:
+process exits, also by a crash, the last errors are sent first, for at most 2 seconds, with the request
+counts up to the last sample (one a second).
+
+A container stop sends `SIGTERM`. Without a handler for it in your app, or for `SIGINT`, nothing more
+is sent: the handled errors and request counts of the last 10 seconds at most are lost. An uncaught
+error that ends the process is still sent, because the process then goes through its normal exit. In
+your own shutdown handler, stop accepting requests first, then wait for `close()`:
 
 ```js
 import { close } from '@pharn-dev/phargus/observatory';
 
-process.on('SIGTERM', async () => {
-  await close();
-  process.exit(0);
+// `server` is your app's HTTP server.
+process.on('SIGTERM', () => {
+  server.close(async () => {
+    await close();
+    process.exit(0);
+  });
 });
 ```
+
+`server.close()` waits for every open connection: end long-lived ones, such as WebSockets, yourself.
 
 **As a second process.** `phargus serve` sends the same, next to the live dashboard:
 

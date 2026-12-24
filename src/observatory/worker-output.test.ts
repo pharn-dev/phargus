@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ErrorRecord } from '../agent/error-record.js';
 import type { InProcessOutput } from '../agent/auto-start.js';
 import { FakeWorker } from './fixtures/fake-worker.js';
-import { NOT_SENT } from './protocol.js';
+import { NOT_SENT, SENT, type WorkerInput } from './protocol.js';
 import {
   CLOSE_TIMEOUT_MS,
   EXIT_FLUSH_MS,
@@ -71,6 +71,11 @@ function emitExit(): number {
   return performance.now() - before;
 }
 
+/** The worker is done before the exit asks, so `emitExit` does not block. */
+function alreadySent(worker: FakeWorker): void {
+  Atomics.store((worker.options.workerData as WorkerInput).done, 0, SENT);
+}
+
 describe('openWorkerOutput', () => {
   it('starts one unref-ed worker with heap limits and without the preloads', () => {
     vi.stubEnv('NODE_OPTIONS', '--import=./setup.mjs');
@@ -108,6 +113,26 @@ describe('openWorkerOutput', () => {
     expect(kept).toHaveLength(MAX_QUEUED_LINES);
     expect(kept[0]).toBe(total - MAX_QUEUED_LINES);
     expect(kept.at(-1)).toBe(total - 1);
+  });
+
+  it('says at the end how many lines were dropped, also when the rest was sent', () => {
+    const { output, worker } = open();
+    // One line is on its way and MAX_QUEUED_LINES wait, so 51 are dropped.
+    const total = 1 + MAX_QUEUED_LINES + 51;
+    for (let index = 0; index < total; index += 1) output.onUncaughtError(record(index));
+    alreadySent(worker);
+    emitExit();
+    expect(reports.slice(1)).toEqual([
+      "51 lines were dropped before the observatory's worker thread took them",
+    ]);
+  });
+
+  it('posts nothing after the end', () => {
+    const { output, worker } = open();
+    alreadySent(worker);
+    emitExit();
+    output.onUncaughtError(record(1));
+    expect(worker.posted).toEqual([{ end: true }]);
   });
 
   it('at exit posts what is queued and the end, waits at most EXIT_FLUSH_MS, and reports once', () => {
@@ -165,6 +190,7 @@ describe('openWorkerOutput', () => {
   it.each([
     ['error', new Error('out of memory'), 'failed: out of memory'],
     ['exit', 1, 'exited with code 1'],
+    ['messageerror', new Error('bad clone'), 'sent a message that could not be read: bad clone'],
   ] as const)('an early worker %s destroys the output with the reason', (event, value, reason) => {
     const { output, worker } = open();
     worker.emit(event, value);

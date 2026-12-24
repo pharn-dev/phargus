@@ -54,7 +54,7 @@ export function openWorkerOutput(
   const queue = createBoundedQueue<string>(MAX_QUEUED_LINES);
   let inFlight = false;
   let ended = false;
-  let dropReported = false;
+  let dropped = 0;
 
   const post = (message: ToWorker): void => {
     worker.postMessage(message);
@@ -65,11 +65,15 @@ export function openWorkerOutput(
     post({ lines: queue.take(MAX_QUEUED_LINES).join('') });
   };
   const add = (line: string): void => {
-    if (queue.push(line) !== undefined && !dropReported) {
-      dropReported = true;
-      report(
-        `warning: more than ${String(MAX_QUEUED_LINES)} lines wait for the observatory's worker thread; dropping the oldest`,
-      );
+    // Nothing follows the end (see ToWorker).
+    if (ended) return;
+    if (queue.push(line) !== undefined) {
+      dropped += 1;
+      if (dropped === 1) {
+        report(
+          `warning: more than ${String(MAX_QUEUED_LINES)} lines wait for the observatory's worker thread; dropping the oldest`,
+        );
+      }
     }
     if (!inFlight) postQueued();
   };
@@ -79,7 +83,12 @@ export function openWorkerOutput(
     postQueued();
     post({ end: true });
   };
-  const reportUnlessSent = (): void => {
+  const reportLosses = (): void => {
+    if (dropped > 0) {
+      report(
+        `${String(dropped)} lines were dropped before the observatory's worker thread took them`,
+      );
+    }
     if (Atomics.load(done, 0) !== SENT) {
       report('not every error and request count of the last seconds could be sent');
     }
@@ -88,7 +97,7 @@ export function openWorkerOutput(
   const onExit = (): void => {
     end();
     Atomics.wait(done, 0, PENDING, EXIT_FLUSH_MS);
-    reportUnlessSent();
+    reportLosses();
   };
 
   const destination = new Writable({
@@ -108,7 +117,7 @@ export function openWorkerOutput(
       timer.unref();
       worker.once('exit', () => {
         clearTimeout(timer);
-        reportUnlessSent();
+        reportLosses();
         callback();
       });
       end();
@@ -130,6 +139,9 @@ export function openWorkerOutput(
   worker.on('error', (error: unknown) => {
     // After the end, `exit` follows and the outcome in `done` is reported.
     if (!ended) fail(`failed: ${reasonOf(error)}`);
+  });
+  worker.on('messageerror', (error: unknown) => {
+    if (!ended) fail(`sent a message that could not be read: ${reasonOf(error)}`);
   });
   worker.on('exit', (code) => {
     process.off('exit', onExit);

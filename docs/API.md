@@ -1315,7 +1315,8 @@ PHARGUS_PHARN_KEY=<key> node --import @pharn-dev/phargus/observatory dist/server
 - `close` — `() => Promise<void>`: sends the errors and request counts seen so far, ends the worker
   thread and stops the agent; it takes about 5 seconds at most. It never rejects, and does nothing
   when the observatory is not running. Await it before `process.exit()` in a shutdown handler, and after
-  a `captureError` in the same tick as the exit: that error has not reached the thread yet
+  a `captureError` in the same tick as the exit: that error has not reached the thread yet. Requests after
+  the agent's last sample (one a second by default) are not counted, also when `close()` is awaited
 
 It exports no types.
 

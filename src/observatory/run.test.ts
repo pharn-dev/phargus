@@ -1,6 +1,6 @@
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MessageChannel } from 'node:worker_threads';
+import { MessageChannel, type MessagePort } from 'node:worker_threads';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, makeSample, tempDir } from '../../test/support.js';
 import type { ErrorRecord } from '../agent/error-record.js';
@@ -46,6 +46,7 @@ function writeBuild(): { root: string; file: string } {
 }
 
 type Running = {
+  port: MessagePort;
   post: (message: ToWorker) => void;
   taken: () => number;
   outcome: () => number;
@@ -75,6 +76,7 @@ async function run(settings: Partial<ObservatorySettings>): Promise<Running & { 
   );
   return {
     intake,
+    port: port2,
     post: (message) => port1.postMessage(message),
     taken: () => taken,
     outcome: () => Atomics.load(done, 0),
@@ -191,6 +193,18 @@ describe('runObservatory', () => {
     expect(running.exit.mock.calls).toEqual([[1]]);
     expect(stderr).toEqual([
       '[phargus] the observatory stopped: pharn: key must be 1 to 512 visible ASCII characters\n',
+    ]);
+  });
+
+  it('stops with code 1 when a message cannot be read, also while it waits for lines', async () => {
+    const running = await run({});
+    running.port.emit('messageerror', new Error('bad clone'));
+    await running.ended;
+    expect(running.outcome()).toBe(NOT_SENT);
+    expect(running.exit.mock.calls).toEqual([[1]]);
+    // The first line says what is sent, and where.
+    expect(stderr.slice(1)).toEqual([
+      '[phargus] the observatory stopped: a message could not be read: bad clone\n',
     ]);
   });
 });
