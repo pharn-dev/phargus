@@ -56,7 +56,7 @@ export type OtlpBatchQueue<T> = {
   readonly exportedItems: number;
   /** Batches a 2xx answer accepted with a populated `partialSuccess`; never retried. */
   readonly partialBatches: number;
-  /** Spans or data points the endpoint rejected in those answers, as it counted them. */
+  /** Spans, data points or log records the endpoint rejected in those answers, as it counted them. */
   readonly rejectedItems: number;
   /** Items in a failed request, or items that could not be encoded or compressed. */
   readonly failedItems: number;
@@ -264,7 +264,7 @@ export function createOtlpBatchQueue<T>(options: OtlpBatchQueueOptions<T>): Otlp
         rejectedItems += result.rejected;
         report(
           new Error(
-            `OTLP export to ${target.origin}: the endpoint accepted a batch of ${String(entries.length)} item(s) with a partial success and rejected ${String(result.rejected)} span(s) or data point(s)`,
+            `OTLP export to ${target.origin}: the endpoint accepted a batch of ${String(entries.length)} item(s) with a partial success and rejected ${String(result.rejected)} span(s), data point(s) or log record(s)`,
           ),
         );
         return;

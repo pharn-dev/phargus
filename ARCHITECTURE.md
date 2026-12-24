@@ -236,7 +236,8 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
   Node.js client of pharn-observatory:
   [`docs/decisions/0003-OBSERVATORY-CLIENT.md`](./docs/decisions/0003-OBSERVATORY-CLIENT.md)): payload
   builder, sender and collector listener. Node core and this package's own files only (it reuses
-  the collector's error signature and request helpers); an ESLint rule enforces this. The agent never
+  the collector's error signature and request helpers, and `src/otel`'s batch queue for the redacted
+  error messages, `content-exporter.ts`, off by default); an ESLint rule enforces this. The agent never
   imports it, and a test reads the built agent to prove it holds no code that opens a connection.
 - `src/express` (`@pharn-dev/phargus/express`) — the opt-in Express middlewares. Imports agent files
   only, never Express or its types; an ESLint rule enforces this. The agent never imports it.

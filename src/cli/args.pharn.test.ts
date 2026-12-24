@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseServeArgs, type ServeOptions } from './args.js';
+import { parseServeArgs, UsageError, type ServeOptions } from './args.js';
 import { USAGE } from './usage.js';
 
 // CORE-524: `phargus serve` reads the pharn.dev key and address from the environment, as it reads
@@ -42,5 +42,76 @@ describe('phargus serve: the pharn.dev link settings', () => {
     expect(USAGE).toContain('PHARGUS_PHARN_URL');
     expect(USAGE).toContain('PHARGUS_PHARN_SCHEMA_VERSION');
     expect(USAGE).toContain('pharn.dropped');
+    for (const name of [
+      'PHARGUS_PHARN_MESSAGES',
+      'PHARGUS_PHARN_CONTENT_URL',
+      'pharn.messagesSent',
+      'pharn.messagesDropped',
+    ]) {
+      expect(USAGE).toContain(name);
+    }
+  });
+});
+
+describe('phargus serve: the switch for redacted error messages (CORE-1136)', () => {
+  const URL_SET = { PHARGUS_PHARN_CONTENT_URL: 'https://content.example/v1/logs' };
+  const ALL = { PHARGUS_PHARN_KEY: 'test-key', ...URL_SET };
+  const contentUrl = (env: NodeJS.ProcessEnv): string | undefined =>
+    serveOptions(['serve'], env).pharnContentUrl;
+
+  it('is off without the switch, and an address alone does nothing, not even a bad one', () => {
+    expect(contentUrl(ALL)).toBeUndefined();
+    for (const value of ['', '0', 'false']) {
+      expect(contentUrl({ ...ALL, PHARGUS_PHARN_MESSAGES: value })).toBeUndefined();
+    }
+    expect(contentUrl({ PHARGUS_PHARN_CONTENT_URL: 'not a url' })).toBeUndefined();
+  });
+
+  it('gives the address as it is with the switch on', () => {
+    for (const value of ['1', 'true']) {
+      expect(contentUrl({ ...ALL, PHARGUS_PHARN_MESSAGES: value })).toBe(
+        'https://content.example/v1/logs',
+      );
+    }
+    const loopback = 'http://127.0.0.1:9/any/path?x=1';
+    expect(
+      contentUrl({ ...ALL, PHARGUS_PHARN_MESSAGES: '1', PHARGUS_PHARN_CONTENT_URL: loopback }),
+    ).toBe(loopback);
+  });
+
+  it('refuses any other switch value, a missing key and a missing or bad address, never quoting it', () => {
+    const refusal = (env: NodeJS.ProcessEnv): string => {
+      try {
+        contentUrl(env);
+      } catch (error) {
+        expect(error).toBeInstanceOf(UsageError);
+        return (error as Error).message;
+      }
+      throw new Error('expected a usage error');
+    };
+    expect(refusal({ ...ALL, PHARGUS_PHARN_MESSAGES: 'yes' })).toBe(
+      'PHARGUS_PHARN_MESSAGES must be 1, true, 0 or false',
+    );
+    for (const key of [undefined, '']) {
+      expect(refusal({ ...ALL, PHARGUS_PHARN_KEY: key, PHARGUS_PHARN_MESSAGES: '1' })).toBe(
+        'PHARGUS_PHARN_MESSAGES needs a pharn.dev key: set PHARGUS_PHARN_KEY',
+      );
+    }
+    for (const url of [
+      undefined,
+      '',
+      'content.example/v1/logs',
+      'http://content.example/v1/logs',
+      'ftp://127.0.0.1/',
+      'https://user:pw@content.example/',
+    ]) {
+      expect(refusal({ ...ALL, PHARGUS_PHARN_MESSAGES: '1', PHARGUS_PHARN_CONTENT_URL: url })).toBe(
+        'PHARGUS_PHARN_MESSAGES needs an address: set PHARGUS_PHARN_CONTENT_URL to an https: URL, or http: to a loopback host, without a username or password',
+      );
+    }
+  });
+
+  it('takes no flag for it', () => {
+    expect(() => parseServeArgs(['serve', '--pharn-messages'], {})).toThrow(/pharn-messages/);
   });
 });

@@ -56,14 +56,17 @@ export type PharnSender = {
   send(payload: PharnPayload | PharnPayloadV2, signal?: AbortSignal): Promise<PharnSendResult>;
 };
 
+/** What a sender needs, checked. `url` and `key` go into a request, never into a message. */
+type CheckedSenderOptions = { key: string; url: string; origin: string; timeoutMs: number };
+
 /**
- * One request sender for the pharn.dev link, used by the collector listener and usable in-process
- * (for example from a serverless error hook, handing the promise to the platform's `waitUntil`).
- * Once the options are accepted, this process counts as having a key: every OTLP exporter in it
- * (`src/otel`) sends its `metadata` profile from its next batch on. Throws a TypeError or RangeError
- * for a bad option, naming the option but never its value.
+ * Checks a sender's options, with `address` as the URL, and marks this process as having a key (`src/shared/pharn-key.ts`).
+ * Throws a TypeError or RangeError that names the option but never its value.
  */
-export function createPharnSender(options: PharnSenderOptions): PharnSender {
+export function checkSenderOptions(
+  options: PharnSenderOptions,
+  address: string,
+): CheckedSenderOptions {
   const { key } = options;
   if (typeof key !== 'string' || !KEY_PATTERN.test(key)) {
     throw new TypeError('pharn: key must be 1 to 512 visible ASCII characters');
@@ -74,7 +77,7 @@ export function createPharnSender(options: PharnSenderOptions): PharnSender {
   }
   let parsed: URL;
   try {
-    parsed = new URL(options.url ?? DEFAULT_PHARN_URL);
+    parsed = new URL(address);
   } catch (error) {
     throw new TypeError('pharn: url is not a valid URL', { cause: error });
   }
@@ -83,8 +86,21 @@ export function createPharnSender(options: PharnSenderOptions): PharnSender {
     throw new TypeError('pharn: url must be https:, or http: to a loopback host');
   }
   markPharnKey();
-  const url = parsed.href;
-  const origin = parsed.origin;
+  return { key, url: parsed.href, origin: parsed.origin, timeoutMs };
+}
+
+/**
+ * One request sender for the pharn.dev link, used by the collector listener and usable in-process
+ * (for example from a serverless error hook, handing the promise to the platform's `waitUntil`).
+ * Once the options are accepted, this process counts as having a key: every OTLP exporter in it
+ * (`src/otel`) sends its `metadata` profile from its next batch on. Throws a TypeError or RangeError
+ * for a bad option, naming the option but never its value.
+ */
+export function createPharnSender(options: PharnSenderOptions): PharnSender {
+  const { key, url, origin, timeoutMs } = checkSenderOptions(
+    options,
+    options.url ?? DEFAULT_PHARN_URL,
+  );
   const headers: [string, string][] = [
     ['authorization', `Bearer ${key}`],
     ['content-type', 'application/json'],

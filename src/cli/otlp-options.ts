@@ -14,6 +14,8 @@ const HEADERS_VARIABLE = 'OTEL_EXPORTER_OTLP_HEADERS';
 const OBSERVATORY_FLAG = '--otlp-observatory';
 const OBSERVATORY_VARIABLE = 'PHARGUS_OBSERVATORY';
 const OBSERVATORY_URL_VARIABLE = 'PHARGUS_OBSERVATORY_URL';
+const MESSAGES_VARIABLE = 'PHARGUS_PHARN_MESSAGES';
+const CONTENT_URL_VARIABLE = 'PHARGUS_PHARN_CONTENT_URL';
 
 /** The one place `phargus serve` sends OTLP to. */
 export type OtlpDestination = {
@@ -76,10 +78,29 @@ export function parseOtlpHeaders(text: string): Record<string, string> {
 }
 
 /** True for `1` or `true`, false when unset, empty, `0` or `false`. */
-function parseObservatoryVariable(value: string | undefined): boolean {
+function parseSwitch(name: string, value: string | undefined): boolean {
   if (value === '1' || value === 'true') return true;
   if (value === undefined || value === '' || value === '0' || value === 'false') return false;
-  throw new UsageError(`${OBSERVATORY_VARIABLE} must be 1, true, 0 or false`);
+  throw new UsageError(`${name} must be 1, true, 0 or false`);
+}
+
+/**
+ * Where `phargus serve` posts redacted error messages (CORE-1136), or undefined (nowhere) unless
+ * `PHARGUS_PHARN_MESSAGES` is on: an address alone turns nothing on. The switch needs a pharn.dev key
+ * and an address, which has no default. Throws a UsageError that names the setting, never its value.
+ */
+export function resolveContentUrl(env: NodeJS.ProcessEnv): string | undefined {
+  if (!parseSwitch(MESSAGES_VARIABLE, env[MESSAGES_VARIABLE])) return undefined;
+  if (!env[PHARN_KEY_VARIABLE]) {
+    throw new UsageError(`${MESSAGES_VARIABLE} needs a pharn.dev key: set ${PHARN_KEY_VARIABLE}`);
+  }
+  const url = parseUrl(env[CONTENT_URL_VARIABLE] ?? '');
+  if (url === undefined || !isHttpsOrLoopback(url)) {
+    throw new UsageError(
+      `${MESSAGES_VARIABLE} needs an address: set ${CONTENT_URL_VARIABLE} to an https: URL, or http: to a loopback host, without a username or password`,
+    );
+  }
+  return url.href;
 }
 
 /**
@@ -101,7 +122,7 @@ export function resolveOtlpDestination(
   // An empty variable counts as unset.
   const variableEndpoint = env[ENDPOINT_VARIABLE] || undefined;
 
-  if (flags.observatory || parseObservatoryVariable(env[OBSERVATORY_VARIABLE])) {
+  if (flags.observatory || parseSwitch(OBSERVATORY_VARIABLE, env[OBSERVATORY_VARIABLE])) {
     const source = flags.observatory ? OBSERVATORY_FLAG : OBSERVATORY_VARIABLE;
     if (flags.endpoint !== undefined) {
       const turnOff = flags.observatory

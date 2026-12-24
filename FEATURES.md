@@ -223,6 +223,10 @@ Status legend:
   reports the error it throws, and `reportError(error)` reports one the handler caught; the request is
   waited for before the handler returns, by the wrapper where there is one, since the instance is
   frozen then (CORE-1152).
+- ✅ Redacted error messages, off by default: with `PHARGUS_PHARN_MESSAGES=1`, a key and
+  `PHARGUS_PHARN_CONTENT_URL`, `phargus serve` sends at most one message per error group every 10 s to
+  that address, as OTLP log records with the group's signature and commit. Known secrets and long
+  numbers are masked, other identifiers become HMAC ids (CORE-1136).
 
 ## 5. Dashboard
 

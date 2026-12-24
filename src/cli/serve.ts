@@ -9,7 +9,12 @@ import {
   type SymbolizeErrorFrames,
 } from '../collector/index.js';
 import { createDashboardServer, type DashboardServer } from '../dashboard/index.js';
-import { createPharnExporter, type PharnExporter } from '../pharn/index.js';
+import {
+  createPharnContentExporter,
+  createPharnExporter,
+  type PharnContentExporter,
+  type PharnExporter,
+} from '../pharn/index.js';
 import { repoSubdirPrefixer } from '../shared/repo-subdir.js';
 import type { ServeOptions } from './args.js';
 import { openInput, type OpenedInput } from './input.js';
@@ -122,6 +127,8 @@ export async function runServe(
 
   // The pharn.dev link exists only when a key is set: without one, nothing here can send.
   let pharn: PharnExporter | undefined;
+  // Redacted error messages go apart from it, and only with PHARGUS_PHARN_MESSAGES on (CORE-1136).
+  let messages: PharnContentExporter | undefined;
   if (options.pharnKey !== undefined) {
     try {
       pharn = createPharnExporter({
@@ -133,6 +140,13 @@ export async function runServe(
           : { schemaVersion: Number(options.pharnSchemaVersion) as 1 | 2 }),
         onError: (error) => write(error.message),
       });
+      if (options.pharnContentUrl !== undefined) {
+        messages = createPharnContentExporter({
+          key: options.pharnKey,
+          url: options.pharnContentUrl,
+          onError: (error) => write(error.message),
+        });
+      }
     } catch (error) {
       // The message names the option, never the key or the address.
       write(
@@ -149,7 +163,7 @@ export async function runServe(
       otlp = openOtlp(options.otlp, write);
     } catch (error) {
       write(otlpProblem(options.otlp, error));
-      await pharn?.close();
+      await Promise.allSettled([pharn?.close(), messages?.close()]);
       return 2;
     }
   }
@@ -159,7 +173,7 @@ export async function runServe(
     input = await openInput(options.input, io.stdin);
   } catch (error) {
     write(describeError(error, debug));
-    await Promise.allSettled([pharn?.close(), otlp?.close()]);
+    await Promise.allSettled([pharn?.close(), messages?.close(), otlp?.close()]);
     return 1;
   }
 
@@ -169,7 +183,7 @@ export async function runServe(
       rules = await openRules(options.rules);
     } catch (error) {
       write(`cannot use --rules: ${oneLine(describeError(error, false))}`);
-      await Promise.allSettled([input.close(), pharn?.close(), otlp?.close()]);
+      await Promise.allSettled([input.close(), pharn?.close(), messages?.close(), otlp?.close()]);
       return 2;
     }
   }
@@ -201,6 +215,9 @@ export async function runServe(
   collector.subscribe({ alert: (alert) => write(formatAlert(alert)) });
   if (pharn !== undefined) {
     collector.subscribe(pharn.listener);
+  }
+  if (messages !== undefined) {
+    collector.subscribe(messages.listener);
   }
   for (const listener of otlp?.listeners ?? []) {
     collector.subscribe(listener);
@@ -239,6 +256,7 @@ export async function runServe(
       symbolizer?.close(),
       rules?.close(),
       pharn?.close(),
+      messages?.close(),
       otlp?.close(),
     ]);
     return 1;
@@ -272,6 +290,9 @@ export async function runServe(
             ruleSkippedWindows: collector.rules.skippedWindows,
           }),
       ...(pharn === undefined ? {} : { pharnDropped: pharn.dropped }),
+      ...(messages === undefined
+        ? {}
+        : { messagesSent: messages.sent, messagesDropped: messages.dropped }),
       ...(otlp === undefined ? {} : { otlpSent: otlp.sent, otlpDropped: otlp.dropped }),
     });
   };
@@ -289,6 +310,11 @@ export async function runServe(
         'warning: PHARGUS_PHARN_KEY is set without --repo-root (or PHARGUS_REPO_ROOT): error frames are sent with no file or line, so pharn.dev cannot match an error to the commit or pull request that caused it, or to a fix run',
       );
     }
+  }
+  if (messages !== undefined) {
+    write(
+      `sending redacted error messages to ${messages.origin} (PHARGUS_PHARN_MESSAGES is on): at most one per error group every 10 s, from an app run with PHARGUS_ERROR_MESSAGES=1`,
+    );
   }
   if (options.otlp !== undefined) {
     write(otlpLine(options.otlp));
@@ -351,6 +377,7 @@ export async function runServe(
     // Together: each may take 2 s, and one after the other could pass SHUTDOWN_TIMEOUT_MS.
     await Promise.all([
       closeStep('pharn.dev link', () => pharn?.close() ?? Promise.resolve()),
+      closeStep('error messages', () => messages?.close() ?? Promise.resolve()),
       closeStep('OTLP export', () => otlp?.close() ?? Promise.resolve()),
     ]);
     write(counts());

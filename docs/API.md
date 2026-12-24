@@ -997,7 +997,7 @@ sent unless you create it with a key. The rules (off by default, what may and ma
 [`schema/production-errors.v1.json`](./schema/production-errors.v1.json) or, with schema version 2,
 [`schema/production-errors.v2.json`](./schema/production-errors.v2.json). This entry point is
 separate from the agent's: `@pharn-dev/phargus/agent` holds no code that opens a connection (a test
-reads the built agent files to prove it). A key passed to `createPharnExporter`, `createPharnSender`,
+reads the built agent files to prove it). A key passed to `createPharnExporter`, `createPharnContentExporter`, `createPharnSender`,
 `reportNextError`, `reportError` or `wrapHandler` also makes every OTLP exporter in the process use its
 [`metadata` profile](#pharn-devphargusotel).
 
@@ -1007,6 +1007,8 @@ reads the built agent files to prove it). A key passed to `createPharnExporter`,
 - `buildPharnPayload` — builds the version 1 request body for error groups, from an allow-list of fields
 - `countRequest` — counts one request a serverless function instance serves, so its commit has an
   error rate; sent with the next error, or on its own at most once a minute
+- `createPharnContentExporter` — creates the collector listener that sends redacted error messages,
+  apart from the error groups
 - `createPharnExporter` — creates the collector listener that sends each interval's error groups
 - `createPharnSender` — creates a sender that POSTs one body, for use inside the app's own process
 - `reportError` — reports one error from any serverless function (AWS Lambda first); its promise
@@ -1021,6 +1023,9 @@ reads the built agent files to prove it). A key passed to `createPharnExporter`,
 
 - `ErrorReporterOptions` — options for `reportError` and `wrapHandler`
 - `PharnError` — what a group sends from an error: `class`, `code`, `origin`, `frames`, `commit`
+- `PharnContentExporter` — the message exporter: `listener`, `origin`, `sent`, `dropped`, `flush()`,
+  `close()`
+- `PharnContentExporterOptions` — options for `createPharnContentExporter`
 - `PharnExporter` — the exporter: `listener`, `origin`, `sent`, `dropped`, `noInAppFrames`,
   `flush()`, `close()`
 - `PharnExporterOptions` — options for `createPharnExporter`
@@ -1159,7 +1164,9 @@ object:
   in at least two places, that are not words and numbers such as `Base64ToUtf8ConversionError`) is
   treated as outside its grammar. The check does not cover frame paths.
 - The message, the stack text, `causes`, `traceId`, `pid`, `route`, request paths, variable values and an
-  environment name are never sent: they are not on the allow-list, whatever `PHARGUS_ERROR_MESSAGES` says.
+  environment name are never sent in this body: they are not on the allow-list, whatever
+  `PHARGUS_ERROR_MESSAGES` says. A redacted message leaves only on a path of its own
+  ("Redacted error messages" below).
   The signature's `flags` are not sent either; a receiver can tell an `unmapped` frame from the
   frame itself.
 - `traffic` (optional) holds, per commit, counts only: `requests`, the HTTP requests served by every
@@ -1187,6 +1194,92 @@ object:
   (an older agent, an error written before the header line) or when it is not three numbers (a nightly
   build), never replaced by the sender's. An exporter that reads a header line with another version
   sends what it holds first, so no body mixes two.
+
+**Redacted error messages (off by default).** `createPharnContentExporter(options)` returns a
+`PharnContentExporter`; subscribe and close it like `createPharnExporter`'s. It sends the messages the
+collector has, so the app must run with `PHARGUS_ERROR_MESSAGES=1`. `phargus serve` creates one only with
+`PHARGUS_PHARN_MESSAGES=1` (or `true`), `PHARGUS_PHARN_KEY` and `PHARGUS_PHARN_CONTENT_URL` all set. The
+switch without a key or a usable address exits 2; the address alone does nothing. It then prints one
+line at start and adds `pharn.messagesSent` and `pharn.messagesDropped` to the `counts:` line.
+
+- `key` (required) — sent as `Authorization: Bearer <key>`, and the key of the ids below.
+- `url` (required) — the full address to post to; there is no default. `https:`, or `http:` to a
+  loopback host, without a username or password.
+- `timeoutMs` — per-request timeout (default 10000).
+- `onError(error)` — as for `createPharnExporter`.
+
+The first message of each group (signature and commit) in 10 s is redacted and queued; its repeats are
+skipped and not counted. At most 100 groups are taken per 10 s. What is queued leaves every 10 s, up to
+100 messages in one request, one request at a time, with 2 more attempts after a network error, a
+timeout, a 429, 502, 503 or 504. The queue holds 1000 messages and drops the oldest; `close()` waits at
+most 2 s. `sent` counts the messages of requests the endpoint accepted whole. `dropped` counts those not
+delivered: past the 100 groups, of an error the payload above cannot carry, dropped from the queue, in a
+failed request, or rejected by the endpoint in a partial success.
+
+The body is OTLP/HTTP JSON logs, not compressed, with these fields only and one `resourceLogs` entry per
+message. `phargus.error.signature`, `exception.type` and the commit are the `signature`, `class` and
+`commit` of the group; `attributes` of the resource is `[]` without a commit:
+
+```json
+{
+  "resourceLogs": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "vcs.ref.head.revision",
+            "value": { "stringValue": "0123456789abcdef0123456789abcdef01234567" }
+          }
+        ]
+      },
+      "scopeLogs": [
+        {
+          "scope": { "name": "phargus" },
+          "logRecords": [
+            {
+              "timeUnixNano": "1795000000000000000",
+              "severityNumber": 17,
+              "severityText": "ERROR",
+              "attributes": [
+                { "key": "exception.type", "value": { "stringValue": "Error" } },
+                {
+                  "key": "exception.message",
+                  "value": { "stringValue": "connect ECONNREFUSED [id:3f9a1c0b7e52]" }
+                },
+                {
+                  "key": "phargus.error.signature",
+                  "value": { "stringValue": "v1:…64 hex digits…" }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+Redaction reads the first 512 characters of a message (its last word is left out when the message is
+that long) and applies these rules in order:
+
+1. A PEM private key, the rest of the line after `authorization:` or `cookie:` (also `set-cookie`,
+   `proxy-authorization`), the word after `Bearer` or `Basic`, and a URL with a username or password
+   become `[secret]`.
+2. So does the value after a label such as `password`, `secret`, `token`, `api key`, `credentials`,
+   `session`, `signature`, `pin` or `otp` and a `:`, `=` or `=>`: a quoted value whole, any other up to
+   the next space.
+3. Nine or more digits, in a row or in groups, become `[number]`.
+4. A word that starts like a known key (`sk-`, `ghp_`, `AKIA`, `eyJ` and others) or looks like a random
+   token becomes `[secret]`.
+5. A word of letters (with `_ $ # . -`, up to 40 characters) and a number of up to 5 digits, also with a
+   fraction, `%` or a unit such as `ms` or `MB`, stay.
+6. Every other word becomes `[id:…]`: the first 12 hex digits of its HMAC-SHA256 with `key`. The same
+   value has the same id under one key, so an email address, an IP address or a UUID can be followed
+   from one error to another without being shown.
+
+The result is cut to 1024 characters. Redaction is best effort; what it lets through, and what it masks
+without need, is in [`LIMITS.md`](./LIMITS.md) §6.
 
 **`createPharnSender({ key, url?, timeoutMs? })`** sends one body with `send(payload, signal?)`:
 one POST, no retry, no redirect followed, and a promise that never rejects and resolves with

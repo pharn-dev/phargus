@@ -666,12 +666,13 @@ implemented. These are the design's inherent limits and the known gaps in what i
   reverse proxy. The token gate stops casual access, not a network attacker. The session cookie is
   never marked `Secure`, because the dashboard itself always serves plain HTTP; a TLS-terminating
   proxy in front of it does not change that.
-- **There is no redaction step.** Phargus records method, the first 256 characters of the path
+- **What is recorded is not redacted.** Phargus records method, the first 256 characters of the path
   as requested (no query string), status and timing, and nothing else from a request. A secret in a
   path segment is recorded as is. The OTLP exporters' `metadata` profile sends no path.
 - **Error messages are off by default, frames are not.** An `error` line never carries the error's
   message unless `PHARGUS_ERROR_MESSAGES=1`, since a message can hold user data; with it on, the
-  message (cut to 1024 characters) reaches the output, the collector's windows and the dashboard.
+  message (cut to 1024 characters) reaches the output, the collector's windows and the dashboard, as
+  it is. It is redacted only on its way to a content endpoint, off by default (section 6).
   The class name, the `code` (only letters, digits and `_`) and the frames' file paths and function
   names are always recorded, so a file path that holds a secret is recorded as is.
 - **Sandboxed rules are limited, not safe.** `isolated-vm` constrains memory, time, result size and
@@ -751,12 +752,13 @@ implemented. These are the design's inherent limits and the known gaps in what i
 The link to pharn.dev (`@pharn-dev/phargus/pharn`, or `phargus serve` or
 `@pharn-dev/phargus/observatory` with `PHARGUS_PHARN_KEY`) is
 decided in [`decisions/0001-PHARN-DEV-LINK.md`](./decisions/0001-PHARN-DEV-LINK.md). It is off
-until a key is set, and it sends error locations and request counts only. Metrics and traces go to
+until a key is set, and it sends error locations and request counts only. Redacted error messages go
+apart from it, only with `PHARGUS_PHARN_MESSAGES` on (the last item of this section). Metrics and traces go to
 pharn.dev only over OTLP (section 2): with `phargus serve --otlp-observatory` or
 `PHARGUS_OBSERVATORY=1`, or when an OTLP endpoint names pharn.dev. So by design the link cannot tell
 some things:
 
-- **Errors that differ only by message look like one error.** The message is never sent, so two
+- **Errors that differ only by message look like one error.** The link never sends the message, so two
   errors with the same class, code and frames are the same error to the receiver.
 - **No grouping by route.** The request path, the query and the `route` template are never sent,
   so the receiver cannot say which endpoint an error came from, only which code raised it.
@@ -834,6 +836,19 @@ some things:
 - **Per-commit request counts are counts, not traces** (from phase 3). Requests an older agent
   dropped the spans of are sent as their own count, so an error rate per commit is a bound, not an
   exact figure, whenever that count is above 0.
+- **Redaction of error messages is best effort** (`PHARGUS_PHARN_MESSAGES`, off by default). It works on
+  the shape of words, and knows no names.
+  - Sent as they are: names of people and places; user names, host names and secrets made of letters
+    only, when no label (`password:`) or known prefix marks them, and the second and later words of a
+    labelled value without quotes; numbers of up to 5 digits, so a PIN or a postcode; and user text an
+    error quotes, such as a JSON parse error, when it is plain words.
+  - An id (`[id:…]`) is a pseudonym, not anonymous: whoever holds the key can confirm a guessed email or
+    IP address.
+  - Masked without need: `utf8`, `P2002`, `application/json`, versions, dates and file paths become ids,
+    and a long hex id becomes `[secret]`, so two of them cannot be told apart.
+  - At most one message per error group every 10 s leaves, the first one, and it stands for the others.
+  - Only `phargus serve` (or `createPharnContentExporter` on a collector of your own) sends messages. The
+    observatory entry, `reportNextError`, `reportError` and `wrapHandler` never do.
 
 ## 7. Serverless platforms
 
