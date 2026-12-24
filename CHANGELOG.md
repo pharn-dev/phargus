@@ -32,7 +32,7 @@ All notable changes to Phargus are recorded here. The format follows
   `@hono/node-server` (CORE-1578). It reports each error as `captureError` does, records the matched
   route's template (`/users/:id`) as `route` on the failed request's span and error, then answers with
   your handler or as Hono does by default. You pass it `routePath` from `hono/route`. Hono is not a
-  dependency. CI tests Hono 5.
+  dependency. CI tests Hono 5; Hono 4.13.28 and 4.9.9 were checked by hand.
 
 ### Changed
 

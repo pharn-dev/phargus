@@ -43,12 +43,18 @@ export function errorHandler<E extends Error, C extends HonoContext>(
     } else {
       // Read now: Hono 5 sets it back to the middleware around the handler before the span is written.
       const { routeIndex } = c.req;
-      // The route that threw, or, when that is a middleware pattern (`/api/*`), the last one matched.
-      recordRoute(request, () =>
-        [routeIndex, -1]
-          .map((index) => routePath(c as never, index))
-          .find((path) => !path.endsWith('*')),
-      );
+      recordRoute(request, () => {
+        // The route that threw, or, when that is a middleware pattern (`/api/*`), the first after it
+        // that is not. Past the last route `routePath` gives '', which the agent takes for no route.
+        // Bounded: Hono before 4.9.9 ignores the index and would give the same pattern forever.
+        for (let index = routeIndex; index < routeIndex + 100; index += 1) {
+          const path = routePath(c as never, index);
+          if (!path.endsWith('*')) {
+            return path;
+          }
+        }
+        return undefined;
+      });
       captureRequestError(error, request);
     }
     return handler(error, c);

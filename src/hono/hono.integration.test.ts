@@ -205,12 +205,43 @@ describe('AC-3: a middleware pattern is not taken for the route', () => {
     expectOneError(await run(api, '/api/posts/42'), '/api/posts/:id');
   });
 
+  it('so it does when middleware on a pattern without a star ran before it', async () => {
+    const api = app('never');
+    api.use('/api/:kind/:id', async (_c, next) => {
+      await next();
+    });
+    api.get('/api/posts/:id', fail);
+    expectOneError(await run(api, '/api/posts/42'), '/api/posts/:id');
+  });
+
   for (const when of ['before', 'after'] as const) {
     it(`the middleware's own error, thrown ${when} the handler, has the handler's template`, async () => {
       const api = app(when).get('/api/posts/:id', (c) => c.text('ok'));
       expectOneError(await run(api, '/api/posts/42'), '/api/posts/:id');
     });
   }
+
+  it("the middleware's error has the template of the first matching route, not of a later one", async () => {
+    const api = app('before').get('/api/users/me', (c) => c.text('me'));
+    api.get('/api/users/:id', (c) => c.text('user'));
+    expectOneError(await run(api, '/api/users/me'), '/api/users/me');
+  });
+
+  it("the middleware's error has the handler's template when a catch-all route is registered last", async () => {
+    const api = app('before').get('/api/posts/:id', (c) => c.text('ok'));
+    api.get('*', (c) => c.text('spa'));
+    expectOneError(await run(api, '/api/posts/42'), '/api/posts/:id');
+  });
+
+  it("the middleware's error has no route when routePath ignores the index, as before Hono 4.9.9", async () => {
+    const api = app('before').get('/api/posts/:id', (c) => c.text('ok'));
+    api.onError(errorHandler((c: Parameters<typeof routePath>[0]) => routePath(c)));
+    expectOneError(await run(api, '/api/posts/42'), undefined);
+  });
+
+  it('an error of a route declared with a wildcard has no route', async () => {
+    expectOneError(await run(app('never').get('/files/*', fail), '/files/s3cret'), undefined);
+  });
 
   it('an error on a path no route matches has no route', async () => {
     expectOneError(await run(app('before'), '/api/s3cret'), undefined);

@@ -1481,9 +1481,12 @@ app.onError(errorHandler(routePath));
 serve(app);
 ```
 
-**Placement.** Call `app.onError` once, on the app you serve; Hono keeps only the last handler. An app
-mounted with `app.route()` that has an `onError` of its own answers its errors there, so use
-`errorHandler` there too.
+**Placement.** Call `app.onError` once, on the app you serve; Hono keeps only the last handler. It also
+gets the errors of the apps mounted with `app.route()`, except of one that has an `onError` of its own:
+Hono answers that app's errors there. Wrap that handler too:
+`sub.onError(errorHandler(routePath, itsHandler))`. Do not add one to a mounted app that has none: Hono
+would then answer its errors there, with its default answer, and no longer in the handler of the app you
+serve.
 
 **Errors.** Each error Hono passes to `onError`, from a handler or from middleware, gives one `error` line
 with origin `handled`, the request's `traceId` and its `route`. The response does not change: an
@@ -1494,6 +1497,27 @@ and the same error object once per request or `runWithTrace` call. An `HTTPExcep
 reported too and shares the 10 lines a second, so a burst of bad requests can push out a 500 (counted in
 `dropped.errors`).
 
+To leave those out, register this instead:
+
+```js
+import { HTTPException } from 'hono/http-exception';
+
+const report = errorHandler(routePath); // or errorHandler(routePath, yourHandler)
+
+app.onError((error, c) => {
+  if (!(error instanceof HTTPException) || error.status >= 500) {
+    return report(error, c);
+  }
+  // With a handler of your own: return yourHandler(error, c);
+  const response = error.getResponse();
+  return c.newResponse(response.body, response);
+});
+```
+
+The last two lines are Hono's default answer. `error.getResponse()` alone is not: it leaves out the
+headers your code set with `c.header()` before the error. The span of a request left out this way has no
+`route`.
+
 The request is found in `c.env.incoming`, where `@hono/node-server` puts it. Without it (`app.request()` in
 a test, or a `fetch` of your own that does not pass `env` on) the error is reported without a `route`.
 
@@ -1501,20 +1525,25 @@ a test, or a `fetch` of your own that does not pass `env` on) the error is repor
 paths of `app.route()` and `basePath()` before it, cut to 256 characters. Only a request that fails gets
 one: the spans of other requests have no `route`, so request times per route cover failed requests only.
 
-| Case                                                                           | `route`                                         |
-| ------------------------------------------------------------------------------ | ----------------------------------------------- |
-| `app.get('/users/:id')`                                                        | `/users/:id`                                    |
-| `app.route('/users/:userId', orders)` with `orders.get('/orders/:orderId')`    | `/users/:userId/orders/:orderId`                |
-| `app.get('/posts/:id?')`, `app.get('/posts/:id{[0-9]+}')`                      | as declared                                     |
-| The handler throws, with middleware on `/api/*` around it                      | the handler's                                   |
-| Middleware on `/api/*` throws                                                  | that of the last route that matched the request |
-| No route matched, or the pattern above ends in `*` (`app.get('/files/*')` too) | absent                                          |
+| Case                                                                           | `route`                                                   |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `app.get('/users/:id')`                                                        | `/users/:id`                                              |
+| `app.route('/users/:userId', orders)` with `orders.get('/orders/:orderId')`    | `/users/:userId/orders/:orderId`                          |
+| `app.get('/posts/:id?')`, `app.get('/posts/:id{[0-9]+}')`                      | as declared                                               |
+| The handler throws, with middleware on `/api/*` around it                      | the handler's                                             |
+| Middleware on `/api/*` throws                                                  | that of the first route after it that matches the request |
+| No route matched, or only patterns that end in `*` (`app.get('/files/*')` too) | absent                                                    |
 
-A pattern that ends in `*` is left out because middleware is registered with one. The handler never reads
-the request's URL, path or parameters, so `route` holds no value from the request, unless your code
-declares a route from request text. The span still has the raw `path`.
+A pattern that ends in `*` is never the `route`, because middleware is registered with one. When
+middleware on such a pattern throws, the next matching route in the order your code registers them is
+taken: an error thrown by middleware on `GET /users/me` has `/users/me`, even when `/users/:id` is
+registered after it and matches too. The handler never reads the request's URL, path or parameters, so
+`route` holds no value from the request, unless your code declares a route from request text. The span
+still has the raw `path`.
 
 **Where it goes.** As with [the Express middlewares](#pharn-devphargusexpress).
 
-CI tests Hono 5. `routePath` takes the index argument this handler needs from Hono 4.9.9 on, but Hono 4 was
-not tested. [`LIMITS.md`](./LIMITS.md) section 3 says what a route template cannot tell you.
+CI tests Hono 5. Hono 4.13.28 and 4.9.9 were checked by hand, with the same results. From 4.8.0 to 4.9.8
+`routePath` ignores the index this handler passes: an error that middleware on `/api/*` throws before the
+handler runs has no `route`, and a handler's error has its own as above. Before 4.8.0 there is no
+`hono/route`. [`LIMITS.md`](./LIMITS.md) section 3 says what a route template cannot tell you.

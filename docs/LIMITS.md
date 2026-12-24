@@ -599,11 +599,14 @@ implemented. These are the design's inherent limits and the known gaps in what i
     with no middleware, so the spans of other requests carry none, and request times per route
     (`routes`) and the commit comparison cover failed requests only.
   - **With Hono, a pattern that ends in `*` is never the `route`**, because middleware is registered
-    with one. An error of a real wildcard route (`app.get('/files/*')`) has none either. When
-    middleware on `/api/*` throws, `route` is the last route that matched the request, which need not be
-    the one that would have answered.
+    with one. When middleware on `/api/*` throws, `route` is the first route after it that matches the
+    request (middleware on a pattern without `*` counts as one), which need not be the one that would
+    have answered. An error of a real wildcard route (`app.get('/files/*')`) has none, unless a route
+    registered after it matches the request too: then it has that one's.
   - The Hono integration works where Phargus runs: Node.js 22.18 or later, with `@hono/node-server`.
-    Bun, Deno and Cloudflare Workers are not covered. CI tests Hono 5 only.
+    Bun, Deno and Cloudflare Workers are not covered. CI tests Hono 5. Hono 4.13.28 and 4.9.9 were
+    checked by hand, so a later 4.x release could change it unseen. From 4.8.0 to 4.9.8 an error that
+    middleware on `/api/*` throws before the handler runs has no `route`.
 - **An error's signature groups by function, not by line, and can merge or split bugs.** Each error
   a window lists carries a `signature` (`errorSignature`, docs/API.md "Error signature"): the
   class plus the source file and function name of its 3 innermost in-app frames. An edit that moves
