@@ -111,6 +111,19 @@ describe('formatCounts', () => {
     );
   });
 
+  it('has the error message counters only with that path on, after pharn.dropped', () => {
+    expect(formatCounts({ ...counts, pharnDropped: 1 })).toMatch(/ pharn\.dropped=1$/);
+    expect(
+      formatCounts({
+        ...counts,
+        pharnDropped: 1,
+        messagesSent: 4,
+        messagesDropped: 0,
+        otlpSent: 3,
+      }),
+    ).toMatch(/ pharn\.dropped=1 pharn\.messagesSent=4 pharn\.messagesDropped=0 otlp\.sent=3$/);
+  });
+
   it('has the OTLP counters only with OTLP on, after every other', () => {
     expect(formatCounts({ ...counts, pharnDropped: 1 })).not.toContain('otlp');
     expect(formatCounts({ ...counts, pharnDropped: 1, otlpSent: 3, otlpDropped: 2 })).toMatch(

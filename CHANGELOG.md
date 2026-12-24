@@ -51,6 +51,15 @@ All notable changes to Phargus are recorded here. The format follows
   error rate, reports an error the handler throws, and waits for the request to end before it returns;
   the handler's result or error stays the same. `reportError` is for a handler that catches its errors
   itself. Nothing is sent without a key, and nothing of the event or the context ever (CORE-1152).
+- `phargus serve` can send redacted error messages to an address you name, as OTLP log records linked
+  to the error group's signature and commit. It is off until `PHARGUS_PHARN_MESSAGES=1`,
+  `PHARGUS_PHARN_KEY` and `PHARGUS_PHARN_CONTENT_URL` are all set, and the app must run with
+  `PHARGUS_ERROR_MESSAGES=1`. Words and short numbers stay; known secrets, labelled values and long
+  numbers are masked; everything else becomes an id, an HMAC with your key, which the endpoint also
+  gets. Redaction is best effort: `docs/LIMITS.md` §6 lists what it lets through. The first message of
+  each error group in each 10 s window leaves, and the `production-errors` payload is unchanged. In
+  code: `createPharnContentExporter` in `@pharn-dev/phargus/pharn`, which does not read the switch
+  (CORE-1136).
 
 ### Changed
 

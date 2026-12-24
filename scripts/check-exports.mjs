@@ -92,6 +92,7 @@ const EXPECTED_EXPORTS = {
     'DEFAULT_PHARN_URL',
     'buildPharnPayload',
     'countRequest',
+    'createPharnContentExporter',
     'createPharnExporter',
     'createPharnSender',
     'reportError',
