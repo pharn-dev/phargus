@@ -13,6 +13,16 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const tsc = fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url));
 
+const manifest = JSON.parse(readFileSync(`${root}package.json`, 'utf8'));
+
+/** Writes the package's version over the placeholder in the built src/shared/sdk.ts. */
+function stampVersion(file) {
+  const text = readFileSync(file, 'utf8');
+  const stamped = text.replace("SDK_VERSION = '0.0.0'", `SDK_VERSION = '${manifest.version}'`);
+  if (stamped === text) throw new Error(`${file} has no SDK_VERSION placeholder to replace`);
+  writeFileSync(file, stamped);
+}
+
 rmSync(`${root}dist`, { recursive: true, force: true });
 
 for (const [project, outDir, type] of [
@@ -20,13 +30,13 @@ for (const [project, outDir, type] of [
   ['tsconfig.cjs.json', 'dist/cjs', 'commonjs'],
 ]) {
   execFileSync(process.execPath, [tsc, '-p', project], { cwd: root, stdio: 'inherit' });
+  stampVersion(`${root}${outDir}/shared/sdk.js`);
   mkdirSync(`${root}${outDir}`, { recursive: true });
   writeFileSync(`${root}${outDir}/package.json`, `${JSON.stringify({ type })}\n`);
 }
 
 // Every "bin" target must keep its shebang through tsc and be executable on disk (npm also marks
 // bin targets executable inside the tarball).
-const manifest = JSON.parse(readFileSync(`${root}package.json`, 'utf8'));
 for (const [name, target] of Object.entries(manifest.bin ?? {})) {
   const file = `${root}${target}`;
   if (!readFileSync(file, 'utf8').startsWith('#!/usr/bin/env node\n')) {

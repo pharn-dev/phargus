@@ -196,7 +196,9 @@ function expectOneAgent(preload: '--require' | '--import'): void {
   const lines = readFileSync(outFile, 'utf8')
     .split('\n')
     .filter((l) => l.length > 0)
-    .map((l) => JSON.parse(l) as { timestamp: number; pid: unknown });
+    .map((l) => JSON.parse(l) as { type?: string; timestamp: number; pid: unknown })
+    // Sample lines carry no type; the header line does.
+    .filter((line) => line.type === undefined);
   expect(lines.length, 'the main thread sampled for about ten intervals').toBeGreaterThanOrEqual(5);
   for (const line of lines) {
     expect(Number.isInteger(line.pid), `integer pid in ${JSON.stringify(line)}`).toBe(true);

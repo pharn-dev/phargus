@@ -81,6 +81,7 @@ const CLI_VARIABLES: ReadonlySet<string> = new Set([
   'PHARGUS_REPO_SUBDIR',
   'PHARGUS_PHARN_KEY',
   'PHARGUS_PHARN_URL',
+  'PHARGUS_PHARN_SCHEMA_VERSION',
 ]);
 
 /** The keys whose value is a boolean. */
@@ -154,9 +155,9 @@ function parseVariable(name: string, key: AgentConfigKey, text: string): unknown
 }
 
 /**
- * Map PHARGUS_* variables to config keys. Other variables, the CLI's own `PHARGUS_TOKEN`,
- * `PHARGUS_DEBUG`, `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR`, `PHARGUS_PHARN_KEY` and `PHARGUS_PHARN_URL`, the config-file pin `PHARGUS_CONFIG` and `PHARGUS_COMMIT` (read once at start,
- * see commit.ts), are ignored. An unknown PHARGUS_ name is reported once through `warn`, with the
+ * Map PHARGUS_* variables to config keys. Other variables, the CLI's own (`CLI_VARIABLES`), the
+ * config-file pin `PHARGUS_CONFIG` and `PHARGUS_COMMIT` (read once at start, see commit.ts), are
+ * ignored. An unknown PHARGUS_ name is reported once through `warn`, with the
  * valid names, and ignored; an invalid value throws.
  */
 export function readConfigEnv(

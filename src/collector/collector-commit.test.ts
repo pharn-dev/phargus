@@ -82,6 +82,27 @@ describe('the collector attaches the header commit', () => {
     expect(seen).toEqual([SHA, SHA]);
   });
 
+  it('and hands the header line to a listener once, before the records, but not another process’s', async () => {
+    const seen: unknown[] = [];
+    const collector = createCollector({ windowMs: WINDOW_MS, capacity: 16 });
+    collector.subscribe({
+      header: (header) => seen.push(header),
+      span: () => seen.push('span'),
+    });
+    await collector.consume(
+      Readable.from([
+        { type: 'header', pid: PID, nodeVersion: '18.19.1', commit: SHA },
+        sample(T0),
+        span('d'.repeat(16)),
+        { type: 'header', pid: PID + 1, nodeVersion: '20.11.0' },
+      ]),
+    );
+    expect(seen).toEqual([
+      { type: 'header', pid: PID, nodeVersion: '18.19.1', commit: SHA },
+      'span',
+    ]);
+  });
+
   it('not at all without a header, or with a header that ignored the value', async () => {
     for (const first of [undefined, { type: 'header', pid: PID, commitIgnored: 1 }]) {
       const records = [sample(T0), span('e'.repeat(16)), sample(T0 + WINDOW_MS)];
@@ -122,6 +143,17 @@ describe('the header record', () => {
       pid: 7,
       commitIgnored: 1,
     });
+  });
+
+  it('keeps a Node.js version of three numbers; any other is left out, and the commit stays', () => {
+    const header = { type: 'header', pid: 7, commit: SHA };
+    expect(parseHeaderRecord({ ...header, nodeVersion: '22.18.0' })).toEqual({
+      ...header,
+      nodeVersion: '22.18.0',
+    });
+    for (const nodeVersion of ['v22.18.0', '25.0.0-nightly20260101', '22', '', 22, null, {}]) {
+      expect(parseHeaderRecord({ ...header, nodeVersion })).toEqual(header);
+    }
   });
 
   it('is malformed with a bad pid, commit or count, and never foreign', () => {

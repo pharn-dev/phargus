@@ -25,6 +25,11 @@ export type NdjsonExporter = {
    * written only while no `export()` record is waiting, so a burst of spans never displaces a sample.
    */
   exportSpan(record: unknown): void;
+  /**
+   * Encode one record and hold it for the first line written from either lane: the two go out as
+   * one chunk. It takes no queue slot and is never counted; with no line after it, it is not written.
+   */
+  hold(record: unknown): void;
   /** Integer count of `export()` records discarded without reaching the destination. */
   readonly droppedRecords: number;
   /** Integer count of `exportSpan()` records discarded without reaching the destination. */
@@ -63,6 +68,8 @@ export function createNdjsonExporter(
   let stopping = false;
   let closed = false;
   let wake: (() => void) | undefined;
+  /** The line `hold()` encoded, until it is written; empty before and after. */
+  let held = '';
 
   const wakeSource = (): void => {
     const resolve = wake;
@@ -75,7 +82,9 @@ export function createNdjsonExporter(
       // Records first: a span line is written only when no sample is waiting.
       const line = records.shift() ?? spans.shift();
       if (line !== undefined) {
-        yield line;
+        const chunk = held + line;
+        held = '';
+        yield chunk;
         continue;
       }
       if (stopping || closed) {
@@ -145,6 +154,9 @@ export function createNdjsonExporter(
         droppedSpans += 1;
       }
       wakeSource();
+    },
+    hold(record: unknown): void {
+      held = encodeNdjsonLine(record);
     },
     get droppedRecords(): number {
       return droppedRecords;

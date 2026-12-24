@@ -416,10 +416,11 @@ with one `[phargus] warning:` line on stderr; the process starts normally. The a
 `PHARGUS_COMMIT` from your build or deploy script, for example
 `PHARGUS_COMMIT=$(git rev-parse HEAD)`, wherever no platform variable is set for you.
 
-The commit goes into one header line, written before any other line:
-`{"type":"header","pid":4100,"commit":"fa1eade47b73733d6312d5abfad33ce9e4068081"}`, or
-`{"type":"header","pid":4100,"commitIgnored":1}` for an ignored value. With none of the variables
-set no header line is written, and the output is exactly the sample and span lines. The
+Before its first sample, span or handled error, a process writes one header line, with its Node.js
+version and, when there is one, the commit:
+`{"type":"header","pid":4100,"nodeVersion":"22.18.0","commit":"fa1eade47b73733d6312d5abfad33ce9e4068081"}`,
+or `{"type":"header","pid":4100,"nodeVersion":"22.18.0","commitIgnored":1}` for an ignored value.
+With no commit variable set, a process that ends before any of those lines writes no header line. The
 collector attaches the commit to every window, span and error of that process (`commit`), the dashboard
 header shows the short sha or "commit unknown", and the OTLP resource carries it as
 `vcs.ref.head.revision`.
@@ -618,10 +619,14 @@ Every 10 seconds it sends one request with the errors seen since the last one: p
 class, code, origin (`uncaught`, `rejection`, `handled`), frames (repository-relative path, line,
 column, function name), commit, count, first and last seen, per commit the number of requests it
 served (a count only, marked as a lower bound when the agent dropped spans), and once the Node.js
-version. Never the
+version of `phargus serve`. Never the
 message, the stack text, variable values, request paths, headers, host names or absolute paths, nor
 a class name, code or function name that looks like a random token. The payload is built from an allow-list and checked against
-[`docs/schema/production-errors.v1.json`](./docs/schema/production-errors.v1.json). It speaks HTTPS
+[`docs/schema/production-errors.v1.json`](./docs/schema/production-errors.v1.json). With
+`PHARGUS_PHARN_SCHEMA_VERSION=2` it sends
+[`production-errors.v2.json`](./docs/schema/production-errors.v2.json) instead: a random batch id, so
+a request sent twice can be told from two, the Phargus version, and the Node.js version of your app.
+Version 1 is the default. The link speaks HTTPS
 only, follows no redirect, and a slow or failing pharn.dev costs `phargus serve` a counter
 (`pharn.dropped` on its `counts:` line), never your app's requests. The rules are in
 [`docs/decisions/0001-PHARN-DEV-LINK.md`](./docs/decisions/0001-PHARN-DEV-LINK.md) (Phargus as the

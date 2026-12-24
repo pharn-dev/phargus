@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildErrorRecord, type ErrorFrame, type ErrorRecord } from '../agent/error-record.js';
 import { errorSignature } from '../collector/error-signature.js';
+import { SDK_VERSION } from '../shared/sdk.js';
 import { readSchema, schemaErrors } from './fixtures/intake.js';
 import {
-  buildPharnPayload,
+  buildPharnPayload as buildV1,
+  buildPharnPayloadV2,
   MAX_PAYLOAD_COMMITS,
   SCHEMA_PATTERNS,
   SENT_ERROR_FIELDS,
@@ -48,6 +50,21 @@ const EVERY_FIELD = {
   commit: COMMIT,
   extra: 'not on the type',
 } satisfies Required<ErrorRecord> & { extra: string };
+
+const BATCH_ID = '0123456789abcdef0123456789abcdef';
+
+/**
+ * The version 1 body, once version 2 of the same input was checked: it fits its own schema and
+ * carries the same groups and traffic. So every payload this file builds is checked in both.
+ */
+function buildPharnPayload(...input: Parameters<typeof buildV1>): ReturnType<typeof buildV1> {
+  const [groups, runtime, traffic] = input;
+  const v1 = buildV1(...input);
+  const v2 = buildPharnPayloadV2(groups, BATCH_ID, runtime?.version, traffic);
+  expect([v2?.groups, v2?.traffic]).toEqual([v1?.groups, v1?.traffic]);
+  if (v2 !== undefined) expect(schemaErrors(v2, 2)).toEqual([]);
+  return v1;
+}
 
 function group(error: ErrorRecord, count = 1) {
   return { error, count, firstSeen: error.timestamp, lastSeen: error.timestamp + count };
@@ -301,9 +318,66 @@ describe("the payload's per-commit request counts (CORE-527)", () => {
   });
 });
 
-describe('docs/schema/production-errors.v1.json', () => {
+describe('the version 2 body (CORE-1129)', () => {
+  const v2 = buildPharnPayloadV2(
+    [group(EVERY_FIELD as unknown as ErrorRecord)],
+    BATCH_ID,
+    '22.18.0',
+    [{ commit: COMMIT, requests: 2, dropped: 0 }],
+  );
+
+  it('adds the batch id and the client to version 1, and nothing else', () => {
+    expect(Object.keys(v2 ?? {}).sort()).toEqual([
+      'batchId',
+      'groups',
+      'runtime',
+      'schemaVersion',
+      'sdk',
+      'traffic',
+    ]);
+    expect(v2).toMatchObject({
+      schemaVersion: 2,
+      batchId: BATCH_ID,
+      sdk: { name: 'phargus', version: SDK_VERSION },
+      runtime: { name: 'node', version: '22.18.0' },
+    });
+  });
+
+  it('leaves out a Node.js version that is unknown or not three numbers', () => {
+    for (const version of [undefined, '', 'v22.18.0', '25.0.0-nightly20260101']) {
+      const body = buildPharnPayloadV2(
+        [group(EVERY_FIELD as unknown as ErrorRecord)],
+        BATCH_ID,
+        version,
+      );
+      expect(body?.runtime).toEqual({ name: 'node' });
+      expect(schemaErrors(body, 2)).toEqual([]);
+    }
+  });
+
+  it('the schema refuses a missing or malformed batch id, client or version, and an unknown field', () => {
+    expect(schemaErrors(v2, 2)).toEqual([]);
+    const without = { ...v2 } as Record<string, unknown>;
+    delete without['batchId'];
+    for (const bad of [
+      without,
+      { ...v2, batchId: BATCH_ID.toUpperCase().replace('0', 'A') },
+      { ...v2, batchId: 'alice@example.com' },
+      { ...v2, sdk: { name: 'phargus' } },
+      { ...v2, sdk: { name: 'has space', version: '1.2.3' } },
+      { ...v2, sdk: { name: 'phargus', version: '1.2.3', host: 'web-1' } },
+      { ...v2, runtime: { name: 'node', version: 'v22.18.0' } },
+      { ...v2, host: 'web-1' },
+      { ...v2, schemaVersion: 1 },
+    ]) {
+      expect(schemaErrors(bad, 2), JSON.stringify(bad).slice(0, 120)).not.toEqual([]);
+    }
+  });
+});
+
+describe.each([1, 2] as const)('docs/schema/production-errors.v%i.json', (version) => {
   type Node = Record<string, unknown>;
-  const schema = readSchema();
+  const schema = readSchema(version);
   const defs = schema['$defs'] as Record<string, Node>;
   const groupProps = defs['group']?.['properties'] as Record<string, Node>;
   const [inAppFrame] = defs['frame']?.['oneOf'] as Node[];

@@ -48,10 +48,10 @@ function errorMessage(err: unknown): string {
 
 /**
  * An append-mode file that holds at most `maxBytes` (0 = no bound). Each `write()` is one NDJSON
- * line; before a line that would take the file past the bound, the file is renamed to `<file>.1`
- * and a new `<file>` is opened, so rotation happens between lines and never splits one. Only
- * asynchronous `node:fs/promises` calls are used; lines written meanwhile wait in the stream's
- * buffer and the exporter's bounded lanes.
+ * line, or the header line and the line after it; before a write that would take the file past the
+ * bound, the file is renamed to `<file>.1` and a new `<file>` is opened, so rotation happens between
+ * lines and never splits one. Only asynchronous `node:fs/promises` calls are used; lines written
+ * meanwhile wait in the stream's buffer and the exporter's bounded lanes.
  */
 class BoundedFileOutput extends Writable {
   readonly #file: string;
@@ -293,8 +293,10 @@ export type AgentExportOptions = {
 
 export type AgentExport = {
   /**
-   * Queue the header line for a commit reading: the commit, or the count of an ignored value.
-   * Writes nothing when the reading holds neither. Call it once, before any sample.
+   * Write the header line: the Node.js version, and the reading's commit or its count of an ignored
+   * value. With either it is queued now, so a crash before the first sample still names its commit.
+   * With neither it is held for the first queued line: a process that writes nothing else stays
+   * silent. Call it once, before any sample.
    */
   exportHeader(reading: CommitReading): void;
   /** Move the tracer's buffered spans into the span lane. Throws what the drain throws. */
@@ -350,17 +352,22 @@ export function createAgentExport(
   };
   return {
     exportHeader(reading: CommitReading): void {
-      if (reading.commit === undefined && reading.ignored === 0) {
-        return;
-      }
-      const header: HeaderRecord = { type: HEADER_RECORD_TYPE, pid: process.pid };
+      const header: HeaderRecord = {
+        type: HEADER_RECORD_TYPE,
+        pid: process.pid,
+        nodeVersion: process.versions.node,
+      };
       if (reading.commit !== undefined) {
         header.commit = reading.commit;
       }
       if (reading.ignored > 0) {
         header.commitIgnored = reading.ignored;
       }
-      exporter.export(header);
+      if (reading.commit === undefined && reading.ignored === 0) {
+        exporter.hold(header);
+      } else {
+        exporter.export(header);
+      }
     },
     flushSpans(): void {
       const result = drain();

@@ -54,6 +54,8 @@ export type ServeOptions = {
    */
   pharnKey: string | undefined;
   pharnUrl: string | undefined;
+  /** A non-empty `PHARGUS_PHARN_SCHEMA_VERSION`, as given; `createPharnExporter` checks it. */
+  pharnSchemaVersion: string | undefined;
 };
 
 export type ParsedArgs =
@@ -203,8 +205,9 @@ function parseAlertFlag(value: string): AlertRule {
  * Parses `argv` (without the node and script entries). `--help` and `--version` win over
  * everything else. The token comes from `--token`, else a non-empty `PHARGUS_TOKEN`, the
  * repository root from `--repo-root`, else a non-empty `PHARGUS_REPO_ROOT`, and the window file
- * from `--persist`, else a non-empty `PHARGUS_PERSIST`; the pharn.dev key and
- * address from a non-empty `PHARGUS_PHARN_KEY` and `PHARGUS_PHARN_URL`; a host or an
+ * from `--persist`, else a non-empty `PHARGUS_PERSIST`; the pharn.dev key, address and schema
+ * version from a non-empty `PHARGUS_PHARN_KEY`, `PHARGUS_PHARN_URL` and
+ * `PHARGUS_PHARN_SCHEMA_VERSION`; a host or an
  * `--allowed-host` that is not loopback without a token is refused here, before anything binds.
  */
 export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv): ParsedArgs {
@@ -362,6 +365,7 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
       persist: persistValue === undefined ? undefined : resolve(persistValue),
       pharnKey: nonEmpty('PHARGUS_PHARN_KEY'),
       pharnUrl: nonEmpty('PHARGUS_PHARN_URL'),
+      pharnSchemaVersion: nonEmpty('PHARGUS_PHARN_SCHEMA_VERSION'),
     },
   };
 }

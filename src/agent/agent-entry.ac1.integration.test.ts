@@ -178,15 +178,25 @@ function expectSampleLine(line: string): void {
   }
 }
 
+/** The process's header line first, then one sample per line. */
+function expectAgentLines([header, ...samples]: readonly string[]): void {
+  expect(JSON.parse(header ?? '{}')).toEqual({
+    type: 'header',
+    pid: expect.any(Number),
+    nodeVersion: process.versions.node,
+  });
+  expect(samples.length, 'at least one NDJSON sample line').toBeGreaterThanOrEqual(1);
+  for (const line of samples) {
+    expectSampleLine(line);
+  }
+}
+
 function expectNdjsonFile(file: string): void {
   expect(existsSync(file), `the agent wrote ${file}`).toBe(true);
   const lines = readFileSync(file, 'utf8')
     .split('\n')
     .filter((l) => l.length > 0);
-  expect(lines.length, 'at least one NDJSON sample line').toBeGreaterThanOrEqual(1);
-  for (const line of lines) {
-    expectSampleLine(line);
-  }
+  expectAgentLines(lines);
 }
 
 describe('phargus/agent entry — AC-1', () => {
@@ -223,12 +233,6 @@ describe('phargus/agent entry — AC-1', () => {
     expectCleanExit(child);
     const lines = child.stdout.split('\n').filter((l) => l.length > 0);
     expect(lines[lines.length - 1], `stdout:\n${child.stdout}`).toBe('app done true');
-    const samples = lines.slice(0, -1);
-    expect(samples.length, 'at least one sample line before the app line').toBeGreaterThanOrEqual(
-      1,
-    );
-    for (const line of samples) {
-      expectSampleLine(line);
-    }
+    expectAgentLines(lines.slice(0, -1));
   }, 300_000);
 });

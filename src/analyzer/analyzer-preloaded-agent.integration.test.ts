@@ -101,7 +101,10 @@ process.stderr.write(JSON.stringify({ nodeCount: summary.nodeCount, frames: fram
     const timestamps = child.stdout
       .split('\n')
       .filter((line) => line.length > 0)
-      .map((line) => (JSON.parse(line) as { timestamp: number }).timestamp);
+      .map((line) => JSON.parse(line) as { type?: string; timestamp: number })
+      // Sample lines carry no type; the header line does.
+      .filter((line) => line.type === undefined)
+      .map((line) => line.timestamp);
     const whilePoolsLive = timestamps.filter(
       (t) => t >= report.started && t <= report.started + report.elapsed,
     );

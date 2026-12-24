@@ -1,12 +1,17 @@
+import { randomBytes } from 'node:crypto';
 import type { ErrorRecord } from '../agent/error-record.js';
 import type { CollectorListener } from '../collector/collector.js';
 import { createCommitRequestCounter } from '../collector/commit-requests.js';
 import { errorSignature } from '../collector/error-signature.js';
 import {
   buildPharnPayload,
+  buildPharnPayloadV2,
   MAX_PAYLOAD_GROUPS,
+  schemaVersionOf,
   type PharnGroupInput,
   type PharnPayload,
+  type PharnPayloadV2,
+  type PharnSchemaVersion,
 } from './payload.js';
 import { createPharnSender, type PharnSenderOptions } from './sender.js';
 
@@ -26,7 +31,15 @@ export type PharnExporterOptions = PharnSenderOptions & {
   unauthorizedBackoffMs?: number;
   /** How long `close()` waits for the last requests before it aborts them, in ms (default 2000). */
   closeTimeoutMs?: number;
-  /** The runtime sent with each request (default this process's Node.js version). */
+  /**
+   * The version of the body: 1 (default, `production-errors.v1.json`) or 2
+   * (`production-errors.v2.json`).
+   */
+  schemaVersion?: PharnSchemaVersion;
+  /**
+   * The runtime sent with each request. Default: with version 1 this process's Node.js version, with
+   * version 2 the app's, from the agent's header line, left out until a header line named one.
+   */
   runtime?: PharnPayload['runtime'];
   /**
    * Called with the first failure after a success (or after the start), and not again until a
@@ -73,7 +86,7 @@ const DEFAULTS = {
   closeTimeoutMs: 2000,
 };
 
-type Queued = { payload: PharnPayload; errors: number };
+type Queued = { payload: PharnPayload | PharnPayloadV2; errors: number };
 
 function positive(name: string, value: number, min: number): number {
   if (!Number.isSafeInteger(value) || value < min) {
@@ -87,7 +100,7 @@ function saturatingAdd(a: number, b: number): number {
 }
 
 /** True when the body carries errors and none of them has an in-app frame. */
-function hasNoInAppFrame({ groups }: PharnPayload): boolean {
+function hasNoInAppFrame({ groups }: Pick<PharnPayload, 'groups'>): boolean {
   return groups.length > 0 && groups.every(({ frames }) => frames.every((frame) => !frame.inApp));
 }
 
@@ -115,11 +128,14 @@ export function createPharnExporter(options: PharnExporterOptions): PharnExporte
     options.closeTimeoutMs ?? DEFAULTS.closeTimeoutMs,
     0,
   );
+  const schemaVersion = schemaVersionOf(options.schemaVersion);
   const { runtime, onError } = options;
 
   let groups = new Map<string, PharnGroupInput>();
   const traffic = createCommitRequestCounter();
   const queue: Queued[] = [];
+  /** The app's Node.js version, from the last header line; version 2 sends it. */
+  let nodeVersion: string | undefined;
   let sent = 0;
   let dropped = 0;
   let noInAppFrames = 0;
@@ -198,7 +214,16 @@ export function createPharnExporter(options: PharnExporterOptions): PharnExporte
     const inputs = [...groups.values()];
     groups = new Map();
     const total = inputs.reduce((sum, group) => saturatingAdd(sum, group.count), 0);
-    const payload = buildPharnPayload(inputs, runtime, requests);
+    // Built once: every attempt sends this body, so its batch id too.
+    const payload =
+      schemaVersion === 1
+        ? buildPharnPayload(inputs, runtime, requests)
+        : buildPharnPayloadV2(
+            inputs,
+            randomBytes(16).toString('hex'),
+            runtime?.version ?? nodeVersion,
+            requests,
+          );
     const carried =
       payload === undefined
         ? 0
@@ -314,6 +339,12 @@ export function createPharnExporter(options: PharnExporterOptions): PharnExporte
 
   return {
     listener: {
+      header: (header) => {
+        if (closed || schemaVersion === 1 || header.nodeVersion === nodeVersion) return;
+        // A body names one runtime: what came before this process goes in a request of its own.
+        cut();
+        nodeVersion = header.nodeVersion;
+      },
       error: record,
       span: (span) => {
         if (!closed) traffic.span(span);

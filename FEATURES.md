@@ -35,7 +35,8 @@ Status legend:
   `HEROKU_BUILD_COMMIT` and `HEROKU_SLUG_COMMIT` that is set. A value must be 7 to 40 hexadecimal
   characters; anything else is ignored, counted in the header line's `commitIgnored` and warned
   about once on stderr. The agent never runs `git` and never reads `.git`. The commit goes into one
-  header line, the first line the process writes; with no variable set there is no header line.
+  header line, beside the Node.js version, before the process's first sample, span or handled error;
+  with no variable set, a process that ends before any of them writes no header line.
   The collector attaches the commit to every window, span and error of that process, the dashboard header
   shows the short sha (or that the commit is unknown), and the OTLP resource carries it as
   `vcs.ref.head.revision`.
@@ -170,7 +171,8 @@ Status legend:
   signature and sends one request with, per group, class, code, origin, frames (repository-relative
   path, line, column, function; function name only for a frame that is not in-app), commit, count,
   first and last seen, and the Node.js version, built from an allow-list and checked against
-  `docs/schema/production-errors.v1.json`. Each request also says, per commit, how many requests
+  `docs/schema/production-errors.v1.json` (or, when set, version 2, which adds a batch id and the
+  Phargus version and names the app's own Node.js version). Each request also says, per commit, how many requests
   the commit served and how many spans the agent dropped (a lower bound when any were), so a commit
   with requests and no errors is reported too (CORE-527). Never messages, stack text, request paths or absolute
   paths. HTTPS only, no redirects, a bounded queue with retries and backoff, a 5-minute pause after

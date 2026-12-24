@@ -97,11 +97,12 @@ with an alert rule.
 2. **Transport out of the agent.** Each tick drains the span buffer (`spanBuffer`, default 1024 spans) into the span
    lane, then queues one sample line in the sample lane. Both lanes are bounded by `queueBound`
    and drop their oldest line when full; sample lines are always written before span lines, so
-   spans cannot evict samples. When a commit variable is set (`PHARGUS_COMMIT`, or one a hosting
-   platform sets), one header line naming the commit (or counting a value that is not one) is
-   queued first, before any sample. One `stream/promises` `pipeline()` writes to stdout or a file
-   without ever making the app wait. Every sample line carries cumulative
-   `dropped: { samples, spans }` counters.
+   spans cannot evict samples. One header line with the process's Node.js version and, when a commit
+   variable is set (`PHARGUS_COMMIT`, or one a hosting platform sets), the commit (or the count of a
+   value that is not one) comes before them: queued at start when such a variable is set, else held
+   and written with the first queued line, so a process that ends before it writes no header line.
+   One `stream/promises` `pipeline()` writes to stdout or a file without ever making the app wait.
+   Every sample line carries cumulative `dropped: { samples, spans }` counters.
 3. **Aggregation (collector).** `createNdjsonDecoder()` turns the byte stream into parsed objects
    with bounded memory per line, skipping and counting lines that are not JSON objects
    (`invalid`) or are longer than `maxLineBytes` (`oversized`). With `deopts: true`, as in
@@ -110,7 +111,7 @@ with an alert rule.
    `collector.consume()` takes any parsed records and runs a `pipeline()` of Transform streams. A
    record guard comes first: it forwards sample, span and error records and those deopt objects,
    reads the header line's commit for the run (the collector attaches it to every window and span it
-   keeps from that run), and skips and counts the rest in `collector.ignored`, as `foreign` (not
+   keeps from that run, and hands the line to `header` listeners), and skips and counts the rest in `collector.ignored`, as `foreign` (not
    agent data) or `malformed` (agent-shaped but unusable), with an optional
    `onIgnored` hook. A sample whose `timestamp` is not a safe integer, or is more than 24 hours
    ahead of the collector's `Date.now()`, is `malformed`. Each run follows the first `pid`

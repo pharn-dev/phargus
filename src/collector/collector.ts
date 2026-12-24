@@ -1,6 +1,6 @@
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import type { SpanRecord } from '../agent/index.js';
+import type { HeaderRecord, SpanRecord } from '../agent/index.js';
 import { isErrorRecord, type ErrorRecord } from '../agent/error-record.js';
 import { createRecordGuard, type IgnoredRecordHandler } from './record-guard.js';
 import { createAlertEvaluatorState, evaluateAlerts, type Alert } from './alert-evaluator.js';
@@ -116,6 +116,11 @@ export type Collector = {
 
 /** A live observer of the collector's recorded windows, alerts, spans and errors. */
 export type CollectorListener = {
+  /**
+   * The followed process's header line: its Node.js version and commit. It comes before the
+   * process's samples, spans and handled errors; an uncaught error can come first.
+   */
+  header?(header: HeaderRecord): void;
   window?(window: AggregatedWindow): void;
   alert?(alert: Alert): void;
   span?(span: SpanRecord): void;
@@ -330,6 +335,7 @@ export function createCollector(options: CollectorOptions): Collector {
         },
         (header) => {
           commit = header.commit;
+          emit('header', header);
         },
       );
       // Error records go into windows; each carries the run's commit, as spans and windows do.
