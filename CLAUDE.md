@@ -117,7 +117,9 @@ phargus/
   spans (traces), Node core only, outside the agent.
 - **pharn** — optional. The link to pharn.dev (`docs/decisions/0001-PHARN-DEV-LINK.md`): off until
   a key is set; a collector listener that sends allow-listed error groups
-  (`docs/schema/production-errors.v1.json`), plus the payload builder and sender for in-process use,
+  (`docs/schema/production-errors.v1.json`), a second one, `createPharnContentExporter`, that exists
+  only when created and sends redacted error messages to an address the caller names, which must not
+  be the error groups' default one (CORE-1136), plus the payload builder and sender for in-process use,
   and `reportNextError`, the in-process reporter for Next.js `onRequestError` on a serverless function
   (an error at once and its repeats within a second as one count, handed to `waitUntil`; importing it
   starts no sampler or tracing; with an agent in the process it also records the error and its route

@@ -450,7 +450,8 @@ working directory. The file is JSON only and is parsed,
 never executed: a `phargus.config.js` is not read, and the agent prints one warning naming
 `phargus.config.json` when it finds one. An unknown `PHARGUS_*` variable prints one warning on
 stderr that lists the valid names, and is ignored; `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR`,
-`PHARGUS_OBSERVATORY`, `PHARGUS_OBSERVATORY_URL`, `PHARGUS_DEBUG` and the `PHARGUS_PHARN_*` variables of `phargus serve` are ignored without a warning. When `PHARGUS_CONFIG` is set,
+`PHARGUS_OBSERVATORY`, `PHARGUS_OBSERVATORY_URL`, `PHARGUS_DEBUG`, `PHARGUS_PHARN_KEY`, `PHARGUS_PHARN_URL`, `PHARGUS_PHARN_SCHEMA_VERSION`, `PHARGUS_PHARN_MESSAGES` and
+`PHARGUS_PHARN_CONTENT_URL`, which `phargus serve` reads, are ignored without a warning; `PHARGUS_PHARN_PREVIEW_KEY` is not one of them and gets the warning. When `PHARGUS_CONFIG` is set,
 `phargus.config.json` in the working directory is not read, and a problem with the pinned file
 (including an extension other than `.json`) disables the agent like any invalid value. An invalid value disables the agent with one
 `[phargus] agent disabled: ...` line on stderr; your app keeps running. `PHARGUS_ENABLED=false`
