@@ -205,7 +205,7 @@
     "eslint-config-prettier": "^10.2.0",
     "express": "^5.3.0",
     "fastify": "^5.12.10",
-    "globals": "^17.15.0",
+    "globals": "^17.15.1",
     "happy-dom": "^21.0.4",
     "hono": "^5.0.5",
     "isolated-vm": "^6.2.0",
