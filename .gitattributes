@@ -4,7 +4,7 @@
 * text=auto eol=lf
 *.gif binary
 
-# Claude Code skills: development tooling, not part of Phargus. Marked so GitHub leaves it out of the
+# Claude Code skills: development tooling, not part of Pharn Node Diagnostics. Marked so GitHub leaves it out of the
 # language statistics and collapses it in pull request diffs. None of it is published:
 # package.json "files" ships dist/ only, and `npm run check:package` fails if anything else ships.
 .claude/** linguist-vendored

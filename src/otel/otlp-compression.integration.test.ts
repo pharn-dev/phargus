@@ -64,7 +64,7 @@ async function endpoint(...statuses: number[]): Promise<Endpoint> {
 }
 
 /** Where the process is marked as having a key (`src/shared/pharn-key.ts`). */
-const KEY_MARK = Symbol.for('phargus.pharnKey');
+const KEY_MARK = Symbol.for('pharn-node-diagnostics.pharnKey');
 
 beforeEach(() => {
   for (const name of [VARIABLE, PHARN_KEY_VARIABLE, PHARN_PREVIEW_KEY_VARIABLE]) {

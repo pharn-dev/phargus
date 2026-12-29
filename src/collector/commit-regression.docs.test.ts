@@ -27,7 +27,7 @@ function unwrapped(text: string): string {
 }
 
 /**
- * The sentences that say `phargus serve` keeps no window file without naming the switch that keeps
+ * The sentences that say `pharn-node-diagnostics serve` keeps no window file without naming the switch that keeps
  * one. A sentence ends at a full stop and a space, an empty line, a list item or a table row.
  */
 function deniesWindowFile(markdown: string): string[] {
@@ -36,9 +36,9 @@ function deniesWindowFile(markdown: string): string[] {
     .map((sentence) => unwrapped(sentence))
     .filter(
       (sentence) =>
-        sentence.includes('phargus serve') &&
+        sentence.includes('pharn-node-diagnostics serve') &&
         /(?:no|not|n't|never)\b[^,;:]{0,40}\bwindow(?:s| file)/i.test(sentence) &&
-        !/--persist|PHARGUS_PERSIST/.test(sentence),
+        !/--persist|PHARN_NODE_DIAGNOSTICS_PERSIST/.test(sentence),
     );
 }
 
@@ -52,7 +52,7 @@ const limits = section(
 );
 const api = section(
   readFileSync(join(repoRoot, 'docs', 'API.md'), 'utf8'),
-  '## `@pharn-dev/phargus/collector`',
+  '## `pharn-node-diagnostics/collector`',
 );
 
 describe('docs — a regression tied to a commit', () => {
@@ -85,44 +85,44 @@ describe('docs — a regression tied to a commit', () => {
     expect(routes).toContain(`${String(MAX_ROUTE_DURATIONS)} durations`);
   });
 
-  it('CORE-1308: each doc says `phargus serve` keeps the previous commit only with --persist', () => {
+  it('CORE-1308: each doc says `pharn-node-diagnostics serve` keeps the previous commit only with --persist', () => {
     // Whole sentences: a word added inside one ("no longer needs") fails.
     expect(unwrapped(features)).toContain(
-      "`phargus serve` needs `--persist` (or `PHARGUS_PERSIST`) to still have the previous commit's windows after a restart.",
+      "`pharn-node-diagnostics serve` needs `--persist` (or `PHARN_NODE_DIAGNOSTICS_PERSIST`) to still have the previous commit's windows after a restart.",
     );
     expect(unwrapped(limits)).toContain(
-      "`phargus serve` reads one process, so it has a previous commit only when `--persist <file>` (or `PHARGUS_PERSIST`) kept that commit's windows across the restart.",
+      "`pharn-node-diagnostics serve` reads one process, so it has a previous commit only when `--persist <file>` (or `PHARN_NODE_DIAGNOSTICS_PERSIST`) kept that commit's windows across the restart.",
     );
     expect(unwrapped(api)).toContain(
-      '`phargus serve` reads one process, so it has a previous commit to compare with only with `--persist <file>` (or `PHARGUS_PERSIST`), which keeps the windows across a restart.',
+      '`pharn-node-diagnostics serve` reads one process, so it has a previous commit to compare with only with `--persist <file>` (or `PHARN_NODE_DIAGNOSTICS_PERSIST`), which keeps the windows across a restart.',
     );
   });
 
   it('CORE-1308: the check below finds the false claim in other words, and passes a true one', () => {
     const wrong = [
-      '`phargus serve` reads one process and keeps no window\n  file, so it compares nothing yet.',
-      '`phargus serve` does not keep a window file.',
-      "`phargus serve` doesn't keep the previous commit's windows.",
-      'No window file is kept by `phargus serve`.',
-      '`phargus serve app.ndjson` never keeps the windows.',
-      '- `phargus serve` has no window file\n- `--persist` is an option of your own collector',
-      '| `phargus serve` | Never keeps the windows |',
-      '| `phargus serve` | Keeps no window file |\n| `--persist` | An option of your own collector |',
+      '`pharn-node-diagnostics serve` reads one process and keeps no window\n  file, so it compares nothing yet.',
+      '`pharn-node-diagnostics serve` does not keep a window file.',
+      "`pharn-node-diagnostics serve` doesn't keep the previous commit's windows.",
+      'No window file is kept by `pharn-node-diagnostics serve`.',
+      '`pharn-node-diagnostics serve app.ndjson` never keeps the windows.',
+      '- `pharn-node-diagnostics serve` has no window file\n- `--persist` is an option of your own collector',
+      '| `pharn-node-diagnostics serve` | Never keeps the windows |',
+      '| `pharn-node-diagnostics serve` | Keeps no window file |\n| `--persist` | An option of your own collector |',
     ];
     const right = [
-      '`phargus serve` keeps no window file without `--persist`.',
-      'Unless `PHARGUS_PERSIST` is set, `phargus serve` does not keep\n  the windows across a restart.',
-      '`phargus serve` reads one process. The agent writes no window file.',
-      '## `phargus serve`\n\nThe agent writes no window file.',
-      '`phargus serve` does not open its port before the collector has restored the windows.',
+      '`pharn-node-diagnostics serve` keeps no window file without `--persist`.',
+      'Unless `PHARN_NODE_DIAGNOSTICS_PERSIST` is set, `pharn-node-diagnostics serve` does not keep\n  the windows across a restart.',
+      '`pharn-node-diagnostics serve` reads one process. The agent writes no window file.',
+      '## `pharn-node-diagnostics serve`\n\nThe agent writes no window file.',
+      '`pharn-node-diagnostics serve` does not open its port before the collector has restored the windows.',
     ];
     expect(wrong.filter((text) => deniesWindowFile(text).length === 0)).toEqual([]);
     expect(right.flatMap((text) => deniesWindowFile(text))).toEqual([]);
   });
 
-  it('CORE-1308: no current doc says `phargus serve` keeps no window file', () => {
+  it('CORE-1308: no current doc says `pharn-node-diagnostics serve` keeps no window file', () => {
     // Tracked files only, so a local draft is not read. Left out: records, which may quote an old
-    // claim, and the installed skills, which skills-lock.json pins and only their own repository
+    // claim, and the agent skills, most of which skills-lock.json pins and only their own repository
     // can correct.
     const docs = execFileSync(
       'git',

@@ -13,7 +13,7 @@ import {
 } from './otlp-types.js';
 import { requireOtlpProfile, revisionAttributes, serviceAttributes } from './otlp-resource.js';
 
-const SCOPE_NAME = 'phargus';
+const SCOPE_NAME = 'pharn-node-diagnostics';
 const NANOS_PER_MS = 1_000_000n;
 const KNOWN_METHODS: ReadonlySet<string> = new Set(METHODS);
 

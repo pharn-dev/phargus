@@ -96,11 +96,11 @@ describe('readOtelEnv', () => {
 describe('readCommit with the OpenTelemetry variables', () => {
   const env = { OTEL_RESOURCE_ATTRIBUTES: REVISION };
 
-  it('PHARGUS_COMMIT wins over it', () => {
-    expect(readCommit({ ...env, PHARGUS_COMMIT: 'abcdef1' })).toEqual({
+  it('PHARN_NODE_DIAGNOSTICS_COMMIT wins over it', () => {
+    expect(readCommit({ ...env, PHARN_NODE_DIAGNOSTICS_COMMIT: 'abcdef1' })).toEqual({
       commit: 'abcdef1',
       ignored: 0,
-      variable: 'PHARGUS_COMMIT',
+      variable: 'PHARN_NODE_DIAGNOSTICS_COMMIT',
     });
   });
 
@@ -112,10 +112,10 @@ describe('readCommit with the OpenTelemetry variables', () => {
     });
   });
 
-  it('a PHARGUS_COMMIT that is not a commit does not fall through to it', () => {
-    expect(readCommit({ ...env, PHARGUS_COMMIT: 'main' })).toEqual({
+  it('a PHARN_NODE_DIAGNOSTICS_COMMIT that is not a commit does not fall through to it', () => {
+    expect(readCommit({ ...env, PHARN_NODE_DIAGNOSTICS_COMMIT: 'main' })).toEqual({
       ignored: 1,
-      variable: 'PHARGUS_COMMIT',
+      variable: 'PHARN_NODE_DIAGNOSTICS_COMMIT',
     });
   });
 
@@ -152,11 +152,13 @@ describe('readCommit with the OpenTelemetry variables', () => {
     });
   });
 
-  it('with PHARGUS_COMMIT set, a malformed list is not reported', () => {
-    expect(readCommit({ OTEL_RESOURCE_ATTRIBUTES: 'bad', PHARGUS_COMMIT: SHA })).toEqual({
+  it('with PHARN_NODE_DIAGNOSTICS_COMMIT set, a malformed list is not reported', () => {
+    expect(
+      readCommit({ OTEL_RESOURCE_ATTRIBUTES: 'bad', PHARN_NODE_DIAGNOSTICS_COMMIT: SHA }),
+    ).toEqual({
       commit: SHA,
       ignored: 0,
-      variable: 'PHARGUS_COMMIT',
+      variable: 'PHARN_NODE_DIAGNOSTICS_COMMIT',
     });
   });
 });

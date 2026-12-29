@@ -1,4 +1,4 @@
-import { countRequest } from '@pharn-dev/phargus/pharn';
+import { countRequest } from 'pharn-node-diagnostics/pharn';
 import { explode } from '../../../lib/thrower';
 
 // A route handler error. Next awaits onRequestError before it sends the 500.

@@ -9,7 +9,7 @@ export default defineConfig({
     globalSetup: ['test/global-setup.ts'],
     // Empty counts as unset: the developer's shell must not decide how the OTLP tests send bodies,
     // nor the machine's own OpenTelemetry variables reach a test or a process it spawns, or make a
-    // spawned `phargus serve` export.
+    // spawned `pharn-node-diagnostics serve` export.
     env: {
       OTEL_EXPORTER_OTLP_COMPRESSION: '',
       OTEL_EXPORTER_OTLP_ENDPOINT: '',

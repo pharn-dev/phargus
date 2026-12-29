@@ -12,7 +12,7 @@ import {
 import type { Intake } from '../../pharn/fixtures/intake.js';
 import type { PharnPayload, PharnPayloadGroup } from '../../pharn/index.js';
 
-// What the integration tests of `@pharn-dev/phargus/observatory` share: the preload flags, the
+// What the integration tests of `pharn-node-diagnostics/observatory` share: the preload flags, the
 // environment, and what reached the intake.
 
 /** Each spawns processes and may wait for one send interval (10 s) on a loaded machine. */
@@ -30,19 +30,19 @@ export function fixture(name: string): string {
   return fileURLToPath(new URL(name, import.meta.url));
 }
 
-/** The environment with the key, the test intake and the commit, and no other PHARGUS_* variable. */
+/** The environment with the key, the test intake and the commit, and no other PHARN_NODE_DIAGNOSTICS_* variable. */
 export function observedEnv(intake: Intake, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   return cliEnv({
-    PHARGUS_PHARN_KEY: KEY,
-    PHARGUS_PHARN_URL: intake.url,
-    PHARGUS_COMMIT: COMMIT,
+    PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+    PHARN_NODE_DIAGNOSTICS_PHARN_URL: intake.url,
+    PHARN_NODE_DIAGNOSTICS_COMMIT: COMMIT,
     ...extra,
   });
 }
 
 /** Resolves once the worker thread runs: an error from now on is not a race with its start. */
 export async function waitForSending(run: Proc): Promise<void> {
-  await waitForStderr(run, /\[phargus\] sending error groups/, STARTUP_TIMEOUT_MS);
+  await waitForStderr(run, /\[pharn-node-diagnostics\] sending error groups/, STARTUP_TIMEOUT_MS);
 }
 
 /** The number a fixture printed on stderr after `name`. */
@@ -51,12 +51,12 @@ export async function waitForNumber(run: Proc, name: string): Promise<number> {
   return Number(match[1]);
 }
 
-/** The `[phargus]` lines on stderr. */
-export function phargusLines(run: Proc): string[] {
+/** The `[pharn-node-diagnostics]` lines on stderr. */
+export function pharnNodeDiagnosticsLines(run: Proc): string[] {
   return run
     .stderr()
     .split('\n')
-    .filter((line) => line.startsWith('[phargus]'));
+    .filter((line) => line.startsWith('[pharn-node-diagnostics]'));
 }
 
 export function bodiesOf(intake: Intake): PharnPayload[] {

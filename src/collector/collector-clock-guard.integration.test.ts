@@ -44,7 +44,7 @@ type Run = {
   skipped: Array<{ record: unknown; reason: IgnoredReason }>;
 };
 
-/** Feeds NDJSON lines through the decoder into a fresh collector, as `phargus serve` does. */
+/** Feeds NDJSON lines through the decoder into a fresh collector, as `pharn-node-diagnostics serve` does. */
 async function replay(lines: readonly string[]): Promise<Run> {
   const skipped: Run['skipped'] = [];
   const collector = createCollector({

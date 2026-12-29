@@ -8,7 +8,7 @@ import { cleanup, cliEnv, repoRoot, RUN_TIMEOUT_MS, tempDir } from '../../test/s
 
 afterAll(cleanup, 60_000);
 
-const dir = tempDir('phargus-otel-');
+const dir = tempDir('pharn-node-diagnostics-otel-');
 const AGENT = join(repoRoot, 'dist', 'cjs', 'agent', 'auto.js');
 const OTEL_SDK = join(repoRoot, 'src', 'agent', 'fixtures', 'otel-sdk.cjs');
 const FAILING_WORKER = join(repoRoot, 'src', 'agent', 'fixtures', 'failing-worker.cjs');
@@ -21,12 +21,12 @@ const { createServer: createTcpServer } = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
 const { Worker } = require('node:worker_threads');
 const express = require('express');
-const { captureError } = require('@pharn-dev/phargus/agent');
-const { errorMiddleware, requestMiddleware } = require('@pharn-dev/phargus/express');
+const { captureError } = require('pharn-node-diagnostics/agent');
+const { errorMiddleware, requestMiddleware } = require('pharn-node-diagnostics/express');
 
 const samples = () => {
   try {
-    return readFileSync(process.env.PHARGUS_OUTPUT, 'utf8').split('"eventLoop"').length - 1;
+    return readFileSync(process.env.PHARN_NODE_DIAGNOSTICS_OUTPUT, 'utf8').split('"eventLoop"').length - 1;
   } catch {
     return 0; // The agent has not created its output file yet.
   }
@@ -137,7 +137,7 @@ type Run = {
 };
 
 const SPANS_SKIPPED =
-  /^\[phargus\] warning: an OpenTelemetry tracer provider is registered.*PHARGUS_SPANS_WITH_OTEL=1/;
+  /^\[pharn-node-diagnostics\] warning: an OpenTelemetry tracer provider is registered.*PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL=1/;
 
 function linesOf(file: string): Line[] {
   return readFileSync(file, 'utf8')
@@ -157,9 +157,9 @@ function run(name: string, preloads: string[], env: Record<string, string> = {})
       // The repo root, where `express` and the package's own name both resolve.
       cwd: repoRoot,
       env: cliEnv({
-        PHARGUS_OUTPUT: output,
-        PHARGUS_INTERVAL_MS: '50',
-        PHARGUS_TRACEPARENT_HOSTS: '*',
+        PHARN_NODE_DIAGNOSTICS_OUTPUT: output,
+        PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '50',
+        PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS: '*',
         TEST_SPANS_FILE: spansFile,
         ...env,
       }),
@@ -183,7 +183,9 @@ function run(name: string, preloads: string[], env: Record<string, string> = {})
     dropped: lines.filter((line) => 'eventLoop' in line).at(-1)?.['dropped'],
     otel,
     otelIdOf: (path) => otel.find((span) => span.path === path)?.traceId,
-    agentLines: child.stderr.split('\n').filter((line) => line.includes('[phargus]')),
+    agentLines: child.stderr
+      .split('\n')
+      .filter((line) => line.includes('[pharn-node-diagnostics]')),
   };
 }
 
@@ -229,8 +231,8 @@ describe('the agent beside an OpenTelemetry SDK (CORE-1133)', () => {
     }, 60_000);
   }
 
-  it('PHARGUS_SPANS_WITH_OTEL=1 keeps the spans of Phargus, and a span shares its error’s id', () => {
-    const both = run('both', [AGENT, OTEL_SDK], { PHARGUS_SPANS_WITH_OTEL: '1' });
+  it('PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL=1 keeps the spans of Pharn Node Diagnostics, and a span shares its error’s id', () => {
+    const both = run('both', [AGENT, OTEL_SDK], { PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL: '1' });
     const { errorOf, spans, outgoing, otelIdOf, agentLines, stdout } = both;
     expect(agentLines).toEqual([]);
     const idOf = (path: string): unknown =>
@@ -254,7 +256,7 @@ describe('the agent beside an OpenTelemetry SDK (CORE-1133)', () => {
       [otelIdOf('/outgoing'), calling?.['spanId']],
     ]);
     expect(stdout).toBe('received=[false,false]\n');
-    // Nothing asked for the id of this request, so its span still has the one Phargus gave it.
+    // Nothing asked for the id of this request, so its span still has the one Pharn Node Diagnostics gave it.
     expect(idOf('/ok')).toMatch(/^[0-9a-f]{32}$/);
     expect(idOf('/ok')).not.toBe(otelIdOf('/ok'));
   }, 60_000);

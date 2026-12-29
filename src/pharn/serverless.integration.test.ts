@@ -13,7 +13,7 @@ import { reportError, wrapHandler, type ErrorReporterOptions, type PharnPayload 
 const KEY = ['test', 'key', 'serverless'].join('-');
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
 const REQUEST_CONTEXT = Symbol.for('@vercel/request-context');
-const SHARED_STATE = Symbol.for('phargus.pharn.inProcess');
+const SHARED_STATE = Symbol.for('pharn-node-diagnostics.pharn.inProcess');
 
 type TestGlobal = { [REQUEST_CONTEXT]?: unknown; [SHARED_STATE]?: unknown };
 
@@ -93,16 +93,16 @@ beforeEach(async () => {
   delete (globalThis as TestGlobal)[SHARED_STATE];
   for (const name of [
     'NEXT_PHASE',
-    'PHARGUS_PHARN_PREVIEW_KEY',
-    'PHARGUS_PHARN_SCHEMA_VERSION',
-    'PHARGUS_REPO_SUBDIR',
+    'PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY',
+    'PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION',
+    'PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR',
     'VERCEL_ENV',
   ]) {
     vi.stubEnv(name, undefined);
   }
-  vi.stubEnv('PHARGUS_PHARN_KEY', KEY);
-  vi.stubEnv('PHARGUS_PHARN_URL', intake.url);
-  vi.stubEnv('PHARGUS_COMMIT', COMMIT);
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', KEY);
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_URL', intake.url);
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_COMMIT', COMMIT);
   const now = performance.now.bind(performance);
   vi.spyOn(performance, 'now').mockImplementation(() => now() + elapsedMs);
   vi.spyOn(process, 'emitWarning').mockImplementation((warning) => {
@@ -354,7 +354,7 @@ describe('without a key', () => {
     ['no key', undefined],
     ['an empty key', ''],
   ])('%s: results and errors pass through and fetch is never called', async (_name, key) => {
-    vi.stubEnv('PHARGUS_PHARN_KEY', key);
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', key);
     const error = new Error('x');
     await expect(invokeWithCountsDue({})).resolves.toBe('ok');
     await expect(wrapHandler(failing(error))()).rejects.toBe(error);

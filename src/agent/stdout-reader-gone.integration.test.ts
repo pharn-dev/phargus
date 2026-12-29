@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { repoRoot, sleep } from '../../test/support.js';
 
-// The stdout reader goes away (`phargus serve` exits, `| head` has read enough). The agent turns
+// The stdout reader goes away (`pharn-node-diagnostics serve` exits, `| head` has read enough). The agent turns
 // off, and it must leave nothing on `process.stdout` that changes what the app's own stdout errors
 // do: without the agent an `EPIPE` on the app's write is an unhandled `error` and ends the process.
 
@@ -23,7 +23,7 @@ afterAll(() => {
 });
 
 function appFile(name: string, source: string): string {
-  workDir ??= mkdtempSync(join(tmpdir(), 'phargus-stdout-gone-'));
+  workDir ??= mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-stdout-gone-'));
   const file = join(workDir, name);
   writeFileSync(file, source);
   return file;
@@ -36,9 +36,10 @@ async function run(
 ): Promise<Result> {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of Object.keys(env)) {
-    if (key.startsWith('PHARGUS_')) delete env[key];
+    if (key.startsWith('PHARN_NODE_DIAGNOSTICS_')) delete env[key];
   }
-  if (options.intervalMs !== undefined) env['PHARGUS_INTERVAL_MS'] = String(options.intervalMs);
+  if (options.intervalMs !== undefined)
+    env['PHARN_NODE_DIAGNOSTICS_INTERVAL_MS'] = String(options.intervalMs);
   const args = options.agent ? ['--import', AGENT_URL, app] : [app];
   const child = spawn(process.execPath, args, {
     cwd: workDir,
@@ -74,7 +75,7 @@ async function run(
 function withoutAgentLine(text: string): string {
   return text
     .split('\n')
-    .filter((line) => !line.startsWith('[phargus] agent disabled'))
+    .filter((line) => !line.startsWith('[pharn-node-diagnostics] agent disabled'))
     .join('\n');
 }
 
@@ -93,7 +94,7 @@ describe.skipIf(process.platform === 'win32')('agent output on stdout, reader go
     const without = await run(app, { agent: false });
     const withAgent = await run(app, { agent: true, intervalMs: 250 });
     expect(without.code).toBe(1);
-    expect(withAgent.stderr).toContain('[phargus] agent disabled: write EPIPE');
+    expect(withAgent.stderr).toContain('[pharn-node-diagnostics] agent disabled: write EPIPE');
     expect(agentDisabledCount(withAgent.stderr)).toBe(1);
     expect(withAgent.code).toBe(without.code);
     expect(withoutAgentLine(withAgent.stderr)).toContain('write EPIPE');

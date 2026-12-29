@@ -34,7 +34,7 @@ afterAll(cleanup, 60_000);
 
 /** A built file whose line 2 maps to src/app.ts line 8. */
 function writeBuild(): { root: string; file: string } {
-  const root = realpathSync(tempDir('phargus-observatory-run-'));
+  const root = realpathSync(tempDir('pharn-node-diagnostics-observatory-run-'));
   mkdirSync(join(root, 'dist'));
   const file = join(root, 'dist', 'app.js');
   writeFileSync(file, '// built\nfail();\n//# sourceMappingURL=app.js.map\n');
@@ -131,8 +131,8 @@ describe('runObservatory', () => {
     expect(body.groups[0]?.frames[0]).not.toHaveProperty('unmapped');
     expect(body.traffic).toEqual([{ commit: COMMIT, requests: 5, dropped: 0 }]);
     expect(stderr).toEqual([
-      `[phargus] sending error groups and request counts to ${new URL(running.intake.url).origin} ` +
-        '(PHARGUS_PHARN_KEY is set): class, code, origin, frames, commit and counts, never messages\n',
+      `[pharn-node-diagnostics] sending error groups and request counts to ${new URL(running.intake.url).origin} ` +
+        '(PHARN_NODE_DIAGNOSTICS_PHARN_KEY is set): class, code, origin, frames, commit and counts, never messages\n',
     ]);
   });
 
@@ -177,7 +177,9 @@ describe('runObservatory', () => {
       expect(stderr).toHaveLength(2);
     }, 10_000);
     const { origin } = new URL(running.intake.url);
-    expect(stderr[1]).toMatch(`[phargus] pharn.dev link: sending to ${origin} failed: `);
+    expect(stderr[1]).toMatch(
+      `[pharn-node-diagnostics] pharn.dev link: sending to ${origin} failed: `,
+    );
     expect(stderr[1]).not.toContain('/api/v1/errors');
     expect(stderr[1]).not.toContain(KEY);
     running.post({ end: true });
@@ -192,7 +194,7 @@ describe('runObservatory', () => {
     expect(running.outcome()).toBe(NOT_SENT);
     expect(running.exit.mock.calls).toEqual([[1]]);
     expect(stderr).toEqual([
-      '[phargus] the observatory stopped: pharn: key must be 1 to 512 visible ASCII characters\n',
+      '[pharn-node-diagnostics] the observatory stopped: pharn: key must be 1 to 512 visible ASCII characters\n',
     ]);
   });
 
@@ -204,7 +206,7 @@ describe('runObservatory', () => {
     expect(running.exit.mock.calls).toEqual([[1]]);
     // The first line says what is sent, and where.
     expect(stderr.slice(1)).toEqual([
-      '[phargus] the observatory stopped: a message could not be read: bad clone\n',
+      '[pharn-node-diagnostics] the observatory stopped: a message could not be read: bad clone\n',
     ]);
   });
 });

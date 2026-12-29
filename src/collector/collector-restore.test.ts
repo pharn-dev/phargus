@@ -31,7 +31,7 @@ const LINES_0_4_0 = [
 
 describe('collector.restore()', () => {
   it('fills the windows from the persist file before any consume(), and only once', async () => {
-    const path = join(tempDir('phargus-restore-'), 'windows.ndjson');
+    const path = join(tempDir('pharn-node-diagnostics-restore-'), 'windows.ndjson');
     writeFileSync(path, `${windowLine(1000)}\n${windowLine(2000)}\n`);
     const collector = createCollector({
       windowMs: 1000,
@@ -49,7 +49,7 @@ describe('collector.restore()', () => {
   });
 
   it('restores a file written by 0.4.0 as it is, and new windows carry the newer fields beside it', async () => {
-    const path = join(tempDir('phargus-restore-0-4-0-'), 'windows.ndjson');
+    const path = join(tempDir('pharn-node-diagnostics-restore-0-4-0-'), 'windows.ndjson');
     writeFileSync(path, `${LINES_0_4_0.join('\n')}\n`);
     const options = { windowMs: 1000, capacity: 10, persist: { path, maxBytes: 1_000_000 } };
     const old = LINES_0_4_0.map((line) => JSON.parse(line) as unknown);
@@ -82,7 +82,7 @@ describe('collector.restore()', () => {
       undefined,
     );
 
-    const dir = tempDir('phargus-restore-dir-');
+    const dir = tempDir('pharn-node-diagnostics-restore-dir-');
     // A directory where the file should be: reading it fails.
     const collector = createCollector({
       windowMs: 1000,

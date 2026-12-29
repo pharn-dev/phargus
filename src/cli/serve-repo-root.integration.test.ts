@@ -12,7 +12,7 @@ import { makeMonorepo, type Monorepo } from '../pharn/fixtures/monorepo.js';
 import type { PharnPayload } from '../pharn/index.js';
 import { main, type MainIo } from './main.js';
 
-// CORE-523: `phargus serve --repo-root <dir>` maps every error frame through the source maps
+// CORE-523: `pharn-node-diagnostics serve --repo-root <dir>` maps every error frame through the source maps
 // under <dir> and names the source file relative to it. CORE-1148: `--repo-subdir` puts the app's
 // folder in the repository before that path.
 
@@ -26,7 +26,7 @@ afterAll(cleanup, 60_000);
 
 /** A repository holding dist/app.js with a map into src/app.ts (line 2 maps to line 8). */
 function writeRepo(): string {
-  const root = realpathSync(tempDir('phargus-serve-repo-root-'));
+  const root = realpathSync(tempDir('pharn-node-diagnostics-serve-repo-root-'));
   mkdirSync(join(root, 'dist'));
   writeFileSync(
     join(root, 'dist', 'app.js'),
@@ -145,11 +145,11 @@ function errorWindow(port: number): Promise<Record<string, unknown>> {
   });
 }
 
-describe('phargus serve --repo-root', () => {
+describe('pharn-node-diagnostics serve --repo-root', () => {
   it('reports the source file, repo-relative, and the source line of an error frame', async () => {
     const root = writeRepo();
     const served = await serve(['serve', '--port', '0', writeCapture(root)], {
-      PHARGUS_REPO_ROOT: root,
+      PHARN_NODE_DIAGNOSTICS_REPO_ROOT: root,
     });
     try {
       await waitForLine(served.lines, INPUT_ENDED);
@@ -185,13 +185,13 @@ describe('phargus serve --repo-root', () => {
   }, 30_000);
 });
 
-describe('phargus serve --repo-subdir', () => {
+describe('pharn-node-diagnostics serve --repo-subdir', () => {
   let intake: Intake;
   let repo: Monorepo;
 
   beforeEach(async () => {
     intake = await startIntake();
-    repo = makeMonorepo(tempDir('phargus-serve-repo-subdir-'));
+    repo = makeMonorepo(tempDir('pharn-node-diagnostics-serve-repo-subdir-'));
   });
   afterEach(() => intake.close());
 
@@ -216,7 +216,11 @@ describe('phargus serve --repo-subdir', () => {
     );
     const served = await serve(
       ['serve', '--port', '0', '--repo-root', repo.app, ...argv, capture],
-      { PHARGUS_PHARN_KEY: KEY, PHARGUS_PHARN_URL: intake.url, ...env },
+      {
+        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+        PHARN_NODE_DIAGNOSTICS_PHARN_URL: intake.url,
+        ...env,
+      },
     );
     let exitCode: number;
     let listed: { signature: string; frames: { file: string; path?: string }[] } | undefined;
@@ -238,7 +242,9 @@ describe('phargus serve --repo-subdir', () => {
   const UNMAPPED = '.next/server/chunks/ssr/[root-of-the-server]__nomap._.js';
 
   it('puts the folder before every in-app path, in the window and in what is sent, under one signature', async () => {
-    const { lines, exitCode, listed, sent } = await run([], { PHARGUS_REPO_SUBDIR: 'apps/web' });
+    const { lines, exitCode, listed, sent } = await run([], {
+      PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR: 'apps/web',
+    });
     expect(exitCode).toBe(0);
     expect(listed?.frames).toEqual([
       {
@@ -299,7 +305,9 @@ describe('phargus serve --repo-subdir', () => {
     async (value) => {
       const { lines, exitCode, sent } = await run(['--repo-subdir', value]);
       expect(exitCode).toBe(0);
-      const warnings = lines.filter((line) => /^warning: PHARGUS_REPO_SUBDIR/.test(line));
+      const warnings = lines.filter((line) =>
+        /^warning: PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR/.test(line),
+      );
       expect(warnings).toHaveLength(1);
       expect(warnings[0]).toContain(JSON.stringify(value));
       expect(lines.indexOf(warnings[0] ?? '')).toBeLessThan(lines.indexOf(INPUT_ENDED));
@@ -311,7 +319,7 @@ describe('phargus serve --repo-subdir', () => {
 
   it('warns about a bad value without a pharn.dev key and without --repo-root too', async () => {
     const served = await serve(['serve', '--port', '0', writeCapture(writeRepo())], {
-      PHARGUS_REPO_SUBDIR: '../x',
+      PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR: '../x',
     });
     await waitForLine(served.lines, INPUT_ENDED);
     expect(await served.stop()).toBe(0);

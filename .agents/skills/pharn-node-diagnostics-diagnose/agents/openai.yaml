@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Pharn Node Diagnostics Diagnose'
+  short_description: 'Investigate runtime incidents with Pharn Node Diagnostics evidence'
+  default_prompt: 'Use $pharn-node-diagnostics-diagnose for this Pharn Node Diagnostics workflow.'

@@ -12,7 +12,7 @@ let dir = '';
 let counter = 0;
 
 beforeAll(() => {
-  dir = mkdtempSync(join(tmpdir(), 'phargus-release-notes-'));
+  dir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-release-notes-'));
 });
 
 afterAll(() => {

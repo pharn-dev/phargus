@@ -21,7 +21,7 @@ function usageError(argv: readonly string[]): UsageError {
   throw new Error(`expected a usage error for ${argv.join(' ')}`);
 }
 
-describe('phargus serve --alert', () => {
+describe('pharn-node-diagnostics serve --alert', () => {
   it('turns a nanosecond rule with a unit and a window count into an AlertRule', () => {
     expect(serveOptions(['--alert', 'eventLoop.p99>50ms:3']).alerts).toEqual([
       {

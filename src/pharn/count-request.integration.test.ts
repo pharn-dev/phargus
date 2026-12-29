@@ -26,7 +26,7 @@ const KEY = ['test', 'key', 'count'].join('-');
 const PREVIEW_KEY = ['test', 'key', 'count', 'preview'].join('-');
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
 const REQUEST_CONTEXT = Symbol.for('@vercel/request-context');
-const SHARED_STATE = Symbol.for('phargus.pharn.inProcess');
+const SHARED_STATE = Symbol.for('pharn-node-diagnostics.pharn.inProcess');
 
 type TestGlobal = {
   [REQUEST_CONTEXT]?: unknown;
@@ -81,11 +81,15 @@ beforeEach(async () => {
   (globalThis as TestGlobal)[REQUEST_CONTEXT] = {
     get: () => ({ waitUntil: (promise: Promise<unknown>) => handed.push(promise) }),
   };
-  for (const name of ['PHARGUS_COMMIT', 'PHARGUS_PHARN_PREVIEW_KEY', 'NEXT_PHASE']) {
+  for (const name of [
+    'PHARN_NODE_DIAGNOSTICS_COMMIT',
+    'PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY',
+    'NEXT_PHASE',
+  ]) {
     vi.stubEnv(name, undefined);
   }
-  vi.stubEnv('PHARGUS_PHARN_KEY', KEY);
-  vi.stubEnv('PHARGUS_PHARN_URL', intake.url);
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', KEY);
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_URL', intake.url);
   vi.stubEnv('VERCEL_ENV', 'production');
   vi.stubEnv('VERCEL_GIT_COMMIT_SHA', COMMIT);
   const now = performance.now.bind(performance);
@@ -293,8 +297,8 @@ describe('countRequest', () => {
   });
 
   it.each([
-    ['no key', { PHARGUS_PHARN_KEY: undefined }],
-    ['an empty key', { PHARGUS_PHARN_KEY: '' }],
+    ['no key', { PHARN_NODE_DIAGNOSTICS_PHARN_KEY: undefined }],
+    ['an empty key', { PHARN_NODE_DIAGNOSTICS_PHARN_KEY: '' }],
     ['a preview deployment without its own key', { VERCEL_ENV: 'preview' }],
     ['next build', { NEXT_PHASE: 'phase-production-build' }],
   ])('counts nothing and never calls fetch with %s', async (_name, env) => {
@@ -310,7 +314,7 @@ describe('countRequest', () => {
 
   it('sends a preview deployment’s counts with its preview key', async () => {
     vi.stubEnv('VERCEL_ENV', 'preview');
-    vi.stubEnv('PHARGUS_PHARN_PREVIEW_KEY', PREVIEW_KEY);
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY', PREVIEW_KEY);
     count(1);
     elapsedMs = COUNT_FLUSH_MS;
     count(1);
@@ -321,7 +325,7 @@ describe('countRequest', () => {
   });
 
   it('never throws: a bad key is one process warning that does not quote it', () => {
-    vi.stubEnv('PHARGUS_PHARN_KEY', 'bad key');
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', 'bad key');
     count(1);
     elapsedMs = COUNT_FLUSH_MS;
     expect(() => count(3)).not.toThrow();
@@ -359,14 +363,14 @@ describe('startSend', () => {
 });
 
 describe('docs/schema/production-errors.v1.json', () => {
-  it('is the file it was before request counts were sent from a serverless function', () => {
+  it('changes only on purpose: pharn-app validates against a byte-equal copy', () => {
     // Line endings normalized: a Windows checkout may hold CRLF.
     const schema = readFileSync(
       join(repoRoot, 'docs', 'schema', 'production-errors.v1.json'),
       'utf8',
     ).replaceAll('\r\n', '\n');
     expect(createHash('sha256').update(schema).digest('hex')).toBe(
-      '8270fb563acd0aa9330ac662ac08b4e84a3712d5a8205552615b48b2a6611ab5',
+      '2ba810cc27a1bf8a1228ae6bcc5c959cbd4b577a3748943cab784f66a8988537',
     );
   });
 });

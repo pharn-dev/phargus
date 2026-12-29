@@ -37,7 +37,7 @@ describe('examples/worker-pool: CPU tasks on Worker Threads', () => {
     expect(result.timedOut, diagnostics).toBe(false);
     expect(result.signal, diagnostics).toBeNull();
     expect(result.code, diagnostics).toBe(0);
-    expect(result.stderr).not.toContain('[phargus] agent disabled');
+    expect(result.stderr).not.toContain('[pharn-node-diagnostics] agent disabled');
 
     const match = /^\[worker-pool\] cpu tasks completed: ([1-9]\d*)$/m.exec(result.stdout);
     expect(match, diagnostics).not.toBeNull();

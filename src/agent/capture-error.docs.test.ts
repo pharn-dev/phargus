@@ -7,7 +7,7 @@ import { HANDLED_ERRORS_PER_SECOND } from './capture-error.js';
 // AC-4 (CORE-521): docs/API.md describes `captureError` and the three recipes for calling it.
 
 function agentSection(doc: string): string {
-  const start = doc.indexOf('## `@pharn-dev/phargus/agent`');
+  const start = doc.indexOf('## `pharn-node-diagnostics/agent`');
   const end = doc.indexOf('\n## ', start + 1);
   return start === -1 ? '' : doc.slice(start, end === -1 ? undefined : end);
 }
@@ -23,9 +23,11 @@ describe('docs/API.md — captureError', () => {
     expect(section).toContain('dropped.errors');
     // Express error middleware, Fastify plugin, Next.js instrumentation onRequestError.
     expect(section).toMatch(/\(err, req, res, next\)/);
-    expect(section).toContain('@pharn-dev/phargus/express');
-    expect(section).toContain("import { phargusPlugin } from '@pharn-dev/phargus/fastify'");
-    expect(section).toContain('app.register(phargusPlugin)');
+    expect(section).toContain('pharn-node-diagnostics/express');
+    expect(section).toContain(
+      "import { pharnNodeDiagnosticsPlugin } from 'pharn-node-diagnostics/fastify'",
+    );
+    expect(section).toContain('app.register(pharnNodeDiagnosticsPlugin)');
     expect(section).toContain('instrumentation.ts');
     expect(section).toContain('onRequestError');
     expect(section).toContain("process.env.NEXT_RUNTIME === 'nodejs'");

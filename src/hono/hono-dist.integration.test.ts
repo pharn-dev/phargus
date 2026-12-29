@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { cleanup, cliEnv, repoRoot, tempDir } from '../../test/support.js';
 
-// `@pharn-dev/phargus/hono` from the built package: it reaches an agent loaded through the other
+// `pharn-node-diagnostics/hono` from the built package: it reaches an agent loaded through the other
 // module format, and on its own starts nothing.
 
 afterAll(cleanup, 60_000);
 
-const dir = tempDir('phargus-hono-');
+const dir = tempDir('pharn-node-diagnostics-hono-');
 
 /** Runs `script` at the repo root, where `hono` and the package's own name both resolve. */
 function run(args: string[], script: string, env: Record<string, string> = {}): string {
@@ -36,10 +36,10 @@ const { Hono } = await import('hono');
 const { routePath } = await import('hono/route');
 const require = createRequire(process.cwd() + '/');
 const load = (format, name) => (format === 'import' ? import(name) : require(name));
-await load(process.env.AGENT_FORMAT, '@pharn-dev/phargus/agent');
-const { errorHandler } = await load(process.env.HONO_FORMAT, '@pharn-dev/phargus/hono');
+await load(process.env.AGENT_FORMAT, 'pharn-node-diagnostics/agent');
+const { errorHandler } = await load(process.env.HONO_FORMAT, 'pharn-node-diagnostics/hono');
 const lines = () => {
-  try { return readFileSync(process.env.PHARGUS_OUTPUT, 'utf8'); } catch { return ''; }
+  try { return readFileSync(process.env.PHARN_NODE_DIAGNOSTICS_OUTPUT, 'utf8'); } catch { return ''; }
 };
 const until = async (text) => {
   for (let i = 0; i < 400; i += 1) {
@@ -75,8 +75,8 @@ describe('the built hono subpath', () => {
       const status = run(['--input-type=module'], APP, {
         AGENT_FORMAT: agent,
         HONO_FORMAT: integration,
-        PHARGUS_OUTPUT: output,
-        PHARGUS_INTERVAL_MS: '50',
+        PHARN_NODE_DIAGNOSTICS_OUTPUT: output,
+        PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '50',
       });
       expect(status).toBe('500');
       const lines = readFileSync(output, 'utf8')
@@ -103,15 +103,15 @@ const http = require('node:http');
 const events = require('node:events');
 process.stdout.write(JSON.stringify({
   symbols: Object.getOwnPropertySymbols(globalThis).map((s) => Symbol.keyFor(s) ?? '')
-    .filter((key) => key.startsWith('phargus.')),
+    .filter((key) => key.startsWith('pharn-node-diagnostics.')),
   patched: http.Server.prototype.emit !== events.EventEmitter.prototype.emit,
   timers: process.getActiveResourcesInfo().filter((r) => r === 'Timeout' || r === 'Immediate'),
 }));`;
     const scripts: [string[], string][] = [
-      [['--input-type=commonjs'], `require('@pharn-dev/phargus/hono');${probe}`],
+      [['--input-type=commonjs'], `require('pharn-node-diagnostics/hono');${probe}`],
       [
         ['--input-type=module'],
-        `import '@pharn-dev/phargus/hono';
+        `import 'pharn-node-diagnostics/hono';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);${probe}`,
       ],

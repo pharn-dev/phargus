@@ -2,14 +2,14 @@
 // and the OTLP exporters ask, since pharn.dev takes metadata only (decision 0003). It is here because
 // `src/otel` does not import `src/pharn`.
 
-/** The key, as `phargus serve` reads it. */
-export const PHARN_KEY_VARIABLE = 'PHARGUS_PHARN_KEY';
+/** The key, as `pharn-node-diagnostics serve` reads it. */
+export const PHARN_KEY_VARIABLE = 'PHARN_NODE_DIAGNOSTICS_PHARN_KEY';
 /** The key used on a Vercel deployment whose `VERCEL_ENV` is not `production`. */
-export const PHARN_PREVIEW_KEY_VARIABLE = 'PHARGUS_PHARN_PREVIEW_KEY';
+export const PHARN_PREVIEW_KEY_VARIABLE = 'PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY';
 
 // On globalThis, so a copy of this module loaded through the other format (`require` next to an
 // `import`) sees the same mark. A worker thread has its own.
-const MARK = Symbol.for('phargus.pharnKey');
+const MARK = Symbol.for('pharn-node-diagnostics.pharnKey');
 
 type MarkedGlobal = { [MARK]?: true };
 

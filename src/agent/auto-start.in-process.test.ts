@@ -12,14 +12,14 @@ import { disable, drainSpans } from './http-tracing.js';
 import { setRecordRouteSink } from './record-route.js';
 import { stopRequestCounter } from './request-counter.js';
 
-// CORE-1126: `startAgent` with an output inside the process, as `@pharn-dev/phargus/observatory`
+// CORE-1126: `startAgent` with an output inside the process, as `pharn-node-diagnostics/observatory`
 // starts it. Nothing goes to stdout or to the configured output.
 
-const AGENT_KEY = Symbol.for('phargus.agent');
-const SINK_KEY = Symbol.for('phargus.captureError');
+const AGENT_KEY = Symbol.for('pharn-node-diagnostics.agent');
+const SINK_KEY = Symbol.for('pharn-node-diagnostics.captureError');
 const WAIT = { timeout: 20_000, interval: 5 };
 
-const dir = mkdtempSync(join(tmpdir(), 'phargus-in-process-'));
+const dir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-in-process-'));
 let stops: (() => Promise<void>)[] = [];
 
 /** An output in memory: the lines written to it and the uncaught errors handed over. */
@@ -70,7 +70,7 @@ function writeConfig(name: string, config: unknown): string {
 }
 
 beforeEach(() => {
-  vi.stubEnv('PHARGUS_INTERVAL_MS', '20');
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_INTERVAL_MS', '20');
 });
 
 afterEach(async () => {
@@ -91,10 +91,10 @@ afterAll(() => {
 });
 
 describe('startAgent with an in-process output (CORE-1126)', () => {
-  it('writes samples and handled errors there, no span line, and nothing to stdout or PHARGUS_OUTPUT', async () => {
+  it('writes samples and handled errors there, no span line, and nothing to stdout or PHARN_NODE_DIAGNOSTICS_OUTPUT', async () => {
     const stdout = vi.spyOn(process.stdout, 'write');
-    vi.stubEnv('PHARGUS_OUTPUT', join(dir, 'ignored.ndjson'));
-    vi.stubEnv('PHARGUS_ERROR_MESSAGES', '1');
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_OUTPUT', join(dir, 'ignored.ndjson'));
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES', '1');
     const output = memory();
     start(output);
     await vi.waitFor(() => expect(captureInstalled()).toBe(true), WAIT);
@@ -141,7 +141,7 @@ describe('startAgent with an in-process output (CORE-1126)', () => {
   });
 
   it('does not record an error before a config file is read: the file may turn the agent off', async () => {
-    vi.stubEnv('PHARGUS_CONFIG', writeConfig('on', { enabled: true }));
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_CONFIG', writeConfig('on', { enabled: true }));
     const output = memory();
     start(output);
     emitUncaught(new Error('too early'));
@@ -152,7 +152,7 @@ describe('startAgent with an in-process output (CORE-1126)', () => {
   });
 
   it('ends the output when the config file turns the agent off', async () => {
-    vi.stubEnv('PHARGUS_CONFIG', writeConfig('off', { enabled: false }));
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_CONFIG', writeConfig('off', { enabled: false }));
     const output = memory();
     const stop = start(output);
     await vi.waitFor(() => expect(output.destination.writableFinished).toBe(true), WAIT);
@@ -162,7 +162,7 @@ describe('startAgent with an in-process output (CORE-1126)', () => {
   });
 
   it('stop() called while the config loads waits for the start, then ends the output', async () => {
-    vi.stubEnv('PHARGUS_COMMIT', 'abcdef1');
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_COMMIT', 'abcdef1');
     const output = memory();
     const stop = start(output);
     expect(stop).toBeDefined();
@@ -181,7 +181,7 @@ describe('startAgent with an in-process output (CORE-1126)', () => {
     output.destination.destroy(new Error('the worker is gone'));
     await vi.waitFor(() => expect(stderr).toHaveBeenCalled(), WAIT);
     expect(stderr.mock.calls.map(([text]) => text)).toEqual([
-      '[phargus] agent disabled: the worker is gone\n',
+      '[pharn-node-diagnostics] agent disabled: the worker is gone\n',
     ]);
     expect(captureInstalled()).toBe(false);
   });
@@ -189,8 +189,8 @@ describe('startAgent with an in-process output (CORE-1126)', () => {
   it('never opens the output when the environment turns the agent off', () => {
     const open = vi.fn(memory);
     for (const [name, value] of [
-      ['PHARGUS_ENABLED', '0'],
-      ['PHARGUS_OUTPUT', 'none'],
+      ['PHARN_NODE_DIAGNOSTICS_ENABLED', '0'],
+      ['PHARN_NODE_DIAGNOSTICS_OUTPUT', 'none'],
     ] as const) {
       vi.stubEnv(name, value);
       expect(startAgent(open)).toBeUndefined();

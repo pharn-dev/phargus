@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { main, type MainIo } from './main.js';
 import { USAGE } from './usage.js';
 
-describe('phargus: --help wins over everything', () => {
+describe('pharn-node-diagnostics: --help wins over everything', () => {
   it('prints the usage and exits 0 for --bogus --help, not a usage error', async () => {
     const out: string[] = [];
     const err: string[] = [];

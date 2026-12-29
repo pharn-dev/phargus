@@ -103,7 +103,7 @@ describe('passthrough of the app output', () => {
   });
 });
 
-describe('phargus serve: the passthrough option', () => {
+describe('pharn-node-diagnostics serve: the passthrough option', () => {
   it('is on for stdin, off for a file, and off with --no-passthrough', () => {
     const passthroughOf = (argv: string[]): boolean => {
       const parsed = parseServeArgs(argv, {});

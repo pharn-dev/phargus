@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Pharn Node Diagnostics Memory'
+  short_description: 'Investigate memory growth and compare heap snapshots'
+  default_prompt: 'Use $pharn-node-diagnostics-memory for this Pharn Node Diagnostics workflow.'

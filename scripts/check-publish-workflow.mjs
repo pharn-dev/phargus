@@ -199,7 +199,7 @@ function checkStructure() {
 
 // One scenario of the gate decision step, run under bash against a stub git.
 function runDecide(script, scenario) {
-  const root = mkdtempSync(join(tmpdir(), 'phargus-gate-'));
+  const root = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-gate-'));
   try {
     const bin = join(root, 'bin');
     mkdirSync(bin);

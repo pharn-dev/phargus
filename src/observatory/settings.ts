@@ -11,8 +11,8 @@ import { createPharnSender } from '../pharn/sender.js';
 import { REPO_SUBDIR_VARIABLE } from '../shared/repo-subdir.js';
 import { reasonOf } from './report.js';
 
-/** The app's directory, when it is not the working directory. `phargus serve` reads it too. */
-const REPO_ROOT_VARIABLE = 'PHARGUS_REPO_ROOT';
+/** The app's directory, when it is not the working directory. `pharn-node-diagnostics serve` reads it too. */
+const REPO_ROOT_VARIABLE = 'PHARN_NODE_DIAGNOSTICS_REPO_ROOT';
 
 /** What the worker needs, read once from the environment. Structured-cloneable. */
 export type ObservatorySettings = {

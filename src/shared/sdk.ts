@@ -1,7 +1,7 @@
-// What Phargus says about itself in the requests it sends (`src/otel`, `src/pharn`).
+// What Pharn Node Diagnostics says about itself in the requests it sends (`src/otel`, `src/pharn`).
 
-/** The name Phargus gives itself. A valid HTTP product token, unlike the npm name. */
-export const SDK_NAME = 'phargus';
+/** The name Pharn Node Diagnostics gives itself. A valid HTTP product token, unlike the npm name. */
+export const SDK_NAME = 'pharn-node-diagnostics';
 
 /**
  * This package's version. `scripts/build.mjs` writes the one in `package.json` over this placeholder

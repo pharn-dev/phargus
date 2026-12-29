@@ -16,7 +16,7 @@ import {
 import { encodeNdjsonLine } from '../agent/ndjson-exporter.js';
 import { main, type MainIo } from './main.js';
 
-// `phargus serve --persist <file>`: a serve that restarts on a new commit (a deploy) restores the
+// `pharn-node-diagnostics serve --persist <file>`: a serve that restarts on a new commit (a deploy) restores the
 // previous commit's windows from the file, so commit-aware signals have something to compare with.
 
 const TEST_TIMEOUT_MS = 120_000;
@@ -188,11 +188,11 @@ async function serveOnce(
   }
 }
 
-describe('phargus serve --persist', () => {
+describe('pharn-node-diagnostics serve --persist', () => {
   it(
     'keeps the previous commit across a restart on a new commit',
     async () => {
-      const dir = tempDir('phargus-serve-persist-');
+      const dir = tempDir('pharn-node-diagnostics-serve-persist-');
       const persist = join(dir, 'windows.ndjson');
       const first = await serveOnce(
         persist,
@@ -245,7 +245,7 @@ describe('phargus serve --persist', () => {
   );
 
   it('exits 1 before binding when --persist is not a file in an existing directory', async () => {
-    const dir = tempDir('phargus-serve-persist-bad-');
+    const dir = tempDir('pharn-node-diagnostics-serve-persist-bad-');
     const file = join(dir, 'file');
     writeFileSync(file, '');
     const cases: Array<[string, string]> = [

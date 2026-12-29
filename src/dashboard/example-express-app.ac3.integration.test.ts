@@ -25,7 +25,7 @@ const EXIT_TIMEOUT_MS = 20_000;
 
 const APP_LINE = /^\[express-app\] app listening on http:\/\/127\.0\.0\.1:(\d+)$/m;
 const DASHBOARD_LINE = /^\[express-app\] dashboard listening on http:\/\/127\.0\.0\.1:(\d+)$/m;
-const PHARGUS_SUBPATH = /^@pharn-dev\/phargus\/[a-z-]+$/;
+const PHARN_NODE_DIAGNOSTICS_SUBPATH = /^pharn-node-diagnostics\/[a-z-]+$/;
 const SOURCE_EXTENSIONS = ['.mjs', '.js', '.cjs', '.ts', '.mts', '.cts'];
 
 type ExampleRun = Proc<ChildProcessByStdio<null, Readable, Readable>>;
@@ -225,12 +225,12 @@ describe('examples/express-app: clean shutdown and dependency-free sources', () 
       expect(exit?.error, diagnostics(run)).toBeUndefined();
       expect(exit?.signal, diagnostics(run)).toBeNull();
       expect(exit?.code, diagnostics(run)).toBe(0);
-      expect(run.stderr()).not.toContain('[phargus] agent disabled');
+      expect(run.stderr()).not.toContain('[pharn-node-diagnostics] agent disabled');
     },
     90_000,
   );
 
-  it('AC-3: the example imports Phargus only through bare @pharn-dev/phargus/<subpath> specifiers, never express, and its README documents build, run and Express', () => {
+  it('AC-3: the example imports Pharn Node Diagnostics only through bare pharn-node-diagnostics/<subpath> specifiers, never express, and its README documents build, run and Express', () => {
     const files = sourceFiles(exampleDir);
     expect(files.length, `source files under ${exampleDir}`).toBeGreaterThan(0);
 
@@ -240,7 +240,7 @@ describe('examples/express-app: clean shutdown and dependency-free sources', () 
       for (const specifier of moduleSpecifiers(readFileSync(file, 'utf8'))) {
         all.push(specifier);
         expect(
-          specifier.startsWith('node:') || PHARGUS_SUBPATH.test(specifier),
+          specifier.startsWith('node:') || PHARN_NODE_DIAGNOSTICS_SUBPATH.test(specifier),
           `${where} imports ${JSON.stringify(specifier)}`,
         ).toBe(true);
         expect(specifier, where).not.toContain('src/');
@@ -248,8 +248,8 @@ describe('examples/express-app: clean shutdown and dependency-free sources', () 
         expect(specifier === 'express' || specifier.startsWith('express/'), where).toBe(false);
       }
     }
-    // The one-line agent setup is itself an Phargus import; a scan that found none proves nothing.
-    expect(all).toContain('@pharn-dev/phargus/agent');
+    // The one-line agent setup is itself an Pharn Node Diagnostics import; a scan that found none proves nothing.
+    expect(all).toContain('pharn-node-diagnostics/agent');
 
     const readme = readFileSync(join(exampleDir, 'README.md'), 'utf8');
     expect(readme).toContain('npm run build');

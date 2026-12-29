@@ -1,16 +1,16 @@
-# Contributing to Phargus
+# Contributing to Pharn Node Diagnostics
 
-Thanks for your interest in Phargus — _all-seeing runtime diagnostics for Node.js._
+Thanks for your interest in Pharn Node Diagnostics — _all-seeing runtime diagnostics for Node.js._
 
 ## Project shape
 
-Phargus is a single npm package. Its twelve modules live under `src/` (`agent`, `collector`,
+Pharn Node Diagnostics is a single npm package. Its twelve modules live under `src/` (`agent`, `collector`,
 `analyzer`, `dashboard`, `plugin-runner`, `otel`, `pharn`, `express`, `fastify`, `observatory`, `hono`, `nestjs`) and are exposed as
-subpath exports such as `@pharn-dev/phargus/agent`. See `ARCHITECTURE.md` for how they fit together and `CLAUDE.md` for the hard rules.
+subpath exports such as `pharn-node-diagnostics/agent`. See `ARCHITECTURE.md` for how they fit together and `CLAUDE.md` for the hard rules.
 
 ## Getting set up
 
-Phargus uses **npm**. Use the Node version in `.nvmrc` (22.18.0, the supported floor; `engines.node`
+Pharn Node Diagnostics uses **npm**. Use the Node version in `.nvmrc` (22.18.0, the supported floor; `engines.node`
 is `>=22.18.0`).
 
 ```bash
@@ -18,8 +18,8 @@ npm install
 npm run build           # dual build into dist/: ESM (dist/esm) + CJS (dist/cjs)
 npm run check:exports   # after build: every `exports` subpath loads via import and require
 npm run check:package   # after build: tarball contents, source maps, and engines.node == .nvmrc
-node scripts/pack-release.mjs /tmp/phargus-package
-npm run check:install -- /tmp/phargus-package/pharn-dev-phargus-<version>.tgz
+node scripts/pack-release.mjs /tmp/pharn-node-diagnostics-package
+npm run check:install -- /tmp/pharn-node-diagnostics-package/pharn-node-diagnostics-<version>.tgz
 npm run typecheck       # tsc --noEmit over every .ts/.mts file: src/, test/, scripts/check-package.mts, configs
 npm test
 npm run lint
@@ -40,8 +40,8 @@ npm run format        # or format:check in CI
 
 ## Dogfooding
 
-Phargus watches itself: `npm run build && npm run dogfood` runs `examples/express-app`'s agent-instrumented
-app piped into the real `phargus` CLI (the exact command in
+Pharn Node Diagnostics watches itself: `npm run build && npm run dogfood` runs `examples/express-app`'s agent-instrumented
+app piped into the real `pharn-node-diagnostics` CLI (the exact command in
 [`examples/express-app/README.md`](examples/express-app/README.md#with-the-cli)), and prints the
 dashboard URL on stderr. Open it, then hit `http://127.0.0.1:3000/slow` a few times to see event
 loop lag show up live. Stop it with Ctrl-C.
@@ -81,7 +81,7 @@ a merge. See `bench/README.md`.
 
 ## Threat model and limits
 
-Phargus's own security design is in [`docs/THREAT-MODEL.md`](./docs/THREAT-MODEL.md) and its
+Pharn Node Diagnostics' own security design is in [`docs/THREAT-MODEL.md`](./docs/THREAT-MODEL.md) and its
 limits in [`docs/LIMITS.md`](./docs/LIMITS.md). A change that adds a network listener, a place data
 is written or sent, or parsing of untrusted input needs a row in the threat model in the same PR.
 

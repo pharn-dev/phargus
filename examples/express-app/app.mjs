@@ -1,5 +1,5 @@
-import '@pharn-dev/phargus/agent';
-import { errorMiddleware } from '@pharn-dev/phargus/express';
+import 'pharn-node-diagnostics/agent';
+import { errorMiddleware } from 'pharn-node-diagnostics/express';
 import { createServer } from 'node:http';
 import { performance } from 'node:perf_hooks';
 
@@ -136,7 +136,7 @@ if (port === undefined) {
         return;
       }
       if (typeof process.send !== 'function') {
-        // Started on its own, e.g. `node app.mjs | phargus serve`: no parent to tell, so say where
+        // Started on its own, e.g. `node app.mjs | pharn-node-diagnostics serve`: no parent to tell, so say where
         // it listens on stderr (stdout carries the agent's NDJSON) and keep serving.
         logError(`listening on http://${HOST}:${address.port}`);
         return;

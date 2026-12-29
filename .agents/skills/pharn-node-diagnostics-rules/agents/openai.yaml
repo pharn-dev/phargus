@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Pharn Node Diagnostics Rules'
+  short_description: 'Build and replay alerts and sandboxed diagnostic rules'
+  default_prompt: 'Use $pharn-node-diagnostics-rules for this Pharn Node Diagnostics workflow.'

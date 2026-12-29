@@ -58,9 +58,9 @@ function compile(sources: string[], outDir: string, moduleArgs: string[], type: 
   writeFileSync(join(outDir, '..', 'package.json'), JSON.stringify({ type }));
 }
 
-/** A private copy of the package: both builds of src/agent and the real `exports`, named "phargus". */
+/** A private copy of the package: both builds of src/agent and the real `exports`, named "pharn-node-diagnostics". */
 function buildTempPackage(): string {
-  const pkgDir = mkdtempSync(join(tmpdir(), 'phargus-span-buffer-'));
+  const pkgDir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-span-buffer-'));
   const sources = agentSources();
   const esmDir = join(pkgDir, 'dist', 'esm', 'agent');
   const cjsDir = join(pkgDir, 'dist', 'cjs', 'agent');
@@ -79,7 +79,7 @@ function buildTempPackage(): string {
   writeFileSync(
     join(pkgDir, 'package.json'),
     JSON.stringify({
-      name: 'phargus',
+      name: 'pharn-node-diagnostics',
       version: '0.0.0',
       private: true,
       type: 'module',
@@ -101,11 +101,15 @@ afterAll(() => {
   }
 });
 
-/** The child's env: the parent's minus every PHARGUS_* name and NODE_OPTIONS. */
+/** The child's env: the parent's minus every PHARN_NODE_DIAGNOSTICS_* name and NODE_OPTIONS. */
 function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (value === undefined || name.startsWith('PHARGUS_') || name === 'NODE_OPTIONS') {
+    if (
+      value === undefined ||
+      name.startsWith('PHARN_NODE_DIAGNOSTICS_') ||
+      name === 'NODE_OPTIONS'
+    ) {
       continue;
     }
     env[name] = value;
@@ -117,7 +121,7 @@ const PRELOADS = ['--require', '--import'] as const;
 const TRACE_ID = /^[0-9a-f]{32}$/;
 
 let caseCount = 0;
-/** A fresh working directory inside the temp package, so `phargus/agent` still self-resolves. */
+/** A fresh working directory inside the temp package, so `pharn-node-diagnostics/agent` still self-resolves. */
 function caseDir(): string {
   caseCount += 1;
   const dir = join(tempPackage(), `case-${String(caseCount)}`);
@@ -129,12 +133,12 @@ const APP_HEADERS = {
   '--require': [
     "const http = require('node:http');",
     "const { writeFileSync } = require('node:fs');",
-    "const { currentTraceId } = require('phargus/agent');",
+    "const { currentTraceId } = require('pharn-node-diagnostics/agent');",
   ],
   '--import': [
     "import http from 'node:http';",
     "import { writeFileSync } from 'node:fs';",
-    "import { currentTraceId } from 'phargus/agent';",
+    "import { currentTraceId } from 'pharn-node-diagnostics/agent';",
   ],
 } as const;
 
@@ -187,10 +191,10 @@ function runApp(
   const output = join(dir, 'out.ndjson');
   const child = spawnSync(
     process.execPath,
-    [preload, 'phargus/agent', app, resultFile, String(requests), String(settleMs)],
+    [preload, 'pharn-node-diagnostics/agent', app, resultFile, String(requests), String(settleMs)],
     {
       cwd: dir,
-      env: childEnv({ PHARGUS_OUTPUT: output, ...env }),
+      env: childEnv({ PHARN_NODE_DIAGNOSTICS_OUTPUT: output, ...env }),
       encoding: 'utf8',
       timeout: 60_000,
     },
@@ -207,13 +211,13 @@ function runApp(
   return { results, lines };
 }
 
-describe('phargus/agent entry — PHARGUS_SPAN_BUFFER=0 switches tracing off, not the samplers (CORE-275)', () => {
+describe('pharn-node-diagnostics/agent entry — PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=0 switches tracing off, not the samplers (CORE-275)', () => {
   for (const preload of PRELOADS) {
     it(`${preload}: emit is never patched, currentTraceId() is undefined in the handler, no span line is written, and sample lines continue and count the requests`, () => {
       const { results, lines } = runApp(
         caseDir(),
         preload,
-        { PHARGUS_SPAN_BUFFER: '0', PHARGUS_INTERVAL_MS: '50' },
+        { PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER: '0', PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '50' },
         5,
         300,
       );
@@ -225,8 +229,14 @@ describe('phargus/agent entry — PHARGUS_SPAN_BUFFER=0 switches tracing off, no
       expect(samples.at(-1)?.requests).toBe(5);
     }, 300_000);
 
-    it(`${preload}: without PHARGUS_SPAN_BUFFER the same app is traced (control)`, () => {
-      const { results, lines } = runApp(caseDir(), preload, { PHARGUS_INTERVAL_MS: '50' }, 5, 300);
+    it(`${preload}: without PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER the same app is traced (control)`, () => {
+      const { results, lines } = runApp(
+        caseDir(),
+        preload,
+        { PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '50' },
+        5,
+        300,
+      );
       expect(results.ownEmitAtStart).toBe(true);
       for (const id of results.traceIds) {
         expect(id).toMatch(TRACE_ID);
@@ -261,27 +271,35 @@ type CapCase = {
 };
 
 const CAP_CASES: CapCase[] = [
-  { label: 'PHARGUS_SPAN_BUFFER=64', preload: '--require', env: { PHARGUS_SPAN_BUFFER: '64' } },
-  { label: 'PHARGUS_SPAN_BUFFER=64', preload: '--import', env: { PHARGUS_SPAN_BUFFER: '64' } },
   {
-    label: 'phargus.config.json { spanBuffer: 64 }',
+    label: 'PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=64',
+    preload: '--require',
+    env: { PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER: '64' },
+  },
+  {
+    label: 'PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=64',
+    preload: '--import',
+    env: { PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER: '64' },
+  },
+  {
+    label: 'pharn-node-diagnostics.config.json { spanBuffer: 64 }',
     preload: '--import',
     env: {},
     file: JSON.stringify({ spanBuffer: 64 }),
   },
 ];
 
-describe('phargus/agent entry — a span buffer of 64 writes at most 64 span lines per interval (CORE-275)', () => {
+describe('pharn-node-diagnostics/agent entry — a span buffer of 64 writes at most 64 span lines per interval (CORE-275)', () => {
   for (const { label, preload, env, file } of CAP_CASES) {
     it(`${preload} with ${label}: ${String(REQUESTS)} requests give at most 64 span lines per interval, and dropped.spans counts the rest`, () => {
       const dir = caseDir();
       if (file !== undefined) {
-        writeFileSync(join(dir, 'phargus.config.json'), file);
+        writeFileSync(join(dir, 'pharn-node-diagnostics.config.json'), file);
       }
       const { results, lines } = runApp(
         dir,
         preload,
-        { PHARGUS_INTERVAL_MS: '1000', ...env },
+        { PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '1000', ...env },
         REQUESTS,
         2500,
       );
@@ -302,23 +320,23 @@ const PATCH_APP = [
   '',
 ].join('\n');
 
-describe('phargus/agent entry — an invalid PHARGUS_SPAN_BUFFER disables the agent (CORE-275)', () => {
+describe('pharn-node-diagnostics/agent entry — an invalid PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER disables the agent (CORE-275)', () => {
   for (const preload of PRELOADS) {
     for (const value of ['65537', 'lots']) {
-      it(`${preload} with PHARGUS_SPAN_BUFFER=${value} reports one line naming the variable and patches nothing`, () => {
+      it(`${preload} with PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=${value} reports one line naming the variable and patches nothing`, () => {
         const dir = caseDir();
         const app = join(dir, 'patch-app.mjs');
         writeFileSync(app, PATCH_APP);
-        const child = spawnSync(process.execPath, [preload, 'phargus/agent', app], {
+        const child = spawnSync(process.execPath, [preload, 'pharn-node-diagnostics/agent', app], {
           cwd: dir,
-          env: childEnv({ PHARGUS_SPAN_BUFFER: value }),
+          env: childEnv({ PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER: value }),
           encoding: 'utf8',
           timeout: 30_000,
         });
         expect(child.status, `child exited non-zero:\n${child.stderr}`).toBe(0);
         expect(child.stdout).toBe('own emit false\n');
         expect(child.stderr).toMatch(
-          /^\[phargus\] agent disabled: phargus config: PHARGUS_SPAN_BUFFER: spanBuffer: .+\n$/,
+          /^\[pharn-node-diagnostics\] agent disabled: pharn-node-diagnostics config: PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER: spanBuffer: .+\n$/,
         );
       }, 300_000);
     }

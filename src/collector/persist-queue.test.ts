@@ -93,9 +93,9 @@ describe('persist queue failures', () => {
       'window persistence failed: disk refused 0; later failures are counted in persistence.failed until an append succeeds',
       'window persistence failed: disk refused 3000; later failures are counted in persistence.failed until an append succeeds',
     ]);
-    expect(warn.mock.calls.every((call) => String(call[1]) === 'PhargusPersistenceWarning')).toBe(
-      true,
-    );
+    expect(
+      warn.mock.calls.every((call) => String(call[1]) === 'PharnNodeDiagnosticsPersistenceWarning'),
+    ).toBe(true);
   });
 
   it('report() counts a failure outside an append and joins the current run', () => {

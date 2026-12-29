@@ -24,7 +24,7 @@ import {
 } from '../agent/http-tracing.js';
 import { setRecordRouteSink } from '../agent/record-route.js';
 import type { TraceSpan } from '../agent/span-buffer.js';
-import { phargusPlugin } from './index.js';
+import { pharnNodeDiagnosticsPlugin } from './index.js';
 
 // The plugin on a real Fastify 5 app, with the agent's tracer and error recorder running in this
 // process. What Fastify does with hooks and `routeOptions.url` is pinned here, not assumed.
@@ -143,7 +143,7 @@ const failWith = (statusCode: number) => (): never => {
 /** An app with the plugin on the root instance. */
 function appWithPlugin(): FastifyInstance {
   const app = fastify();
-  app.register(phargusPlugin);
+  app.register(pharnNodeDiagnosticsPlugin);
   return app;
 }
 
@@ -202,7 +202,7 @@ describe('AC-1: a handler error is reported once, with its route template and tr
 
   it('is still one error when the plugin is registered twice', async () => {
     const app = appWithPlugin();
-    app.register(phargusPlugin);
+    app.register(pharnNodeDiagnosticsPlugin);
     app.get('/users/:id', fail);
     expectOneError(await run(app, '/users/s3cret'));
   });
@@ -210,7 +210,7 @@ describe('AC-1: a handler error is reported once, with its route template and tr
   it('is still one error when the plugin is registered at the root and in a child', async () => {
     const app = appWithPlugin();
     app.register((child, _options, done) => {
-      child.register(phargusPlugin);
+      child.register(pharnNodeDiagnosticsPlugin);
       child.get('/users/:id', fail);
       done();
     });
@@ -231,13 +231,13 @@ describe('AC-1: a handler error is reported once, with its route template and tr
     it(`is still one error when an onError hook of the app calls captureError too, ${first} first`, async () => {
       const app = fastify();
       if (first === 'the plugin') {
-        app.register(phargusPlugin);
+        app.register(pharnNodeDiagnosticsPlugin);
       }
       app.addHook('onError', async (_request, _reply, error) => {
         captureError(error);
       });
       if (first === 'its hook') {
-        app.register(phargusPlugin);
+        app.register(pharnNodeDiagnosticsPlugin);
       }
       app.get('/users/:id', fail);
       expectOneError(await run(app, '/users/s3cret'));
@@ -291,7 +291,7 @@ describe('AC-1: a handler error is reported once, with its route template and tr
   it('a failing onRequest hook added before the plugin', async () => {
     const app = fastify();
     app.addHook('onRequest', async () => fail());
-    app.register(phargusPlugin);
+    app.register(pharnNodeDiagnosticsPlugin);
     app.get('/users/:id', ok);
     expectOneError(await run(app, '/users/s3cret'));
   });
@@ -476,8 +476,8 @@ describe('the plugin leaves the app as it was', () => {
   });
 
   it("fits Fastify's plugin type", () => {
-    const plugin: FastifyPluginCallback = phargusPlugin;
-    expect(plugin).toBe(phargusPlugin);
+    const plugin: FastifyPluginCallback = pharnNodeDiagnosticsPlugin;
+    expect(plugin).toBe(pharnNodeDiagnosticsPlugin);
   });
 });
 
@@ -697,7 +697,7 @@ describe('which routes the plugin covers', () => {
     app.get('/root/:id', fail);
     app.register(
       (child, _options, done) => {
-        child.register(phargusPlugin);
+        child.register(pharnNodeDiagnosticsPlugin);
         child.get('/:id', fail);
         child.register(failingAt('/:id'), { prefix: '/grandchild' });
         done();
@@ -720,7 +720,7 @@ describe('which routes the plugin covers', () => {
     const app = fastify();
     await app.register(failingAt('/:id'), { prefix: '/earlier' });
     app.get('/root/:id', fail);
-    app.register(phargusPlugin);
+    app.register(pharnNodeDiagnosticsPlugin);
     app.register(failingAt('/:id'), { prefix: '/later' });
     expect(await routesOf(app, ['/earlier/1', '/root/1', '/later/1'])).toEqual({
       '/earlier/1': ['/earlier/:id', ['/earlier/:id']],
@@ -737,11 +737,11 @@ describe('which routes the plugin covers', () => {
     it(`a request answered by an onRequest hook added ${order} the plugin: ${route ?? 'no route'}`, async () => {
       const app = fastify();
       if (order === 'after') {
-        app.register(phargusPlugin);
+        app.register(pharnNodeDiagnosticsPlugin);
       }
       app.addHook('onRequest', async (_request, reply) => reply.code(401).send('no'));
       if (order === 'before') {
-        app.register(phargusPlugin);
+        app.register(pharnNodeDiagnosticsPlugin);
       }
       app.get('/users/:id', ok);
       const { status, span, errors } = await run(app, '/users/s3cret');

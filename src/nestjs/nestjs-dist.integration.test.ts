@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { cleanup, cliEnv, repoRoot, tempDir } from '../../test/support.js';
 
-// `@pharn-dev/phargus/nestjs` from the built package: it reaches an agent loaded through the other
+// `pharn-node-diagnostics/nestjs` from the built package: it reaches an agent loaded through the other
 // module format, and on its own starts nothing.
 
 afterAll(cleanup, 60_000);
 
-const dir = tempDir('phargus-nestjs-');
+const dir = tempDir('pharn-node-diagnostics-nestjs-');
 
 /** Runs `script` at the repo root, where `@nestjs/*` and the package's own name both resolve. */
 function run(args: string[], script: string, env: Record<string, string> = {}): string {
@@ -36,11 +36,11 @@ const { BaseExceptionFilter, NestFactory } = await import('@nestjs/core');
 const { ExpressAdapter } = await import('@nestjs/platform-express');
 const require = createRequire(process.cwd() + '/');
 const load = (format, name) => (format === 'import' ? import(name) : require(name));
-await load(process.env.AGENT_FORMAT, '@pharn-dev/phargus/agent');
+await load(process.env.AGENT_FORMAT, 'pharn-node-diagnostics/agent');
 const { exceptionFilter } =
-  await load(process.env.NESTJS_FORMAT, '@pharn-dev/phargus/nestjs');
+  await load(process.env.NESTJS_FORMAT, 'pharn-node-diagnostics/nestjs');
 const lines = () => {
-  try { return readFileSync(process.env.PHARGUS_OUTPUT, 'utf8'); } catch { return ''; }
+  try { return readFileSync(process.env.PHARN_NODE_DIAGNOSTICS_OUTPUT, 'utf8'); } catch { return ''; }
 };
 const until = async (text) => {
   for (let i = 0; i < 400; i += 1) {
@@ -81,8 +81,8 @@ describe('the built nestjs subpath', () => {
       const status = run(['--input-type=module'], APP, {
         AGENT_FORMAT: agent,
         NESTJS_FORMAT: integration,
-        PHARGUS_OUTPUT: output,
-        PHARGUS_INTERVAL_MS: '50',
+        PHARN_NODE_DIAGNOSTICS_OUTPUT: output,
+        PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '50',
       });
       expect(status).toBe('500');
       const lines = readFileSync(output, 'utf8')
@@ -109,15 +109,15 @@ const http = require('node:http');
 const events = require('node:events');
 process.stdout.write(JSON.stringify({
   symbols: Object.getOwnPropertySymbols(globalThis).map((s) => Symbol.keyFor(s) ?? '')
-    .filter((key) => key.startsWith('phargus.')),
+    .filter((key) => key.startsWith('pharn-node-diagnostics.')),
   patched: http.Server.prototype.emit !== events.EventEmitter.prototype.emit,
   timers: process.getActiveResourcesInfo().filter((r) => r === 'Timeout' || r === 'Immediate'),
 }));`;
     const scripts: [string[], string][] = [
-      [['--input-type=commonjs'], `require('@pharn-dev/phargus/nestjs');${probe}`],
+      [['--input-type=commonjs'], `require('pharn-node-diagnostics/nestjs');${probe}`],
       [
         ['--input-type=module'],
-        `import '@pharn-dev/phargus/nestjs';
+        `import 'pharn-node-diagnostics/nestjs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);${probe}`,
       ],

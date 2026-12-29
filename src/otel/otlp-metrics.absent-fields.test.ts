@@ -25,14 +25,14 @@ const newer: AggregatedWindow = {
 
 // [name, asInt in the newer window]
 const GAUGES: [string, string][] = [
-  ['phargus.event_loop.lag.min', '0'],
-  ['phargus.event_loop.lag.p50', '1500000'],
+  ['pharn_node_diagnostics.event_loop.lag.min', '0'],
+  ['pharn_node_diagnostics.event_loop.lag.p50', '1500000'],
 ];
 const SUMS: [string, string][] = [
-  ['phargus.gc.kinds.minor', '4'],
-  ['phargus.gc.kinds.major', '2'],
-  ['phargus.gc.kinds.incremental', '1'],
-  ['phargus.gc.kinds.weakcb', '0'],
+  ['pharn_node_diagnostics.gc.kinds.minor', '4'],
+  ['pharn_node_diagnostics.gc.kinds.major', '2'],
+  ['pharn_node_diagnostics.gc.kinds.incremental', '1'],
+  ['pharn_node_diagnostics.gc.kinds.weakcb', '0'],
 ];
 
 function metricsOf(windows: AggregatedWindow | readonly AggregatedWindow[]) {
@@ -70,7 +70,9 @@ describe('otel metrics — fields a window does not carry', () => {
         },
       });
     }
-    expect(metrics.find((metric) => metric.name === 'phargus.gc.count')).toMatchObject({
+    expect(
+      metrics.find((metric) => metric.name === 'pharn_node_diagnostics.gc.count'),
+    ).toMatchObject({
       sum: { dataPoints: [{ asInt: '7' }, { asInt: '7' }] },
     });
   });

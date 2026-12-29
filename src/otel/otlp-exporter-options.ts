@@ -15,7 +15,7 @@ export type OtlpExporterOptions = {
    * Extra request headers, for example `{ authorization: 'Bearer …' }`. Names must be HTTP tokens
    * and values may hold no control characters (tab aside) or characters above U+00FF;
    * `content-type` and `content-encoding` are reserved. A `user-agent` here replaces the exporter's
-   * own, `phargus/<version> node/<version>`. Values are never put in an error.
+   * own, `pharn-node-diagnostics/<version> node/<version>`. Values are never put in an error.
    */
   headers?: Record<string, string>;
   /**
@@ -26,15 +26,15 @@ export type OtlpExporterOptions = {
   compression?: 'gzip' | 'none';
   /**
    * The `service.name` resource attribute. Default: `OTEL_SERVICE_NAME`, else `service.name` in
-   * `OTEL_RESOURCE_ATTRIBUTES`, else `phargus`, read when the exporter is created.
+   * `OTEL_RESOURCE_ATTRIBUTES`, else `pharn-node-diagnostics`, read when the exporter is created.
    */
   serviceName?: string;
   /**
    * What each request carries (default `'default'`). `'metadata'` leaves out the request path, the
    * host name and the pid, and names a span by its method, and by its route template when that does
    * not look private. It is forced, whatever is passed here, for an endpoint on pharn.dev, and for
-   * any endpoint once this process has a pharn.dev key: in `PHARGUS_PHARN_KEY` or
-   * `PHARGUS_PHARN_PREVIEW_KEY`, or passed to `@pharn-dev/phargus/pharn`. That is decided again for
+   * any endpoint once this process has a pharn.dev key: in `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` or
+   * `PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY`, or passed to `pharn-node-diagnostics/pharn`. That is decided again for
    * each batch, and stays once decided.
    */
   profile?: OtlpProfile;
@@ -91,7 +91,7 @@ const DEFAULT_MAX_BATCH_SIZE = 512;
 const DEFAULT_MAX_QUEUE_SIZE = 2048;
 const DEFAULT_RETRIES = 2;
 const DEFAULT_BACKOFF_MS = 1000;
-const DEFAULT_SERVICE_NAME = 'phargus';
+const DEFAULT_SERVICE_NAME = 'pharn-node-diagnostics';
 
 const COMPRESSION_VARIABLE = 'OTEL_EXPORTER_OTLP_COMPRESSION';
 

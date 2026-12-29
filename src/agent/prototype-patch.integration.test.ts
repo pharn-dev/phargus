@@ -50,11 +50,15 @@ function compile(dir: string, moduleArgs: string[]): void {
   ).toBe(true);
 }
 
-/** The parent's environment minus NODE_OPTIONS and every PHARGUS_* name, plus `extra`. */
+/** The parent's environment minus NODE_OPTIONS and every PHARN_NODE_DIAGNOSTICS_* name, plus `extra`. */
 function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (value !== undefined && !name.startsWith('PHARGUS_') && name !== 'NODE_OPTIONS') {
+    if (
+      value !== undefined &&
+      !name.startsWith('PHARN_NODE_DIAGNOSTICS_') &&
+      name !== 'NODE_OPTIONS'
+    ) {
       env[name] = value;
     }
   }
@@ -78,7 +82,7 @@ function runChild(
 }
 
 beforeAll(() => {
-  outDir = mkdtempSync(join(tmpdir(), 'phargus-patch-'));
+  outDir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-patch-'));
   const esmDir = join(outDir, 'esm');
   const cjsDir = join(outDir, 'cjs');
   compile(esmDir, ['--module', 'NodeNext', '--moduleResolution', 'NodeNext']);
@@ -225,8 +229,8 @@ process.stdout.write(JSON.stringify({
 }));
 `;
       const child = runChild(script, {
-        PHARGUS_OUTPUT: join(outDir, `out-${first}.ndjson`),
-        PHARGUS_INTERVAL_MS: '20',
+        PHARN_NODE_DIAGNOSTICS_OUTPUT: join(outDir, `out-${first}.ndjson`),
+        PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '20',
       });
       expect(child.status, `child exited non-zero:\n${child.stderr}`).toBe(0);
       expect(JSON.parse(child.stdout)).toEqual({
@@ -261,7 +265,7 @@ process.stdout.write(JSON.stringify({ ticks }));
     const { ticks } = JSON.parse(child.stdout) as { ticks: number };
     expect(ticks).toBeGreaterThanOrEqual(3);
     const warnings = child.stderr.match(
-      /PhargusSamplerWarning: sampler tick failed: onSample exploded/g,
+      /PharnNodeDiagnosticsSamplerWarning: sampler tick failed: onSample exploded/g,
     );
     expect(warnings, child.stderr).toHaveLength(1);
   }, 60_000);

@@ -97,7 +97,7 @@ function variantSpec(variant, { agentUrl, indexUrl, observatoryUrl }, intake) {
       return { execArgv: [], env: {} };
     case 'idle':
       // Loaded, then switched off by config: the cost of having the agent installed but disabled.
-      return { execArgv: ['--import', agentUrl], env: { PHARGUS_ENABLED: 'false' } };
+      return { execArgv: ['--import', agentUrl], env: { PHARN_NODE_DIAGNOSTICS_ENABLED: 'false' } };
     case 'full':
       // The agent's defaults: tracing plus every sampler, NDJSON to stdout (here a file).
       return { execArgv: ['--import', agentUrl], env: {} };
@@ -105,17 +105,17 @@ function variantSpec(variant, { agentUrl, indexUrl, observatoryUrl }, intake) {
       // As `full`, but stdout is a pipe that a reader process consumes (see measureCell).
       return { execArgv: ['--import', agentUrl], env: {} };
     case 'notrace':
-      // The agent with PHARGUS_SPAN_BUFFER=0: every sampler and the request counter, no HTTP tracing.
-      return { execArgv: ['--import', agentUrl], env: { PHARGUS_SPAN_BUFFER: '0' } };
+      // The agent with PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=0: every sampler and the request counter, no HTTP tracing.
+      return { execArgv: ['--import', agentUrl], env: { PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER: '0' } };
     case 'observatory':
       // The agent, the collector and the pharn.dev exporter in the target's process (in a worker
       // thread), sending to a loopback intake in the harness.
       return {
         execArgv: ['--import', observatoryUrl],
         env: {
-          PHARGUS_PHARN_KEY: 'bench',
-          PHARGUS_PHARN_URL: intake.url,
-          PHARGUS_COMMIT: '0'.repeat(40),
+          PHARN_NODE_DIAGNOSTICS_PHARN_KEY: 'bench',
+          PHARN_NODE_DIAGNOSTICS_PHARN_URL: intake.url,
+          PHARN_NODE_DIAGNOSTICS_COMMIT: '0'.repeat(40),
         },
       };
     case 'tracing':
@@ -145,7 +145,7 @@ async function stopChild(child, name, cell) {
 
 async function measureCell(opts, agent, { intake, upstream }, workload, variant, round) {
   const spec = variantSpec(variant, agent, intake);
-  const cwd = await mkdtemp(path.join(os.tmpdir(), 'phargus-bench-'));
+  const cwd = await mkdtemp(path.join(os.tmpdir(), 'pharn-node-diagnostics-bench-'));
   const cell = { round, workload, variant, ok: false };
   // The target's stdout (the agent's NDJSON): a pipe into a reader process for `pipe`, a file in
   // the cell's directory otherwise. Either way it is counted once the target has exited.
@@ -164,7 +164,7 @@ async function measureCell(opts, agent, { intake, upstream }, workload, variant,
       ...spec.env,
       ...(upstream === undefined
         ? {}
-        : { BENCH_UPSTREAM: upstream.url, PHARGUS_TRACEPARENT_HOSTS: '127.0.0.1' }),
+        : { BENCH_UPSTREAM: upstream.url, PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS: '127.0.0.1' }),
       BENCH_WORKLOAD: workload,
       BENCH_VARIANT: variant,
     }),
@@ -205,7 +205,7 @@ async function measureCell(opts, agent, { intake, upstream }, workload, variant,
     if (client.requests === 0) problems.push('no request completed in the measured window');
     // Only this line means the agent stopped. A warning, such as the one next to an OpenTelemetry SDK,
     // is kept in the cell's `stderr`.
-    if (target.stderr().includes('[phargus] agent disabled')) {
+    if (target.stderr().includes('[pharn-node-diagnostics] agent disabled')) {
       problems.push(`agent reported on stderr: ${target.stderr().trim()}`);
     }
     if (problems.length > 0) throw new Error(problems.join('; '));
@@ -407,7 +407,7 @@ async function main() {
   const budgets = judgeBudgets(summary);
   const result = {
     schema: 1,
-    tool: 'phargus bench/overhead.mjs',
+    tool: 'pharn-node-diagnostics bench/overhead.mjs',
     startedAt,
     finishedAt: new Date().toISOString(),
     commit: gitCommit(),
@@ -432,7 +432,7 @@ async function main() {
   await mkdir(path.dirname(opts.out), { recursive: true });
   await writeFile(opts.out, `${JSON.stringify(result, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
   process.stdout.write(
-    `Phargus agent overhead — node ${process.version}, ${result.platform}, ${result.cpus.count} × ${result.cpus.model}\n` +
+    `Pharn Node Diagnostics agent overhead — node ${process.version}, ${result.platform}, ${result.cpus.count} × ${result.cpus.model}\n` +
       `${opts.connections} connections, ${opts.durationMs / 1000} s measured after ${opts.warmupMs / 1000} s warm-up, ` +
       `median of ${opts.rounds} round(s); ± is the rps coefficient of variation; deltas are versus "none".\n` +
       render(summary, opts) +

@@ -1,5 +1,5 @@
 {
-  "name": "phargus-example-nextjs-serverless",
+  "name": "pharn-node-diagnostics-example-nextjs-serverless",
   "private": true,
   "description": "A Next.js 16 app that reports its server errors to a pharn.dev intake from onRequestError, as on a serverless function. Not part of the root install.",
   "scripts": {

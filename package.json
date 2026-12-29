@@ -1,6 +1,6 @@
 {
-  "name": "@pharn-dev/phargus",
-  "version": "0.8.0",
+  "name": "pharn-node-diagnostics",
+  "version": "0.9.0",
   "description": "All-seeing runtime diagnostics for Node.js. Event loop lag, memory, GC, stream backpressure and request tracing from a single require — zero dependencies in the agent, no hosted account. An optional in-package collector and live dashboard turn the agent's output into windows, alerts and a browser view.",
   "keywords": [
     "nodejs",
@@ -13,13 +13,13 @@
     "profiling",
     "apm"
   ],
-  "homepage": "https://github.com/pharn-dev/phargus#readme",
+  "homepage": "https://github.com/pharn-dev/pharn-node-diagnostics#readme",
   "bugs": {
-    "url": "https://github.com/pharn-dev/phargus/issues"
+    "url": "https://github.com/pharn-dev/pharn-node-diagnostics/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/pharn-dev/phargus.git"
+    "url": "git+https://github.com/pharn-dev/pharn-node-diagnostics.git"
   },
   "license": "Apache-2.0",
   "author": "Przemek Galarowicz",
@@ -29,7 +29,7 @@
     "npm": ">=10"
   },
   "bin": {
-    "phargus": "dist/esm/cli/bin.js"
+    "pharn-node-diagnostics": "dist/esm/cli/bin.js"
   },
   "exports": {
     "./agent": {

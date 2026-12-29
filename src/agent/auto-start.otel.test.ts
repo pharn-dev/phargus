@@ -9,13 +9,13 @@ import { startAgentOnce } from './auto-start.js';
 import { disable, drainSpans } from './http-tracing.js';
 import { stopRequestCounter } from './request-counter.js';
 
-const AGENT_KEY = Symbol.for('phargus.agent');
+const AGENT_KEY = Symbol.for('pharn-node-diagnostics.agent');
 const API_KEY = Symbol.for('opentelemetry.js.api.1');
 
 const globals = globalThis as { [AGENT_KEY]?: true; [API_KEY]?: unknown };
 const original = Object.getOwnPropertyDescriptor(globalThis, API_KEY);
 
-const dir = mkdtempSync(join(tmpdir(), 'phargus-auto-start-otel-'));
+const dir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-auto-start-otel-'));
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -80,8 +80,8 @@ async function serve(paths: readonly string[]): Promise<void> {
 }
 
 const WARNING =
-  '[phargus] warning: an OpenTelemetry tracer provider is registered, so Phargus writes no request ' +
-  'spans; set PHARGUS_SPANS_WITH_OTEL=1 to write them\n';
+  '[pharn-node-diagnostics] warning: an OpenTelemetry tracer provider is registered, so Pharn Node Diagnostics writes no request ' +
+  'spans; set PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL=1 to write them\n';
 
 // One test, because it starts one agent. That agent keeps ticking until this file's process ends and
 // drains the one span buffer, so it would take the spans of a second agent started here.
@@ -91,11 +91,11 @@ describe('startAgentOnce beside an OpenTelemetry tracer provider (CORE-1133)', (
     const agentLines = (): string[] =>
       stderr.mock.calls
         .map(([chunk]) => String(chunk))
-        .filter((line) => line.startsWith('[phargus]'));
+        .filter((line) => line.startsWith('[pharn-node-diagnostics]'));
     const output = join(dir, 'late.ndjson');
-    vi.stubEnv('PHARGUS_OUTPUT', output);
-    vi.stubEnv('PHARGUS_INTERVAL_MS', '20');
-    vi.stubEnv('PHARGUS_SPAN_BUFFER', '1');
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_OUTPUT', output);
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_INTERVAL_MS', '20');
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER', '1');
     startAgentOnce();
     await nextSamples(output, 1);
     await serve(['/before']);

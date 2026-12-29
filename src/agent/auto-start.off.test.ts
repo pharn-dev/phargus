@@ -6,12 +6,12 @@ import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { startAgentOnce } from './auto-start.js';
 
-const AGENT_KEY = Symbol.for('phargus.agent');
+const AGENT_KEY = Symbol.for('pharn-node-diagnostics.agent');
 const START_CHANNEL = 'http.server.request.start';
 
 type AgentGlobal = { [AGENT_KEY]?: true };
 
-const dir = mkdtempSync(join(tmpdir(), 'phargus-auto-start-off-'));
+const dir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-auto-start-off-'));
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -24,9 +24,9 @@ afterAll(() => {
 
 describe('startAgentOnce — off in the environment', () => {
   for (const [name, value] of [
-    ['PHARGUS_ENABLED', 'false'],
-    ['PHARGUS_ENABLED', '0'],
-    ['PHARGUS_OUTPUT', 'none'],
+    ['PHARN_NODE_DIAGNOSTICS_ENABLED', 'false'],
+    ['PHARN_NODE_DIAGNOSTICS_ENABLED', '0'],
+    ['PHARN_NODE_DIAGNOSTICS_OUTPUT', 'none'],
   ] as const) {
     it(`${name}=${value} returns without patching http.Server.prototype.emit or counting requests`, () => {
       vi.stubEnv(name, value);
@@ -52,7 +52,7 @@ describe('startAgentOnce — off once the config file is read (CORE-1147)', () =
     it(`a config file that is ${name} stops the request counter`, async () => {
       const config = join(dir, `${name}.json`);
       writeFileSync(config, text);
-      vi.stubEnv('PHARGUS_CONFIG', config);
+      vi.stubEnv('PHARN_NODE_DIAGNOSTICS_CONFIG', config);
       const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
       try {
         startAgentOnce();

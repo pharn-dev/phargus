@@ -110,7 +110,7 @@ function runChild(script: string, cwd: string): Promise<ChildResult> {
 
 describe('otel span batching — AC-9', () => {
   it('AC-9: a process that only creates both exporters exits by itself with code 0 within 5000 ms', async () => {
-    workDir = mkdtempSync(join(tmpdir(), 'phargus-otel-ac9-'));
+    workDir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-otel-ac9-'));
     const entry = compileOtel(workDir);
 
     const server: Server = createServer((request, response) => {

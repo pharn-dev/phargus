@@ -32,7 +32,7 @@ export async function main(argv: readonly string[], io: MainIo = defaultMainIo()
   } catch (error) {
     if (error instanceof UsageError) {
       io.write(error.message);
-      io.write("run 'phargus --help' for usage");
+      io.write("run 'pharn-node-diagnostics --help' for usage");
       return error.exitCode;
     }
     io.write(describeError(error, isDebug(io.env)));

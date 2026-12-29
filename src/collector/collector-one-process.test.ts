@@ -129,11 +129,11 @@ describe('collector follows one process per consume() run', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     const [message, type] = warn.mock.calls[0] ?? [];
     expect(message).toBe(
-      'phargus collector: skipped samples and spans from 2 other processes on this stream; windows ' +
+      'pharn-node-diagnostics collector: skipped samples and spans from 2 other processes on this stream; windows ' +
         `follow pid ${String(PID_A)} only (counted in collector.ignored as other-process; see ` +
         'docs/LIMITS.md)',
     );
-    expect(type).toBe('PhargusCollectorWarning');
+    expect(type).toBe('PharnNodeDiagnosticsCollectorWarning');
 
     // A second run warns again, once, and follows its own first pid.
     await collector.consume(

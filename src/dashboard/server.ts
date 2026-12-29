@@ -83,7 +83,7 @@ const MISDIRECTED_BODY =
   'misdirected request: this dashboard does not answer to the Host this request used.\n' +
   'To reach it by another hostname or IP (behind a proxy or a container port map), add that\n' +
   'host to the allowedHosts option of createDashboardServer(), or pass --allowed-host <host>\n' +
-  'to phargus serve. A name that is not a loopback address also requires a token.\n';
+  'to pharn-node-diagnostics serve. A name that is not a loopback address also requires a token.\n';
 
 function requirePositiveInteger(name: string, value: number): void {
   if (!Number.isSafeInteger(value) || value <= 0) {

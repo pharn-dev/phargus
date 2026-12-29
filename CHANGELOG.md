@@ -1,11 +1,60 @@
 # Changelog
 
-All notable changes to Phargus are recorded here. The format follows
+All notable changes to Pharn Node Diagnostics are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/). Releases publish when a version-bump PR merges to
 `main`; see [`docs/RELEASING.md`](./docs/RELEASING.md).
 
 ## [Unreleased]
+
+## [0.9.0] - 2026-12-29
+
+The project is renamed from Phargus to **Pharn Node Diagnostics**. Nothing else changes: every feature,
+default and limit is as in 0.8.0. The old names have no aliases, so every item below needs a change on
+your side. An old `PHARGUS_*` variable or `phargus.config.json` left in place is ignored without a
+warning, `PHARGUS_ENABLED=false` included. Entries for earlier versions keep the names they shipped with.
+
+### Changed
+
+- **Breaking:** the npm package is `pharn-node-diagnostics`, without a scope; it was
+  `@pharn-dev/phargus`. All twelve subpaths move with it, for example `@pharn-dev/phargus/agent` to
+  `pharn-node-diagnostics/agent`.
+- **Breaking:** the command is `pharn-node-diagnostics`, as in `npx pharn-node-diagnostics serve`; it
+  was `phargus`.
+- **Breaking:** the config file is `pharn-node-diagnostics.config.json`; it was `phargus.config.json`.
+- **Breaking:** every environment variable starts with `PHARN_NODE_DIAGNOSTICS_`; the prefix was
+  `PHARGUS_`. The rest of each name is unchanged:
+  - agent: `ENABLED`, `CONFIG`, `COMMIT`, `INTERVAL_MS`, `OUTPUT`, `OUTPUT_MAX_BYTES`, `QUEUE_BOUND`,
+    `SPAN_BUFFER`, `SPANS_WITH_OTEL`, `ERROR_MESSAGES`, `TRACEPARENT_HOSTS`, `OUTBOUND_TARGETS`;
+  - `serve`: `TOKEN`, `DEBUG`, `PERSIST`, `REPO_ROOT`, `REPO_SUBDIR`, `OBSERVATORY`, `OBSERVATORY_URL`;
+  - pharn.dev link: `PHARN_KEY`, `PHARN_PREVIEW_KEY`, `PHARN_URL`, `PHARN_SCHEMA_VERSION`,
+    `PHARN_MESSAGES`, `PHARN_CONTENT_URL`. For example, `PHARGUS_PHARN_KEY` is now
+    `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`.
+- **Breaking:** exported names: `phargusPlugin` (Fastify) is `pharnNodeDiagnosticsPlugin`, and
+  `PhargusPermissionError` is `PharnNodeDiagnosticsPermissionError`. The `name` of a config error is
+  `PharnNodeDiagnosticsConfigError`.
+- **Breaking:** error codes start with `PHARN_NODE_DIAGNOSTICS_` instead of `PHARGUS_`:
+  `ERR_PERMISSION_DENIED`, and the plugin runner's `RULE_THREW`, `RULE_TIMEOUT`, `RULE_MEMORY_LIMIT`,
+  `RULE_COMPILE_ERROR`, `RULE_INVALID_RESULT`, `RULE_INVALID_PARAMETER`, `RULE_FILE_UNREADABLE`,
+  `RULE_DUPLICATE_ID`, `RULES_DIR_UNREADABLE`, `ISOLATED_VM_MISSING`, `SANDBOX_CRASHED` and
+  `RUNNER_CLOSED`.
+- **Breaking:** the bundled rules are `pharn-node-diagnostics/event-loop-lag`,
+  `pharn-node-diagnostics/heap-growth` and `pharn-node-diagnostics/gc-pause-share`; the prefix was
+  `phargus/`. A `--rules` JSON file that names them needs the new ids.
+- **Breaking:** OTLP metric names start with `pharn_node_diagnostics.` instead of `phargus.`, for example
+  `pharn_node_diagnostics.event_loop.lag.max`, and the log attribute `phargus.error.signature` is
+  `pharn_node_diagnostics.error.signature`. The instrumentation scope and the default `service.name` are
+  `pharn-node-diagnostics`; they were `phargus`. Dashboards and alerts built on the old names need an
+  update.
+- **Breaking:** requests to pharn.dev and OTLP endpoints name the client `pharn-node-diagnostics` in the
+  `user-agent` header and in `sdk.name` (payload version 2); it was `phargus`. The payload schemas change
+  in their descriptions only.
+- **Breaking:** stderr lines start with `[pharn-node-diagnostics]` (agent, observatory) or
+  `pharn-node-diagnostics:` (`serve`), process warnings are named `PharnNodeDiagnostics*Warning`, and heap
+  snapshot files are named `pharn-node-diagnostics-*.heapsnapshot`. They used `phargus` and `Phargus`.
+- The dashboard's session cookie has a new name, so a signed-in browser signs in once more.
+- The repository is `pharn-dev/pharn-node-diagnostics`. The agent skills in `.agents/skills` are named
+  `pharn-node-diagnostics-*` and are kept in this repository.
 
 ## [0.8.0] - 2026-12-24
 

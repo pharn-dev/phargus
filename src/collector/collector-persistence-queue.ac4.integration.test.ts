@@ -117,7 +117,7 @@ describe('collector persistence queue — AC-4', () => {
   it('AC-4: close() waits for the queued windows to be appended, then close() and consume() resolve with all 5 windows on disk in order', async () => {
     const collectorModule = (await import('./index.js')) as unknown as CollectorModule;
 
-    const dir = await mkdtemp(join(tmpdir(), 'phargus-persist-queue-ac4-'));
+    const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-persist-queue-ac4-'));
     const path = join(dir, 'windows.ndjson');
     let consumed: Promise<void> | undefined;
     let closed: Promise<void> | undefined;

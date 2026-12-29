@@ -10,9 +10,9 @@ export type RunRequest = {
   timeoutMs: number;
   memoryLimitMb: number;
   isolatedVmModule: string;
-  /** Most findings the rule may return; more is PHARGUS_RULE_INVALID_RESULT. */
+  /** Most findings the rule may return; more is PHARN_NODE_DIAGNOSTICS_RULE_INVALID_RESULT. */
   maxFindings: number;
-  /** Most bytes of JSON the rule's result may serialize to; more is PHARGUS_RULE_INVALID_RESULT. */
+  /** Most bytes of JSON the rule's result may serialize to; more is PHARN_NODE_DIAGNOSTICS_RULE_INVALID_RESULT. */
   maxResultBytes: number;
 };
 
@@ -30,7 +30,7 @@ export type SandboxProcess = {
 };
 
 export type SandboxProcessOptions = {
-  /** Most findings a reply may carry; a larger reply is turned into PHARGUS_RULE_INVALID_RESULT. */
+  /** Most findings a reply may carry; a larger reply is turned into PHARN_NODE_DIAGNOSTICS_RULE_INVALID_RESULT. */
   maxFindings: number;
   /** Most characters of finding messages a reply may carry, same treatment. */
   maxResultBytes: number;
@@ -180,7 +180,7 @@ export function createSandboxProcess(
       env: {
         PATH: process.env['PATH'],
         SystemRoot: process.env['SystemRoot'],
-        PHARGUS_ENABLED: 'false',
+        PHARN_NODE_DIAGNOSTICS_ENABLED: 'false',
       },
       serialization: 'json',
       stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
@@ -199,7 +199,9 @@ export function createSandboxProcess(
         return;
       }
       if (!isRawReply(message) || pending === undefined || message.id !== pending.id) {
-        process.emitWarning('phargus sandbox: ignored an unexpected reply from the sandbox child');
+        process.emitWarning(
+          'pharn-node-diagnostics sandbox: ignored an unexpected reply from the sandbox child',
+        );
         return;
       }
       settle(checkResult(message.result, options));
@@ -226,7 +228,7 @@ export function createSandboxProcess(
     if (pending !== undefined) {
       settle(ruleFailure(RuleErrorCode.SANDBOX_CRASHED, reason));
     } else if (!closed) {
-      process.emitWarning(`phargus sandbox: ${reason} while idle`);
+      process.emitWarning(`pharn-node-diagnostics sandbox: ${reason} while idle`);
     }
   }
 

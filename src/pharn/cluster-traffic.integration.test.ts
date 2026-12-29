@@ -25,7 +25,7 @@ afterAll(cleanup, 60_000);
 describe('the request counts of a cluster', () => {
   it.each([
     ['with tracing on', {}],
-    ['with tracing off', { PHARGUS_SPAN_BUFFER: '0' }],
+    ['with tracing off', { PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER: '0' }],
   ])(
     'AC4: traffic and handled errors both count all 4 workers, %s',
     async (_case, env) => {

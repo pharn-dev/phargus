@@ -49,7 +49,7 @@ export type CollectorOptions = {
   onIgnored?: IgnoredRecordHandler;
   /**
    * Maps each error's frames to source positions, off the stream pipeline (CORE-523): build one
-   * with `createErrorFrameSymbolizer` from `@pharn-dev/phargus/analyzer`, which runs on a Worker
+   * with `createErrorFrameSymbolizer` from `pharn-node-diagnostics/analyzer`, which runs on a Worker
    * Thread, and close it after the collector. Absent, frames stay as the agent wrote them.
    */
   symbolizeErrorFrames?: SymbolizeErrorFrames;
@@ -57,7 +57,7 @@ export type CollectorOptions = {
    * Rules run over the windows closed since the collector was created (the newest 300, or
    * `capacity` if smaller), off the stream pipeline, one run at a time. New findings are raised as
    * `kind: 'rule'` alerts. A rule that fails 3 times in a row is off for the collector's life.
-   * Build each `run` with a `createPluginRunner` from `@pharn-dev/phargus/plugin-runner`, and close
+   * Build each `run` with a `createPluginRunner` from `pharn-node-diagnostics/plugin-runner`, and close
    * that runner after the collector.
    */
   rules?: readonly WindowRule[];

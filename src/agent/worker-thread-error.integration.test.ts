@@ -17,7 +17,7 @@ const TEST_TIMEOUT_MS = 3 * RUN_TIMEOUT_MS;
 afterAll(cleanup, 60_000);
 
 // Real path: the frames name the file as Node resolved it (macOS's /var is /private/var).
-const dir = realpathSync(tempDir('phargus-worker-error-'));
+const dir = realpathSync(tempDir('pharn-node-diagnostics-worker-error-'));
 
 function write(name: string, source: string): string {
   const file = join(dir, name);
@@ -41,7 +41,7 @@ function app(name: string, afterWorker: string): string {
   return write(
     name,
     `const { Worker } = require('node:worker_threads');
-const ready = Symbol.for('phargus.captureError');
+const ready = Symbol.for('pharn-node-diagnostics.captureError');
 const run = () => {
   const worker = new Worker(${JSON.stringify(WORKER)});
   ${afterWorker}
@@ -58,7 +58,7 @@ poll();
 function node(args: readonly string[], env: Record<string, string>): SpawnSyncReturns<string> {
   const result = spawnSync(process.execPath, args, {
     cwd: dir,
-    env: cliEnv({ PHARGUS_INTERVAL_MS: '50', ...env }),
+    env: cliEnv({ PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '50', ...env }),
     encoding: 'utf8',
     timeout: RUN_TIMEOUT_MS,
   });
@@ -185,7 +185,7 @@ describe('agent — an error that ends a worker thread', () => {
   it(
     'writes nothing when the agent is off',
     () => {
-      const off = node(['--import', ESM_ENTRY, LISTENS], { PHARGUS_ENABLED: '0' });
+      const off = node(['--import', ESM_ENTRY, LISTENS], { PHARN_NODE_DIAGNOSTICS_ENABLED: '0' });
       expect(off.status, off.stderr).toBe(0);
       expect(off.stdout).toBe('');
     },

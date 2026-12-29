@@ -40,7 +40,7 @@ let dir: string;
 let nextId = 0;
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'phargus-snapshot-worker-'));
+  dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-snapshot-worker-'));
 });
 
 afterAll(async () => {

@@ -14,7 +14,7 @@ vi.mock('node:worker_threads', async (importOriginal) => {
 
 describe('auto-start outside the main thread', () => {
   it('startAgentOnce() in a worker thread starts nothing: no start-once flag, no http patch, no request counter', () => {
-    const agentKey = Symbol.for('phargus.agent');
+    const agentKey = Symbol.for('pharn-node-diagnostics.agent');
     const emitBefore = Object.getOwnPropertyDescriptor(Server.prototype, 'emit');
     expect((globalThis as Record<symbol, unknown>)[agentKey]).toBeUndefined();
 

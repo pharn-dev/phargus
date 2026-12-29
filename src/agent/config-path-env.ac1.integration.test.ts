@@ -22,7 +22,7 @@ type ConfigModuleUnderTest = {
 const dirs: string[] = [];
 
 async function makeTempDir(): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'phargus-config-path-env-ac1-'));
+  const dir = await mkdtemp(path.join(tmpdir(), 'pharn-node-diagnostics-config-path-env-ac1-'));
   dirs.push(dir);
   return dir;
 }
@@ -32,12 +32,12 @@ afterEach(async () => {
 });
 
 describe('agent config path env — AC-1', () => {
-  it('AC-1: PHARGUS_CONFIG pins a .json file whose values win over the cwd file, with a relative output resolved against the cwd, no PHARGUS_CONFIG key and no warning', async () => {
+  it('AC-1: PHARN_NODE_DIAGNOSTICS_CONFIG pins a .json file whose values win over the cwd file, with a relative output resolved against the cwd, no PHARN_NODE_DIAGNOSTICS_CONFIG key and no warning', async () => {
     const { loadAgentConfig } = (await import('./config.js')) as unknown as ConfigModuleUnderTest;
 
     const cwd = await makeTempDir();
     await writeFile(
-      path.join(cwd, 'phargus.config.json'),
+      path.join(cwd, 'pharn-node-diagnostics.config.json'),
       JSON.stringify({ intervalMs: 250 }),
       'utf8',
     );
@@ -51,14 +51,16 @@ describe('agent config path env — AC-1', () => {
     const warnings: string[] = [];
     const config = await loadAgentConfig(
       cwd,
-      { PHARGUS_CONFIG: 'pinned/custom.json' },
+      { PHARN_NODE_DIAGNOSTICS_CONFIG: 'pinned/custom.json' },
       { onWarning: (message) => warnings.push(message) },
     );
 
     expect(config.intervalMs).toBe(750);
     expect(config.output).toBe(path.join(cwd, 'out/agent.ndjson'));
     expect(config.output).not.toBe(path.join(cwd, 'pinned', 'out/agent.ndjson'));
-    expect(Object.keys(config).filter((key) => key.includes('PHARGUS_CONFIG'))).toEqual([]);
+    expect(
+      Object.keys(config).filter((key) => key.includes('PHARN_NODE_DIAGNOSTICS_CONFIG')),
+    ).toEqual([]);
     expect(warnings).toEqual([]);
   });
 });

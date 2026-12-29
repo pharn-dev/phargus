@@ -40,8 +40,10 @@ async function writeBuilt(dir: string, name: string, map: string): Promise<Stack
 
 describe('symbolizer default roots: confined to the working directory when roots is left out', () => {
   it('AC-1: leaves frames outside the working directory unchanged and maps a frame inside it, with no roots option', async () => {
-    const outside = await realpath(await mkdtemp(join(tmpdir(), 'phargus-default-roots-ac1-')));
-    const inside = await mkdtemp(join(process.cwd(), '.phargus-default-roots-ac1-'));
+    const outside = await realpath(
+      await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-default-roots-ac1-')),
+    );
+    const inside = await mkdtemp(join(process.cwd(), '.pharn-node-diagnostics-default-roots-ac1-'));
     try {
       const goodFrame = await writeBuilt(outside, 'good.js', validMap('good.js', 'good.ts'));
       const badFrame = await writeBuilt(outside, 'bad.js', 'this is { not json');

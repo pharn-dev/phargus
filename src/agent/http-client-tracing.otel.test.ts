@@ -77,13 +77,13 @@ afterAll(() => {
 });
 
 describe('outgoing requests beside OpenTelemetry', () => {
-  it('carry the header of Phargus while no tracer provider is registered', () => {
+  it('carry the header of Pharn Node Diagnostics while no tracer provider is registered', () => {
     globals[API_KEY] = {};
     expect(sendBoth()).toEqual([OWN_ID, OWN_ID]);
     expect(headers).toHaveLength(2);
   });
 
-  it('carry no header of Phargus once one is, although every host is allowed', () => {
+  it('carry no header of Pharn Node Diagnostics once one is, although every host is allowed', () => {
     globals[API_KEY] = { trace: {} };
     expect(sendBoth()).toEqual([OWN_ID, OWN_ID]);
     expect(headers).toEqual([]);

@@ -71,7 +71,7 @@ function emptyWindow(): Window {
 //     enabled they are inert: they call the original with the same `this` and arguments and return
 //     its result. A wrapper someone installs on top keeps working.
 //   - A wrapper never throws into the host: observers run under try/catch and failures are reported.
-//   - One copy of Phargus patches: the agent starts once per process (`auto-start.ts`), and only
+//   - One copy of Pharn Node Diagnostics patches: the agent starts once per process (`auto-start.ts`), and only
 //     the agent creates a probe.
 
 /** The stream whose `write()` returned false: a Writable, a Duplex or an `http.OutgoingMessage`. */
@@ -101,7 +101,7 @@ function report(kind: string, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   process.emitWarning(
     `backpressure probe ${kind} failed: ${message} (further ${kind} failures are not reported)`,
-    'PhargusBackpressureWarning',
+    'PharnNodeDiagnosticsBackpressureWarning',
   );
 }
 

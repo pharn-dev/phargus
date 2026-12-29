@@ -30,11 +30,16 @@ registerHooks({
 
 const INTERVAL_MS = 50;
 
-/** The parent's env minus every PHARGUS_* name and NODE_OPTIONS, plus `extra`. */
+/** The parent's env minus every PHARN_NODE_DIAGNOSTICS_* name and NODE_OPTIONS, plus `extra`. */
 function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (value === undefined || name.startsWith('PHARGUS_') || name === 'NODE_OPTIONS') continue;
+    if (
+      value === undefined ||
+      name.startsWith('PHARN_NODE_DIAGNOSTICS_') ||
+      name === 'NODE_OPTIONS'
+    )
+      continue;
     env[name] = value;
   }
   return { ...env, ...extra };
@@ -43,7 +48,7 @@ function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
 let dir: string;
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'phargus-sandbox-env-'));
+  dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-sandbox-env-'));
 });
 
 afterAll(async () => {
@@ -70,7 +75,7 @@ process.stderr.write(JSON.stringify({ pid: process.pid, result }) + '\\n');
       cwd: dir,
       env: childEnv({
         NODE_OPTIONS: `--import ${TS_HOOKS_URL} --import ${agentEntry}`,
-        PHARGUS_INTERVAL_MS: String(INTERVAL_MS),
+        PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: String(INTERVAL_MS),
       }),
       encoding: 'utf8',
       timeout: 50_000,
@@ -104,7 +109,7 @@ process.on('disconnect', () => process.exit(0));
 process.send({ type: 'ready' });
 `,
     );
-    process.env['PHARGUS_TEST_HOST_MARKER'] = 'host-secret';
+    process.env['PHARN_NODE_DIAGNOSTICS_TEST_HOST_MARKER'] = 'host-secret';
     const sandbox = createSandboxProcess(script, { maxFindings: 10, maxResultBytes: 100_000 });
     try {
       const result = await sandbox.request(
@@ -121,12 +126,12 @@ process.send({ type: 'ready' });
       );
       if (!result.ok) throw new Error(result.error.message);
       const env = JSON.parse(result.findings[0]?.message ?? '{}') as Record<string, string>;
-      expect(env['PHARGUS_TEST_HOST_MARKER']).toBeUndefined();
+      expect(env['PHARN_NODE_DIAGNOSTICS_TEST_HOST_MARKER']).toBeUndefined();
       expect(env['NODE_OPTIONS']).toBeUndefined();
-      expect(env['PHARGUS_ENABLED']).toBe('false');
+      expect(env['PHARN_NODE_DIAGNOSTICS_ENABLED']).toBe('false');
       expect(env['PATH']).toBe(process.env['PATH']);
     } finally {
-      delete process.env['PHARGUS_TEST_HOST_MARKER'];
+      delete process.env['PHARN_NODE_DIAGNOSTICS_TEST_HOST_MARKER'];
       await sandbox.kill();
     }
   });

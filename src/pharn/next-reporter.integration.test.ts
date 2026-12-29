@@ -28,7 +28,7 @@ const CHUNK = '.next/server/chunks/ssr/[root-of-the-server]__00dwdzktw1can._.js'
 const REQUEST_CONTEXT = Symbol.for('@vercel/request-context');
 
 /** What the reporter keeps per process: each test starts without it. */
-const SHARED_STATE = Symbol.for('phargus.pharn.inProcess');
+const SHARED_STATE = Symbol.for('pharn-node-diagnostics.pharn.inProcess');
 
 type ContextGlobal = { [REQUEST_CONTEXT]?: unknown; [SHARED_STATE]?: unknown };
 
@@ -71,8 +71,8 @@ let warnings: Error[];
 function options(extra: NextErrorReporterOptions = {}): NextErrorReporterOptions {
   return {
     env: {
-      PHARGUS_PHARN_KEY: KEY,
-      PHARGUS_PHARN_URL: intake.url,
+      PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+      PHARN_NODE_DIAGNOSTICS_PHARN_URL: intake.url,
       VERCEL_ENV: 'production',
       VERCEL_GIT_COMMIT_SHA: COMMIT,
     },
@@ -305,10 +305,10 @@ describe('reportNextError', () => {
 
   it('with no key configured, fetch is never called', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const env = { PHARGUS_PHARN_URL: intake.url, VERCEL_GIT_COMMIT_SHA: COMMIT };
+    const env = { PHARN_NODE_DIAGNOSTICS_PHARN_URL: intake.url, VERCEL_GIT_COMMIT_SHA: COMMIT };
     reportNextError(routeHandlerError(), ROUTE_REQUEST, ROUTE_CONTEXT, { env });
     reportNextError(routeHandlerError(), ROUTE_REQUEST, ROUTE_CONTEXT, {
-      env: { ...env, PHARGUS_PHARN_KEY: '' },
+      env: { ...env, PHARN_NODE_DIAGNOSTICS_PHARN_KEY: '' },
     });
     reportNextError(routeHandlerError(), undefined, undefined, { env, key: '' });
     await sleep(100);
@@ -321,7 +321,11 @@ describe('reportNextError', () => {
     for (const VERCEL_ENV of ['preview', 'development']) {
       reportNextError(routeHandlerError(), ROUTE_REQUEST, ROUTE_CONTEXT, {
         ...options(),
-        env: { PHARGUS_PHARN_KEY: KEY, PHARGUS_PHARN_URL: intake.url, VERCEL_ENV },
+        env: {
+          PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+          PHARN_NODE_DIAGNOSTICS_PHARN_URL: intake.url,
+          VERCEL_ENV,
+        },
       });
     }
     await sleep(100);
@@ -330,16 +334,16 @@ describe('reportNextError', () => {
     reportNextError(routeHandlerError(), ROUTE_REQUEST, ROUTE_CONTEXT, {
       ...options(),
       env: {
-        PHARGUS_PHARN_KEY: KEY,
-        PHARGUS_PHARN_PREVIEW_KEY: PREVIEW_KEY,
-        PHARGUS_PHARN_URL: intake.url,
+        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+        PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY: PREVIEW_KEY,
+        PHARN_NODE_DIAGNOSTICS_PHARN_URL: intake.url,
         VERCEL_ENV: 'preview',
       },
     });
     reportNextError(routeHandlerError(2), ROUTE_REQUEST, ROUTE_CONTEXT, {
       ...options(),
       previewKey: PREVIEW_KEY,
-      env: { PHARGUS_PHARN_URL: intake.url, VERCEL_ENV: 'preview' },
+      env: { PHARN_NODE_DIAGNOSTICS_PHARN_URL: intake.url, VERCEL_ENV: 'preview' },
     });
     await waitFor(
       () => intake.requests.length === 2,
@@ -351,13 +355,13 @@ describe('reportNextError', () => {
     }
   });
 
-  it('off Vercel (no VERCEL_ENV) the key alone sends, and the commit comes from PHARGUS_COMMIT first', async () => {
+  it('off Vercel (no VERCEL_ENV) the key alone sends, and the commit comes from PHARN_NODE_DIAGNOSTICS_COMMIT first', async () => {
     reportNextError(routeHandlerError(), ROUTE_REQUEST, ROUTE_CONTEXT, {
       ...options(),
       env: {
-        PHARGUS_PHARN_KEY: KEY,
-        PHARGUS_PHARN_URL: intake.url,
-        PHARGUS_COMMIT: 'ABCDEF1',
+        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+        PHARN_NODE_DIAGNOSTICS_PHARN_URL: intake.url,
+        PHARN_NODE_DIAGNOSTICS_COMMIT: 'ABCDEF1',
         VERCEL_GIT_COMMIT_SHA: COMMIT,
       },
     });
@@ -507,7 +511,7 @@ describe('reportNextError', () => {
   });
 });
 
-describe('@pharn-dev/phargus/pharn without the agent', () => {
+describe('pharn-node-diagnostics/pharn without the agent', () => {
   it('importing the built entry, reporting an error and counting a request starts no sampler, request tracing or timer', () => {
     for (const format of ['esm', 'cjs'] as const) {
       const entry = join(repoRoot, 'dist', format, 'pharn', 'index.js');
@@ -527,7 +531,7 @@ m.countRequest();
 void m.reportError(new Error('x'), { env: {} });
 void m.wrapHandler(async () => 1)();
 process.stdout.write(JSON.stringify({
-  agent: globalThis[Symbol.for('phargus.agent')] !== undefined,
+  agent: globalThis[Symbol.for('pharn-node-diagnostics.agent')] !== undefined,
   patched: http.Server.prototype.emit !== emit || emit !== events.EventEmitter.prototype.emit,
   timers: process.getActiveResourcesInfo().filter((r) => r === 'Timeout' || r === 'Immediate'),
 }));`
@@ -542,7 +546,7 @@ m.countRequest();
 void m.reportError(new Error('x'), { env: {} });
 void m.wrapHandler(async () => 1)();
 process.stdout.write(JSON.stringify({
-  agent: globalThis[Symbol.for('phargus.agent')] !== undefined,
+  agent: globalThis[Symbol.for('pharn-node-diagnostics.agent')] !== undefined,
   patched: http.Server.prototype.emit !== emit || emit !== events.EventEmitter.prototype.emit,
   timers: process.getActiveResourcesInfo().filter((r) => r === 'Timeout' || r === 'Immediate'),
 }));`;
@@ -550,7 +554,7 @@ process.stdout.write(JSON.stringify({
         process.execPath,
         format === 'esm' ? ['--input-type=module', '-e', body] : ['-e', body],
         {
-          env: cliEnv({ PROBE_ENTRY: entry, PHARGUS_PHARN_KEY: KEY }),
+          env: cliEnv({ PROBE_ENTRY: entry, PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY }),
           encoding: 'utf8',
           timeout: 30_000,
         },

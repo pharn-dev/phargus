@@ -92,22 +92,28 @@ afterEach(async () => {
 });
 
 describe('dashboard session cookie scoped to the bound port', () => {
-  it('sets and accepts only phargus_session_<bound port>, even on a port 0 bind', async () => {
+  it('sets and accepts only pharn_node_diagnostics_session_<bound port>, even on a port 0 bind', async () => {
     const server = await start('only-port-token');
     const reply = await login(server.port, 'only-port-token');
     expect(reply.status).toBe(204);
     const pair = (reply.headers['set-cookie']?.[0] ?? '').split(';', 1)[0] ?? '';
     const eq = pair.indexOf('=');
-    expect(pair.slice(0, eq)).toBe(`phargus_session_${server.port}`);
+    expect(pair.slice(0, eq)).toBe(`pharn_node_diagnostics_session_${server.port}`);
     const value = pair.slice(eq + 1);
 
     const events = (cookie: string): Promise<Reply> =>
       send(server.port, '/events', { headers: { cookie } });
     expect((await events(pair)).status).toBe(200);
-    expect((await events(`phargus_token=${value}`)).status, 'the old cookie name').toBe(401);
-    expect((await events(`phargus_session_0=${value}`)).status, 'the requested port').toBe(401);
     expect(
-      (await events(`phargus_session_${server.port + 1}=${value}`)).status,
+      (await events(`pharn_node_diagnostics_token=${value}`)).status,
+      'the old cookie name',
+    ).toBe(401);
+    expect(
+      (await events(`pharn_node_diagnostics_session_0=${value}`)).status,
+      'the requested port',
+    ).toBe(401);
+    expect(
+      (await events(`pharn_node_diagnostics_session_${server.port + 1}=${value}`)).status,
       "another port's name",
     ).toBe(401);
   });
@@ -125,7 +131,10 @@ describe('dashboard session cookie scoped to the bound port', () => {
     expect(secondLogin.status).toBe(204);
     jar.store(secondLogin);
     expect(jar.names().sort()).toEqual(
-      [`phargus_session_${first.port}`, `phargus_session_${second.port}`].sort(),
+      [
+        `pharn_node_diagnostics_session_${first.port}`,
+        `pharn_node_diagnostics_session_${second.port}`,
+      ].sort(),
     );
 
     const cookie = jar.header();

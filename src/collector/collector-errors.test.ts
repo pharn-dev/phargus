@@ -217,7 +217,7 @@ describe('collector — error lines', () => {
     expect(parseWindowLine(JSON.stringify(withoutErrors))).not.toHaveProperty('errors');
   });
 
-  it('an error carries the commit of a header line with a valid PHARGUS_COMMIT, and keeps it when persisted', async () => {
+  it('an error carries the commit of a header line with a valid PHARN_NODE_DIAGNOSTICS_COMMIT, and keeps it when persisted', async () => {
     const sha = 'FA1EADE47B73733D6312D5ABFAD33CE9E4068081';
     const windows = await windowsOf([
       { type: 'header', pid: 7, commit: sha },

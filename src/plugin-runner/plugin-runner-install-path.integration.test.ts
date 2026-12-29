@@ -22,7 +22,7 @@ const distBuilt = ['esm', 'cjs'].every((format) =>
   existsSync(join(repoRoot, 'dist', format, 'plugin-runner', 'index.js')),
 );
 
-const tempRoot = realpathSync(mkdtempSync(join(tmpdir(), 'phargus-install-path-')));
+const tempRoot = realpathSync(mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-install-path-')));
 const pkgDir = join(tempRoot, 'proj (copy)');
 mkdirSync(pkgDir);
 // The sandbox child imports `isolated-vm` by name, so give the copied tree a node_modules to find it in.

@@ -60,9 +60,9 @@ function compile(sources: string[], outDir: string, moduleArgs: string[], type: 
   writeFileSync(join(outDir, '..', 'package.json'), JSON.stringify({ type }));
 }
 
-/** A private copy of the package: both builds of src/agent and the real `exports`, named "phargus". */
+/** A private copy of the package: both builds of src/agent and the real `exports`, named "pharn-node-diagnostics". */
 function buildTempPackage(): string {
-  const pkgDir = mkdtempSync(join(tmpdir(), 'phargus-loss-config-'));
+  const pkgDir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-loss-config-'));
   const sources = agentSources();
   const esmDir = join(pkgDir, 'dist', 'esm', 'agent');
   const cjsDir = join(pkgDir, 'dist', 'cjs', 'agent');
@@ -81,7 +81,7 @@ function buildTempPackage(): string {
   writeFileSync(
     join(pkgDir, 'package.json'),
     JSON.stringify({
-      name: 'phargus',
+      name: 'pharn-node-diagnostics',
       version: '0.0.0',
       private: true,
       type: 'module',
@@ -103,11 +103,15 @@ afterAll(() => {
   }
 });
 
-/** The child's env: the parent's minus every PHARGUS_* name and NODE_OPTIONS. */
+/** The child's env: the parent's minus every PHARN_NODE_DIAGNOSTICS_* name and NODE_OPTIONS. */
 function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (value === undefined || name.startsWith('PHARGUS_') || name === 'NODE_OPTIONS') {
+    if (
+      value === undefined ||
+      name.startsWith('PHARN_NODE_DIAGNOSTICS_') ||
+      name === 'NODE_OPTIONS'
+    ) {
       continue;
     }
     env[name] = value;
@@ -125,7 +129,7 @@ function runChild(
   const app = join(dir, 'loss-config-app.mjs');
   // Stay alive for several sample intervals, then exit on its own.
   writeFileSync(app, "setTimeout(() => console.log('app ran'), 400);\n");
-  return spawnSync(process.execPath, [preload, 'phargus/agent', app], {
+  return spawnSync(process.execPath, [preload, 'pharn-node-diagnostics/agent', app], {
     cwd: dir,
     env: childEnv(env),
     encoding: 'utf8',
@@ -141,16 +145,16 @@ type SampleLine = {
 
 const PRELOADS = ['--require', '--import'] as const;
 
-describe('phargus/agent — unknown variables, loss accounting, output file mode', () => {
+describe('pharn-node-diagnostics/agent — unknown variables, loss accounting, output file mode', () => {
   for (const preload of PRELOADS) {
-    it(`${preload}: PHARGUS_FOO warns once and is ignored; the agent still starts and writes samples carrying dropped counters to a 0600 file`, () => {
+    it(`${preload}: PHARN_NODE_DIAGNOSTICS_FOO warns once and is ignored; the agent still starts and writes samples carrying dropped counters to a 0600 file`, () => {
       const dir = tempPackage();
       const output = join(dir, `out-${preload.slice(2)}.ndjson`);
       rmSync(output, { force: true });
       const child = runChild(dir, preload, {
-        PHARGUS_FOO: '1',
-        PHARGUS_OUTPUT: output,
-        PHARGUS_INTERVAL_MS: String(INTERVAL_MS),
+        PHARN_NODE_DIAGNOSTICS_FOO: '1',
+        PHARN_NODE_DIAGNOSTICS_OUTPUT: output,
+        PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: String(INTERVAL_MS),
       });
 
       expect(child.error, `child failed to run: ${String(child.error)}`).toBeUndefined();
@@ -160,8 +164,8 @@ describe('phargus/agent — unknown variables, loss accounting, output file mode
 
       const stderrLines = child.stderr.split('\n').filter((l) => l.length > 0);
       expect(stderrLines, `exactly one stderr line:\n${child.stderr}`).toHaveLength(1);
-      expect(stderrLines[0]).toMatch(/^\[phargus\] warning: /);
-      expect(stderrLines[0]).toContain('PHARGUS_FOO');
+      expect(stderrLines[0]).toMatch(/^\[pharn-node-diagnostics\] warning: /);
+      expect(stderrLines[0]).toContain('PHARN_NODE_DIAGNOSTICS_FOO');
       expect(child.stderr).not.toContain('agent disabled');
 
       expect(existsSync(output), `no output file:\n${child.stderr}`).toBe(true);

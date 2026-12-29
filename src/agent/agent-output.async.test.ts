@@ -56,7 +56,7 @@ afterEach(async () => {
 
 describe('agent output rotation stays asynchronous', () => {
   it('AC-2: no synchronous fs call is made on the output path, and a timer tick runs on time while a rotation is in progress', async () => {
-    dir = await mkdtemp(join(tmpdir(), 'phargus-output-async-'));
+    dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-output-async-'));
     const file = join(dir, 'out.ndjson');
     const all = Array.from(
       { length: 400 },

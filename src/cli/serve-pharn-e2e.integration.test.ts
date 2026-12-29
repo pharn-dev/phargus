@@ -24,7 +24,7 @@ import { schemaErrors, startIntake, type Intake } from '../pharn/fixtures/intake
 import type { PharnPayload } from '../pharn/index.js';
 
 // CORE-524, epic CORE-488 "done when": an application with a seeded bug, run with the built agent
-// (PHARGUS_COMMIT set) and piped into the built `phargus serve --repo-root` with a key pointing at a
+// (PHARN_NODE_DIAGNOSTICS_COMMIT set) and piped into the built `pharn-node-diagnostics serve --repo-root` with a key pointing at a
 // loopback intake, makes one error group appear there with its class, frames (source file and line)
 // and commit. With no key, the same run makes no request to the intake.
 
@@ -44,7 +44,7 @@ afterEach(async () => {
  * that line to src/app.ts line 8. The error's message holds a request path and a local variable.
  */
 function writeApp(): string {
-  const root = realpathSync(tempDir('phargus-pharn-e2e-'));
+  const root = realpathSync(tempDir('pharn-node-diagnostics-pharn-e2e-'));
   mkdirSync(join(root, 'dist'));
   writeFileSync(
     join(root, 'dist', 'app.js'),
@@ -63,7 +63,7 @@ function writeApp(): string {
   return root;
 }
 
-/** The exporter's interval under `phargus serve`, plus room for a loaded CI machine. */
+/** The exporter's interval under `pharn-node-diagnostics serve`, plus room for a loaded CI machine. */
 const INTERVAL_WAIT_MS = 10_000 + 15_000;
 
 /**
@@ -79,7 +79,10 @@ async function runPiped(
   const app = track(
     spawn(process.execPath, ['--import', AGENT, join(root, 'dist', 'app.js')], {
       cwd: root,
-      env: cliEnv({ PHARGUS_COMMIT: COMMIT, PHARGUS_ERROR_MESSAGES: '1' }),
+      env: cliEnv({
+        PHARN_NODE_DIAGNOSTICS_COMMIT: COMMIT,
+        PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES: '1',
+      }),
       stdio: ['ignore', 'pipe', 'pipe'],
     }),
     'never-read',
@@ -107,9 +110,9 @@ describe('a seeded bug reaches the pharn.dev intake as one error group', () => {
     const stderr = await runPiped(
       root,
       {
-        PHARGUS_PHARN_KEY: KEY,
-        PHARGUS_PHARN_URL: intake.url,
-        PHARGUS_PHARN_CONTENT_URL: content.url,
+        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+        PHARN_NODE_DIAGNOSTICS_PHARN_URL: intake.url,
+        PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL: content.url,
       },
       () => waitFor(() => intake.requests.length > 0, INTERVAL_WAIT_MS, 'the interval request'),
     );
@@ -143,10 +146,13 @@ describe('a seeded bug reaches the pharn.dev intake as one error group', () => {
     const intake = await startIntake();
     intakes.push(intake);
     // Past one whole interval: a link that existed would have sent by then.
-    const stderr = await runPiped(writeApp(), { PHARGUS_PHARN_URL: intake.url }, () =>
-      sleep(11_000),
+    const stderr = await runPiped(
+      writeApp(),
+      { PHARN_NODE_DIAGNOSTICS_PHARN_URL: intake.url },
+      () => sleep(11_000),
     );
     expect(intake.requests).toHaveLength(0);
-    expect(stderr).not.toMatch(/pharn/);
+    // Any mention of the link; the project name alone is no such mention.
+    expect(stderr).not.toMatch(/pharn(?!-node-diagnostics)/);
   }, 90_000);
 });

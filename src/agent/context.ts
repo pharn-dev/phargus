@@ -40,7 +40,7 @@ function run<T>(store: TraceStore, fn: () => T): T {
 
 /**
  * The trace id of the current async context: the active OpenTelemetry span's when there is one
- * (CORE-1133), else Phargus's own, or undefined outside any trace.
+ * (CORE-1133), else Pharn Node Diagnostics' own, or undefined outside any trace.
  */
 export function currentTraceId(): string | undefined {
   return traceIdOf(currentTrace());
@@ -49,7 +49,7 @@ export function currentTraceId(): string | undefined {
 /**
  * The trace id to report for `trace`: the active OpenTelemetry span's when there is one, else
  * `trace`'s own. That span belongs to the async context, so it is not used while another trace is the
- * current one. It is used while none is: a listener on `req` can run outside Phargus's context, and
+ * current one. It is used while none is: a listener on `req` can run outside Pharn Node Diagnostics' context, and
  * OpenTelemetry binds its own to `req`.
  */
 export function traceIdOf(trace: TraceStore | undefined): string | undefined {
@@ -59,7 +59,7 @@ export function traceIdOf(trace: TraceStore | undefined): string | undefined {
     return trace?.traceId;
   }
   if (trace !== undefined) {
-    // Kept, so an error and the request's Phargus span share an id when Phargus's spans are written
+    // Kept, so an error and the request's Pharn Node Diagnostics span share an id when Pharn Node Diagnostics' spans are written
     // next to OpenTelemetry's (`spansWithOtel`).
     trace.traceId = otel;
   }

@@ -11,11 +11,11 @@ export function renderLoginPage(): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Phargus login</title>
+<title>Pharn Node Diagnostics login</title>
 <script src="login.js" defer></script>
 </head>
 <body>
-<h1>Phargus</h1>
+<h1>Pharn Node Diagnostics</h1>
 <p id="status">signing in</p>
 </body>
 </html>

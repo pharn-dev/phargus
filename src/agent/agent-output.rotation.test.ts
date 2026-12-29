@@ -14,7 +14,7 @@ const MIB = 1_048_576;
 const dirs: string[] = [];
 
 async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'phargus-output-rotation-'));
+  const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-output-rotation-'));
   dirs.push(dir);
   return dir;
 }
@@ -94,21 +94,23 @@ describe('agent output file size bound', () => {
     expect((await parsedSeqs(file)).length).toBe(all.length);
   });
 
-  it('AC-3: PHARGUS_OUTPUT_MAX_BYTES defaults to 64 MiB, takes 0, and an invalid value throws naming the variable', () => {
+  it('AC-3: PHARN_NODE_DIAGNOSTICS_OUTPUT_MAX_BYTES defaults to 64 MiB, takes 0, and an invalid value throws naming the variable', () => {
     expect(defaultAgentConfig.outputMaxBytes).toBe(67_108_864);
-    expect(readConfigEnv({ PHARGUS_OUTPUT_MAX_BYTES: '0' }, '/', () => {})).toEqual({
+    expect(readConfigEnv({ PHARN_NODE_DIAGNOSTICS_OUTPUT_MAX_BYTES: '0' }, '/', () => {})).toEqual({
       outputMaxBytes: 0,
     });
-    expect(readConfigEnv({ PHARGUS_OUTPUT_MAX_BYTES: '1048576' }, '/', () => {})).toEqual({
+    expect(
+      readConfigEnv({ PHARN_NODE_DIAGNOSTICS_OUTPUT_MAX_BYTES: '1048576' }, '/', () => {}),
+    ).toEqual({
       outputMaxBytes: MIB,
     });
     for (const bad of ['lots', '-1', '1.5', '']) {
-      expect(() => readConfigEnv({ PHARGUS_OUTPUT_MAX_BYTES: bad }, '/', () => {})).toThrow(
-        /PHARGUS_OUTPUT_MAX_BYTES/,
-      );
+      expect(() =>
+        readConfigEnv({ PHARN_NODE_DIAGNOSTICS_OUTPUT_MAX_BYTES: bad }, '/', () => {}),
+      ).toThrow(/PHARN_NODE_DIAGNOSTICS_OUTPUT_MAX_BYTES/);
     }
     expect(() => {
-      validateConfigValue('phargus.config.json', 'outputMaxBytes', -1);
+      validateConfigValue('pharn-node-diagnostics.config.json', 'outputMaxBytes', -1);
     }).toThrow(/outputMaxBytes/);
   });
 

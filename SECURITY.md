@@ -1,6 +1,6 @@
 # Security Policy
 
-Phargus runs **inside** the Node.js process it observes, and its dashboard exposes runtime internals
+Pharn Node Diagnostics runs **inside** the Node.js process it observes, and its dashboard exposes runtime internals
 (request paths, timings, memory, GC and backpressure call sites). Heap snapshots, written by
 `takeHeapSnapshot` to a file the caller picks, can contain anything in memory. Both facts make
 security part of the product, not an afterthought. We welcome coordinated disclosure of any vulnerability in this
@@ -10,20 +10,20 @@ repository.
 > to S7 are implemented on `main`. Reports against `main` and the latest release are welcome and
 > are handled according to this policy.
 
-## What Phargus is, and its security surface
+## What Pharn Node Diagnostics is, and its security surface
 
-Phargus is a single npm package with twelve subpath exports (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`,
-`@pharn-dev/phargus/analyzer`, `@pharn-dev/phargus/dashboard`, `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`,
-`@pharn-dev/phargus/pharn`, `@pharn-dev/phargus/express`, `@pharn-dev/phargus/fastify`,
-`@pharn-dev/phargus/observatory`,
-`@pharn-dev/phargus/hono`, `@pharn-dev/phargus/nestjs`). Its security-relevant
+Pharn Node Diagnostics is a single npm package with twelve subpath exports (`pharn-node-diagnostics/agent`, `pharn-node-diagnostics/collector`,
+`pharn-node-diagnostics/analyzer`, `pharn-node-diagnostics/dashboard`, `pharn-node-diagnostics/plugin-runner`, `pharn-node-diagnostics/otel`,
+`pharn-node-diagnostics/pharn`, `pharn-node-diagnostics/express`, `pharn-node-diagnostics/fastify`,
+`pharn-node-diagnostics/observatory`,
+`pharn-node-diagnostics/hono`, `pharn-node-diagnostics/nestjs`). Its security-relevant
 surface is:
 
 - **The dashboard and SSE endpoint** — an HTTP server in whichever process you start it in (the
   monitored process or a separate collector process). Binding it anywhere but loopback requires a
   token; every request's `Host` is checked against an allowlist, and a request to `/events` or
   `/windows` that a browser marks as cross-origin (`Origin` or `Sec-Fetch-Site`) is refused.
-- **Data Phargus collects** — request method, path (query string removed), status and timing, runtime
+- **Data Pharn Node Diagnostics collects** — request method, path (query string removed), status and timing, runtime
   samples and, on demand, heap snapshots, which can contain secrets and personal data. What is
   captured and what leaves the process are part of the surface.
 - **The plugin runner** — user-supplied rules executed in `isolated-vm` with a memory limit and a
@@ -36,7 +36,7 @@ surface is:
   runtime dependencies by design, which also keeps its supply-chain exposure to Node core.
 
 The security design and its named residual risks are in
-[`docs/THREAT-MODEL.md`](./docs/THREAT-MODEL.md); what Phargus does not guarantee is in
+[`docs/THREAT-MODEL.md`](./docs/THREAT-MODEL.md); what Pharn Node Diagnostics does not guarantee is in
 [`docs/LIMITS.md`](./docs/LIMITS.md).
 
 ## Supported versions
@@ -54,7 +54,7 @@ Until 1.0, only the **latest** release (and `main`) receives security fixes.
 requests.**
 
 Report privately through
-[GitHub private vulnerability reporting](https://github.com/pharn-dev/phargus/security/advisories/new).
+[GitHub private vulnerability reporting](https://github.com/pharn-dev/pharn-node-diagnostics/security/advisories/new).
 The report stays confidential and embargoed until a fix ships.
 
 Please include as much of the following as you can — it speeds up triage:
@@ -129,4 +129,4 @@ unless you ask to remain anonymous.
 We appreciate the security research community. Anyone who reports a valid issue in good faith will
 be credited in the resulting advisory, unless they ask to remain anonymous.
 
-Thank you for helping keep Phargus and its users safe.
+Thank you for helping keep Pharn Node Diagnostics and its users safe.

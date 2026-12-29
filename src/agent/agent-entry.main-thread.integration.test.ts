@@ -62,9 +62,9 @@ function compile(sources: string[], outDir: string, moduleArgs: string[], type: 
   writeFileSync(join(outDir, '..', 'package.json'), JSON.stringify({ type }));
 }
 
-/** A private copy of the package: both builds of src/agent and the real `exports`, named "phargus". */
+/** A private copy of the package: both builds of src/agent and the real `exports`, named "pharn-node-diagnostics". */
 function buildTempPackage(): string {
-  const pkgDir = mkdtempSync(join(tmpdir(), 'phargus-entry-main-thread-'));
+  const pkgDir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-entry-main-thread-'));
   const sources = agentSources();
   const esmDir = join(pkgDir, 'dist', 'esm', 'agent');
   const cjsDir = join(pkgDir, 'dist', 'cjs', 'agent');
@@ -83,7 +83,7 @@ function buildTempPackage(): string {
   writeFileSync(
     join(pkgDir, 'package.json'),
     JSON.stringify({
-      name: 'phargus',
+      name: 'pharn-node-diagnostics',
       version: '0.0.0',
       private: true,
       type: 'module',
@@ -105,11 +105,15 @@ afterAll(() => {
   }
 });
 
-/** The child's env: the parent's minus every PHARGUS_* name (an unknown one warns on stderr). */
+/** The child's env: the parent's minus every PHARN_NODE_DIAGNOSTICS_* name (an unknown one warns on stderr). */
 function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (value === undefined || name.startsWith('PHARGUS_') || name === 'NODE_OPTIONS') {
+    if (
+      value === undefined ||
+      name.startsWith('PHARN_NODE_DIAGNOSTICS_') ||
+      name === 'NODE_OPTIONS'
+    ) {
       continue;
     }
     env[name] = value;
@@ -169,12 +173,19 @@ function runChild(
   writeFileSync(join(dir, 'main-thread-worker.mjs'), WORKER);
   const app = join(dir, 'main-thread-app.mjs');
   writeFileSync(app, APP);
-  return spawnSync(process.execPath, [preload, 'phargus/agent', app, String(INTERVAL_MS)], {
-    cwd: dir,
-    env: childEnv({ PHARGUS_OUTPUT: outFile, PHARGUS_INTERVAL_MS: String(INTERVAL_MS) }),
-    encoding: 'utf8',
-    timeout: 30_000,
-  });
+  return spawnSync(
+    process.execPath,
+    [preload, 'pharn-node-diagnostics/agent', app, String(INTERVAL_MS)],
+    {
+      cwd: dir,
+      env: childEnv({
+        PHARN_NODE_DIAGNOSTICS_OUTPUT: outFile,
+        PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: String(INTERVAL_MS),
+      }),
+      encoding: 'utf8',
+      timeout: 30_000,
+    },
+  );
 }
 
 function expectOneAgent(preload: '--require' | '--import'): void {
@@ -214,12 +225,12 @@ function expectOneAgent(preload: '--require' | '--import'): void {
   }
 }
 
-describe('phargus/agent preload with worker threads', () => {
-  it('node --import phargus/agent (ESM build) with 3 worker threads writes one sample line per interval, each with the process pid, and leaves the workers unpatched', () => {
+describe('pharn-node-diagnostics/agent preload with worker threads', () => {
+  it('node --import pharn-node-diagnostics/agent (ESM build) with 3 worker threads writes one sample line per interval, each with the process pid, and leaves the workers unpatched', () => {
     expectOneAgent('--import');
   }, 300_000);
 
-  it('node --require phargus/agent (CJS build) with 3 worker threads writes one sample line per interval, each with the process pid, and leaves the workers unpatched', () => {
+  it('node --require pharn-node-diagnostics/agent (CJS build) with 3 worker threads writes one sample line per interval, each with the process pid, and leaves the workers unpatched', () => {
     expectOneAgent('--require');
   }, 300_000);
 });

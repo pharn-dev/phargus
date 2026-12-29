@@ -4,7 +4,7 @@ import { startIntake, type Intake } from '../pharn/fixtures/intake.js';
 import { USER_AGENT } from '../shared/sdk.js';
 import { createOtlpMetricsExporter, createOtlpTraceExporter } from './index.js';
 
-// CORE-1131: an OTLP request names the Phargus and Node.js versions, unless `headers` sets another
+// CORE-1131: an OTLP request names the Pharn Node Diagnostics and Node.js versions, unless `headers` sets another
 // user agent.
 
 const SPAN: SpanRecord = {
@@ -49,8 +49,8 @@ async function userAgents(headers: Record<string, string> = {}): Promise<unknown
   return intake.requests.map((request) => request.headers['user-agent']);
 }
 
-it('both exporters send phargus/<version> node/<version> and nothing else', async () => {
-  expect(USER_AGENT).toMatch(/^phargus\/\d+\.\d+\.\d+ node\/\d+\.\d+\.\d+$/);
+it('both exporters send pharn-node-diagnostics/<version> node/<version> and nothing else', async () => {
+  expect(USER_AGENT).toMatch(/^pharn-node-diagnostics\/\d+\.\d+\.\d+ node\/\d+\.\d+\.\d+$/);
   expect(await userAgents()).toEqual([USER_AGENT, USER_AGENT]);
 });
 

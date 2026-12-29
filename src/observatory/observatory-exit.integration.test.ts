@@ -12,7 +12,7 @@ import {
   fixture,
   groupsOf,
   observedEnv,
-  phargusLines,
+  pharnNodeDiagnosticsLines,
   REQUIRE_OBSERVATORY,
   TEST_TIMEOUT_MS,
   waitForSending,
@@ -52,7 +52,9 @@ describe('the last errors of a process that ends', () => {
           path: 'src/observatory/fixtures/exit-app.cjs',
         });
         expect(run.stdout()).toBe('');
-        expect(phargusLines(run).filter((line) => line.includes('could be sent'))).toEqual([]);
+        expect(
+          pharnNodeDiagnosticsLines(run).filter((line) => line.includes('could be sent')),
+        ).toEqual([]);
       } finally {
         await intake.close();
       }

@@ -12,7 +12,7 @@ import {
   fixture,
   IMPORT_OBSERVATORY,
   observedEnv,
-  phargusLines,
+  pharnNodeDiagnosticsLines,
   request,
   TEST_TIMEOUT_MS,
   waitForNumber,
@@ -51,8 +51,8 @@ describe('with an intake that is down', () => {
         expect(exit.code, diagnostics(run)).toBe(1);
         expect(intake.requests.length).toBeGreaterThan(0);
         expect(run.stdout()).toBe('');
-        expect(phargusLines(run).slice(1)).toEqual([
-          '[phargus] not every error and request count of the last seconds could be sent',
+        expect(pharnNodeDiagnosticsLines(run).slice(1)).toEqual([
+          '[pharn-node-diagnostics] not every error and request count of the last seconds could be sent',
         ]);
       } finally {
         await intake.close();

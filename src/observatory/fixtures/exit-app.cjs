@@ -15,13 +15,13 @@ const ways = {
   close: () => {
     process.exitCode = 5;
     process.on('uncaughtException', () => {
-      const { close } = require('@pharn-dev/phargus/observatory');
+      const { close } = require('pharn-node-diagnostics/observatory');
       setTimeout(() => void close(), 5);
     });
     fail();
   },
   // Nothing is left to do after the call: the process ends on its own.
-  handled: () => require('@pharn-dev/phargus/agent').captureError(new RangeError('handled')),
+  handled: () => require('pharn-node-diagnostics/agent').captureError(new RangeError('handled')),
 };
 
 const way = process.argv[2];
@@ -31,7 +31,7 @@ if (way === 'startup') {
   fail();
 }
 // The agent installs this once it runs.
-const running = () => Object.hasOwn(globalThis, Symbol.for('phargus.captureError'));
+const running = () => Object.hasOwn(globalThis, Symbol.for('pharn-node-diagnostics.captureError'));
 process.stdin.resume().on('end', () => {
   const timer = setInterval(() => {
     if (!running()) return;

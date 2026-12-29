@@ -22,7 +22,7 @@ type ConfigModuleUnderTest = {
 const dirs: string[] = [];
 
 async function makeTempDir(): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'phargus-config-path-env-ac2-'));
+  const dir = await mkdtemp(path.join(tmpdir(), 'pharn-node-diagnostics-config-path-env-ac2-'));
   dirs.push(dir);
   return dir;
 }
@@ -32,18 +32,18 @@ afterEach(async () => {
 });
 
 describe('agent config path env — AC-2', () => {
-  it('AC-2: PHARGUS_CONFIG pins a .json file and resolves even though the cwd holds both phargus.config.json and phargus.config.js, which is then not even warned about', async () => {
+  it('AC-2: PHARN_NODE_DIAGNOSTICS_CONFIG pins a .json file and resolves even though the cwd holds both pharn-node-diagnostics.config.json and pharn-node-diagnostics.config.js, which is then not even warned about', async () => {
     const { loadAgentConfig, defaultAgentConfig } =
       (await import('./config.js')) as unknown as ConfigModuleUnderTest;
 
     const cwd = await makeTempDir();
     await writeFile(
-      path.join(cwd, 'phargus.config.json'),
+      path.join(cwd, 'pharn-node-diagnostics.config.json'),
       JSON.stringify({ intervalMs: 111 }),
       'utf8',
     );
     await writeFile(
-      path.join(cwd, 'phargus.config.js'),
+      path.join(cwd, 'pharn-node-diagnostics.config.js'),
       'module.exports = { intervalMs: 222 };\n',
       'utf8',
     );
@@ -57,7 +57,7 @@ describe('agent config path env — AC-2', () => {
     const warnings: string[] = [];
     const config = await loadAgentConfig(
       cwd,
-      { PHARGUS_CONFIG: 'pinned/custom.json' },
+      { PHARN_NODE_DIAGNOSTICS_CONFIG: 'pinned/custom.json' },
       { onWarning: (message) => warnings.push(message) },
     );
 

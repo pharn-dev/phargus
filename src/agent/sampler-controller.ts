@@ -34,7 +34,7 @@ export type SamplerController = {
 export type SamplerControllerOptions = {
   /**
    * Called when a tick fails (taking a sample or `onSample` threw). The controller keeps ticking.
-   * Defaults to a process warning (`PhargusSamplerWarning`) on the first failure of each run of
+   * Defaults to a process warning (`PharnNodeDiagnosticsSamplerWarning`) on the first failure of each run of
    * consecutive failures.
    */
   onError?: (error: unknown) => void;
@@ -75,7 +75,7 @@ function processCpuMs(): number {
 
 function warn(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
-  process.emitWarning(`sampler tick failed: ${message}`, 'PhargusSamplerWarning');
+  process.emitWarning(`sampler tick failed: ${message}`, 'PharnNodeDiagnosticsSamplerWarning');
 }
 
 export function createSamplerController(

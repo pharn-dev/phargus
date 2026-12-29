@@ -6,8 +6,8 @@ Two maintained harnesses that keep the agent's overhead and resource claims chec
 - `soak.mjs` — long run under load that fails on leaks.
 
 Both use Node core only (no dependencies, like the agent). They measure the **built package**:
-the targets load `@pharn-dev/phargus/agent` (or `/observatory`) through the package's own `exports` (self-reference by package
-name), which is exactly what a user's `--import @pharn-dev/phargus/agent` loads. Build first:
+the targets load `pharn-node-diagnostics/agent` (or `/observatory`) through the package's own `exports` (self-reference by package
+name), which is exactly what a user's `--import pharn-node-diagnostics/agent` loads. Build first:
 
 ```bash
 npm ci
@@ -59,22 +59,22 @@ drain) on every request. The `bp events` column shows it; in the other workloads
 
 `outbound` is the workload with client spans: with tracing on, each request records five spans instead of
 one, so the span buffer drops most of them at these rates, as it does the others. Its service is
-`lib/intake.mjs` in the harness, and every target runs with `PHARGUS_TRACEPARENT_HOSTS=127.0.0.1`, so the
+`lib/intake.mjs` in the harness, and every target runs with `PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS=127.0.0.1`, so the
 agent also adds the header. The cell fails when the service gets no request. The harness spends CPU on
 answering, so compare CPU µs/req, not rps.
 
 **Variants**
 
-| Variant       | What is loaded                                                                                                                                       |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `none`        | nothing: the baseline                                                                                                                                |
-| `idle`        | `--import @pharn-dev/phargus/agent` with `PHARGUS_ENABLED=false`: installed, switched off by config                                                  |
-| `full`        | `--import @pharn-dev/phargus/agent` with its defaults: tracing and every sampler, NDJSON to stdout (a file)                                          |
-| `notrace`     | `--import @pharn-dev/phargus/agent` with `PHARGUS_SPAN_BUFFER=0`: every sampler and the request counter, no HTTP tracing                             |
-| `pipe`        | as `full`, but stdout is a pipe read by a reader process (the documented `\| phargus serve` topology)                                                |
-| `observatory` | `--import @pharn-dev/phargus/observatory` with a key: the agent, plus the collector and the pharn.dev exporter in a worker thread; nothing on stdout |
-| `tracing`     | agent internals from `dist/` (no auto-start): HTTP tracing on, spans flushed once a second to stdout (a file); no samplers                           |
-| `samplers`    | agent internals from `dist/` (no auto-start): samplers and the backpressure probe at 1 s, to stdout (a file); tracing off                            |
+| Variant       | What is loaded                                                                                                                                           |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `none`        | nothing: the baseline                                                                                                                                    |
+| `idle`        | `--import pharn-node-diagnostics/agent` with `PHARN_NODE_DIAGNOSTICS_ENABLED=false`: installed, switched off by config                                   |
+| `full`        | `--import pharn-node-diagnostics/agent` with its defaults: tracing and every sampler, NDJSON to stdout (a file)                                          |
+| `notrace`     | `--import pharn-node-diagnostics/agent` with `PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=0`: every sampler and the request counter, no HTTP tracing              |
+| `pipe`        | as `full`, but stdout is a pipe read by a reader process (the documented `\| pharn-node-diagnostics serve` topology)                                     |
+| `observatory` | `--import pharn-node-diagnostics/observatory` with a key: the agent, plus the collector and the pharn.dev exporter in a worker thread; nothing on stdout |
+| `tracing`     | agent internals from `dist/` (no auto-start): HTTP tracing on, spans flushed once a second to stdout (a file); no samplers                               |
+| `samplers`    | agent internals from `dist/` (no auto-start): samplers and the backpressure probe at 1 s, to stdout (a file); tracing off                                |
 
 `notrace` against `samplers` shows the request counter: beside it they differ only in the auto-start, which
 adds no other work per request.
@@ -88,7 +88,7 @@ whole process, the worker thread included.
 The target's stdout is a file in the cell's temporary directory for every variant but `pipe`. For
 `pipe` the harness forks a reader process (`lib/pipe-reader.mjs`) and hands its stdin to the
 target as stdout, so the agent's per-tick write burst goes into a pipe that another process
-drains, as it does under `node --import @pharn-dev/phargus/agent app.js | phargus serve`. The
+drains, as it does under `node --import pharn-node-diagnostics/agent app.js | pharn-node-diagnostics serve`. The
 reader runs on its own event loop, so the harness's load generator does not slow it down.
 
 **What is measured.** On the load generator: requests per second and the p50/p99 latency, from
@@ -188,19 +188,19 @@ node bench/soak.mjs --duration 30      # quick run; the heap baseline moves to 7
 
 Three processes for the whole run:
 
-1. **App** — `node --expose-gc --import @pharn-dev/phargus/agent` with `PHARGUS_INTERVAL_MS=100` and
-   `PHARGUS_OUTPUT=stdout`, serving a mix of the benchmark workloads under closed-loop load
+1. **App** — `node --expose-gc --import pharn-node-diagnostics/agent` with `PHARN_NODE_DIAGNOSTICS_INTERVAL_MS=100` and
+   `PHARN_NODE_DIAGNOSTICS_OUTPUT=stdout`, serving a mix of the benchmark workloads under closed-loop load
    (`--connections`, default 8). Every request path is unique, and one request in eight stalls a
    `Writable`, so the backpressure probe churns too.
 2. **Collector** — `node --expose-gc`, reading the app's NDJSON (piped through the harness) into
-   `@pharn-dev/phargus/collector`, and keeping every other module busy:
-   - `@pharn-dev/phargus/dashboard` serves it to SSE clients: `--sse-concurrency` loops (default 10) that
+   `pharn-node-diagnostics/collector`, and keeping every other module busy:
+   - `pharn-node-diagnostics/dashboard` serves it to SSE clients: `--sse-concurrency` loops (default 10) that
      connect, read for 20–300 ms and hang up, plus `--stalled-clients` (default 5) that connect at
      the start and never read until the end;
-   - `@pharn-dev/phargus/otel` metric and trace exporters flood a dead endpoint (500 batches per 100 ms each);
-   - `@pharn-dev/phargus/analyzer` symbolizes twice a second, on a persistent pool and every fourth time on a
+   - `pharn-node-diagnostics/otel` metric and trace exporters flood a dead endpoint (500 batches per 100 ms each);
+   - `pharn-node-diagnostics/analyzer` symbolizes twice a second, on a persistent pool and every fourth time on a
      fresh pool (a Worker created and terminated per call);
-   - `@pharn-dev/phargus/plugin-runner` runs the built-in rules every second, plus a rule that times out every
+   - `pharn-node-diagnostics/plugin-runner` runs the built-in rules every second, plus a rule that times out every
      fifth run (the sandbox child is killed and respawned).
 3. **Harness** — load generator, SSE clients, and the checks.
 

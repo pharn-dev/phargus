@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Phargus behaves incorrectly, crashes, or slows down the monitored process
+about: Pharn Node Diagnostics behaves incorrectly, crashes, or slows down the monitored process
 title: '[bug] '
 labels: bug
 assignees: ''
@@ -10,11 +10,11 @@ assignees: ''
 
 A clear description of the bug.
 
-## Which part of Phargus
+## Which part of Pharn Node Diagnostics
 
 - **Module**: <!-- agent | collector | analyzer | dashboard | plugin-runner | examples -->
-- **Phargus version** (`npm ls @pharn-dev/phargus`, or the commit SHA if built from source):
-- **How it is loaded**: <!-- require('@pharn-dev/phargus/agent') | import '@pharn-dev/phargus/agent' | node --require @pharn-dev/phargus/agent -->
+- **Pharn Node Diagnostics version** (`npm ls pharn-node-diagnostics`, or the commit SHA if built from source):
+- **How it is loaded**: <!-- require('pharn-node-diagnostics/agent') | import 'pharn-node-diagnostics/agent' | node --require pharn-node-diagnostics/agent -->
 
 ## Steps to reproduce
 
@@ -31,9 +31,9 @@ What you expected to happen.
 ## Actual behavior
 
 What actually happened. Paste relevant output, and **redact tokens, URLs with credentials, and any
-other sensitive data** — Phargus output can contain request paths, headers and heap contents.
+other sensitive data** — Pharn Node Diagnostics output can contain request paths, headers and heap contents.
 
-## Overhead report (only if the bug is "Phargus slows my app down")
+## Overhead report (only if the bug is "Pharn Node Diagnostics slows my app down")
 
 - Measured with agent on vs. off? <!-- how: autocannon, k6, production metrics, ... -->
 - Throughput / latency difference:
@@ -49,4 +49,4 @@ other sensitive data** — Phargus output can contain request paths, headers and
 
 ## Additional context
 
-Anything else that helps — your `phargus.config.*`, relevant env vars (values redacted), or logs.
+Anything else that helps — your `pharn-node-diagnostics.config.*`, relevant env vars (values redacted), or logs.

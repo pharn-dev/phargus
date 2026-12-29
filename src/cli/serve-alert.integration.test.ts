@@ -13,7 +13,7 @@ const TIMEOUT_MS = 15_000;
 const BASE_MS = 1_700_000_000_000;
 const MS = 1_000_000;
 
-const dir = mkdtempSync(join(tmpdir(), 'phargus-serve-alert-'));
+const dir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-serve-alert-'));
 afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
@@ -138,7 +138,7 @@ function alertEvents(port: number, count: number): Promise<Array<Record<string, 
 
 const INPUT_ENDED = 'input ended; still serving the collected data (Ctrl-C to stop)';
 
-describe('phargus serve --alert: a replayed lag spike', () => {
+describe('pharn-node-diagnostics serve --alert: a replayed lag spike', () => {
   it('prints one firing and one resolved line on stderr, and the page receives both alerts', async () => {
     const capture = writeCapture();
     const served = await serve(['serve', '--port', '0', '--alert', 'eventLoop.p99>50ms', capture]);

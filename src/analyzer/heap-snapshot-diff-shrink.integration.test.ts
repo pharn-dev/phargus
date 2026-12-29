@@ -5,7 +5,7 @@ import { writeHeapSnapshot } from 'node:v8';
 import { describe, expect, it } from 'vitest';
 import { diffHeapSnapshots } from './index.js';
 
-class PhargusShrinkMarker {
+class PharnNodeDiagnosticsShrinkMarker {
   f0: number;
   f1: number;
   f2: number;
@@ -29,10 +29,10 @@ class PhargusShrinkMarker {
 
 describe('heap snapshot diff ordering', () => {
   it('ranks a type that shrank first, drops unchanged rows and orders growth and shrink by absolute size change', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'phargus-diff-shrink-'));
+    const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-diff-shrink-'));
     try {
-      const held: PhargusShrinkMarker[] = [];
-      for (let i = 0; i < 5_000; i += 1) held.push(new PhargusShrinkMarker(i));
+      const held: PharnNodeDiagnosticsShrinkMarker[] = [];
+      for (let i = 0; i < 5_000; i += 1) held.push(new PharnNodeDiagnosticsShrinkMarker(i));
       const beforePath = writeHeapSnapshot(join(dir, 'before.heapsnapshot'));
       expect(held.length).toBe(5_000);
       held.length = 0;
@@ -45,7 +45,7 @@ describe('heap snapshot diff ordering', () => {
       });
 
       const first = all.entries[0];
-      expect(first?.name).toBe('PhargusShrinkMarker');
+      expect(first?.name).toBe('PharnNodeDiagnosticsShrinkMarker');
       expect(first?.countDelta).toBeLessThanOrEqual(-5_000);
       expect(first?.selfSizeDelta).toBeLessThan(0);
 

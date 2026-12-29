@@ -1,5 +1,5 @@
 // The observatory's worker thread: one per process, from the start until the process ends. All the
-// network code of `@pharn-dev/phargus/observatory` runs here, never on the app's event loop.
+// network code of `pharn-node-diagnostics/observatory` runs here, never on the app's event loop.
 import { parentPort, workerData } from 'node:worker_threads';
 import type { WorkerInput } from '../protocol.js';
 import { runObservatory } from '../run.js';

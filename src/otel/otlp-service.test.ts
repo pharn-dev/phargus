@@ -72,7 +72,7 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   // The mark a key leaves on the process (`src/shared/pharn-key.ts`).
-  Reflect.deleteProperty(globalThis, Symbol.for('phargus.pharnKey'));
+  Reflect.deleteProperty(globalThis, Symbol.for('pharn-node-diagnostics.pharnKey'));
   await Promise.all(intakes.splice(0).map((intake) => intake.close()));
 });
 
@@ -105,25 +105,27 @@ function twice(service: Service): Service[] {
 }
 
 describe('the exporters', () => {
-  it('take service.name from the option, OTEL_SERVICE_NAME, the service.name attribute, then phargus', async () => {
+  it('take service.name from the option, OTEL_SERVICE_NAME, the service.name attribute, then pharn-node-diagnostics', async () => {
     const version = undefined;
     vi.stubEnv('OTEL_SERVICE_NAME', 'from-variable');
     vi.stubEnv('OTEL_RESOURCE_ATTRIBUTES', 'service.name=from-list');
-    expect(await sent({ serviceName: 'phargus' })).toEqual(twice({ name: 'phargus', version }));
+    expect(await sent({ serviceName: 'pharn-node-diagnostics' })).toEqual(
+      twice({ name: 'pharn-node-diagnostics', version }),
+    );
     expect(await sent()).toEqual(twice({ name: 'from-variable', version }));
     vi.stubEnv('OTEL_SERVICE_NAME', '');
     expect(await sent()).toEqual(twice({ name: 'from-list', version }));
     vi.stubEnv('OTEL_RESOURCE_ATTRIBUTES', '');
-    expect(await sent()).toEqual(twice({ name: 'phargus', version }));
+    expect(await sent()).toEqual(twice({ name: 'pharn-node-diagnostics', version }));
   });
 
   it('send service.version from OTEL_RESOURCE_ATTRIBUTES', async () => {
     vi.stubEnv('OTEL_RESOURCE_ATTRIBUTES', 'service.version=1.4.2');
-    expect(await sent()).toEqual(twice({ name: 'phargus', version: '1.4.2' }));
+    expect(await sent()).toEqual(twice({ name: 'pharn-node-diagnostics', version: '1.4.2' }));
   });
 
   it('with a pharn.dev key leave out a service.version that looks like a token, and only that', async () => {
-    vi.stubEnv('PHARGUS_PHARN_KEY', KEY);
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', KEY);
     vi.stubEnv('OTEL_SERVICE_NAME', 'orders');
     vi.stubEnv('OTEL_RESOURCE_ATTRIBUTES', `service.version=${TOKEN}`);
     expect(await sent()).toEqual(twice({ name: 'orders', version: undefined }));
@@ -148,7 +150,7 @@ describe('toOtlpMetrics and toOtlpTraces', () => {
   it('read no environment variable', () => {
     vi.stubEnv('OTEL_SERVICE_NAME', 'orders');
     vi.stubEnv('OTEL_RESOURCE_ATTRIBUTES', 'service.version=1.4.2');
-    expect(converted({})).toEqual(twice({ name: 'phargus', version: undefined }));
+    expect(converted({})).toEqual(twice({ name: 'pharn-node-diagnostics', version: undefined }));
   });
 
   it.each(['1.4.2', '2026.12.24-rc1', SHA])(
@@ -166,9 +168,11 @@ describe('toOtlpMetrics and toOtlpTraces', () => {
     ['a token', TOKEN],
     ['a version with a full sha in it', `1.4.2+${SHA}`],
   ])('leave out %s with the metadata profile only', (_label, version) => {
-    expect(converted({ serviceVersion: version })).toEqual(twice({ name: 'phargus', version }));
+    expect(converted({ serviceVersion: version })).toEqual(
+      twice({ name: 'pharn-node-diagnostics', version }),
+    );
     expect(converted({ serviceVersion: version, profile: 'metadata' })).toEqual(
-      twice({ name: 'phargus', version: undefined }),
+      twice({ name: 'pharn-node-diagnostics', version: undefined }),
     );
   });
 

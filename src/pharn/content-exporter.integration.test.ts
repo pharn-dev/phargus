@@ -88,7 +88,7 @@ afterEach(async () => {
   await intake.close();
   errors.length = 0;
   // The mark a key leaves on the process (`src/shared/pharn-key.ts`).
-  Reflect.deleteProperty(globalThis, Symbol.for('phargus.pharnKey'));
+  Reflect.deleteProperty(globalThis, Symbol.for('pharn-node-diagnostics.pharnKey'));
 });
 
 /** Returns a function that moves `performance.now()` forward. */
@@ -146,7 +146,7 @@ describe('createPharnContentExporter: what is sent', () => {
           },
           scopeLogs: [
             {
-              scope: { name: 'phargus' },
+              scope: { name: 'pharn-node-diagnostics' },
               logRecords: [
                 {
                   timeUnixNano: `${String(T0)}000000`,
@@ -162,7 +162,10 @@ describe('createPharnContentExporter: what is sent', () => {
                         ) as string,
                       },
                     },
-                    { key: 'phargus.error.signature', value: { stringValue: group?.signature } },
+                    {
+                      key: 'pharn_node_diagnostics.error.signature',
+                      value: { stringValue: group?.signature },
+                    },
                   ],
                 },
               ],

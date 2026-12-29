@@ -124,7 +124,7 @@ describe('the built agent holds no code that opens a connection', () => {
     ['cjs', 'child_process', 'const cp = require("child_process");'],
   ] as const) {
     it(`fails on ${specifier} planted in dist/${format}/agent`, () => {
-      const dir = tempDir('phargus-planted-agent-');
+      const dir = tempDir('pharn-node-diagnostics-planted-agent-');
       cpSync(join(repoRoot, 'dist', format, 'agent'), dir, { recursive: true });
       const files = builtFiles(dir);
       const file = join(dir, 'context.js');

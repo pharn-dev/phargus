@@ -9,11 +9,11 @@ import { startAgentOnce } from './auto-start.js';
 import { disable, drainSpans } from './http-tracing.js';
 import { requestCount, stopRequestCounter } from './request-counter.js';
 
-const AGENT_KEY = Symbol.for('phargus.agent');
+const AGENT_KEY = Symbol.for('pharn-node-diagnostics.agent');
 
 type AgentGlobal = { [AGENT_KEY]?: true };
 
-const dir = mkdtempSync(join(tmpdir(), 'phargus-auto-start-span-buffer-'));
+const dir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-auto-start-span-buffer-'));
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -38,8 +38,8 @@ async function until(condition: () => boolean, what: string): Promise<void> {
 /** Starts the agent with `env`, writing to its own file; resolves once the config has loaded. */
 async function startWith(name: string, env: Record<string, string>): Promise<void> {
   const output = join(dir, `${name}.ndjson`);
-  vi.stubEnv('PHARGUS_OUTPUT', output);
-  vi.stubEnv('PHARGUS_INTERVAL_MS', '3600000');
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_OUTPUT', output);
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_INTERVAL_MS', '3600000');
   for (const [key, value] of Object.entries(env)) {
     vi.stubEnv(key, value);
   }
@@ -67,8 +67,8 @@ async function serve(requests: number): Promise<void> {
 }
 
 describe('startAgentOnce — spanBuffer (CORE-275)', () => {
-  it('PHARGUS_SPAN_BUFFER=64 traces from the preload and keeps 64 spans per drain', async () => {
-    await startWith('env-64', { PHARGUS_SPAN_BUFFER: '64' });
+  it('PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=64 traces from the preload and keeps 64 spans per drain', async () => {
+    await startWith('env-64', { PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER: '64' });
     expect(Object.hasOwn(Server.prototype, 'emit')).toBe(true);
     await serve(80);
     const { spans, dropped } = drainSpans();
@@ -79,7 +79,7 @@ describe('startAgentOnce — spanBuffer (CORE-275)', () => {
   it('spanBuffer: 0 in a pinned config file switches tracing off once the file is read, not the request counter', async () => {
     const config = join(dir, 'off.json');
     writeFileSync(config, JSON.stringify({ spanBuffer: 0 }));
-    await startWith('file-0', { PHARGUS_CONFIG: config });
+    await startWith('file-0', { PHARN_NODE_DIAGNOSTICS_CONFIG: config });
     // The preload installed the emit wrapper before the file was read; it stays, inert.
     expect(Object.hasOwn(Server.prototype, 'emit')).toBe(true);
     const before = requestCount();

@@ -27,7 +27,7 @@ import type { SpanRecord } from './span-record.js';
 
 afterAll(cleanup, 60_000);
 
-const dir = tempDir('phargus-recipes-');
+const dir = tempDir('pharn-node-diagnostics-recipes-');
 
 function httpGet(port: number, path: string): Promise<number> {
   return new Promise((done, fail) => {
@@ -73,7 +73,7 @@ type Recipe = {
 
 const RECIPES: Recipe[] = [
   {
-    name: 'Fastify phargusPlugin',
+    name: 'Fastify pharnNodeDiagnosticsPlugin',
     entry: 'examples/fastify-app/app.mjs',
     route: '/orders/42',
     template: '/orders/:id',
@@ -95,7 +95,11 @@ describe('examples: captureError recipes', () => {
       const run = track(
         spawn(process.execPath, [recipe.entry], {
           cwd: repoRoot,
-          env: cliEnv({ APP_PORT: '0', PHARGUS_OUTPUT: output, PHARGUS_INTERVAL_MS: '100' }),
+          env: cliEnv({
+            APP_PORT: '0',
+            PHARN_NODE_DIAGNOSTICS_OUTPUT: output,
+            PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '100',
+          }),
           stdio: ['pipe', 'pipe', 'pipe'],
         }),
       );

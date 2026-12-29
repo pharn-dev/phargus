@@ -1,10 +1,10 @@
 import { OTEL_RESOURCE_VARIABLE, readOtelEnv } from './otel-env.js';
 
 /** The variable that names the commit the process runs. It wins over every other source. */
-export const COMMIT_VARIABLE = 'PHARGUS_COMMIT';
+export const COMMIT_VARIABLE = 'PHARN_NODE_DIAGNOSTICS_COMMIT';
 
 /**
- * The variables that hold a commit and nothing else, in order: `PHARGUS_COMMIT`, then those that
+ * The variables that hold a commit and nothing else, in order: `PHARN_NODE_DIAGNOSTICS_COMMIT`, then those that
  * hosting platforms set in the running process to the full sha of the deployed commit
  * (`readCommit` reads `OTEL_RESOURCE_ATTRIBUTES` between the two). Each platform variable is listed
  * in that platform's documentation as available at runtime:
@@ -31,7 +31,7 @@ export const COMMIT_VARIABLES: readonly string[] = Object.freeze([
   'HEROKU_SLUG_COMMIT',
 ]);
 
-/** A commit as Phargus records it: 7 to 40 hexadecimal characters. */
+/** A commit as Pharn Node Diagnostics records it: 7 to 40 hexadecimal characters. */
 const COMMIT_PATTERN = /^[0-9a-fA-F]{7,40}$/;
 
 /** Whether `value` is 7 to 40 hexadecimal characters. */
@@ -61,7 +61,7 @@ function readingOf(variable: string, value: string): CommitReading {
 }
 
 /**
- * Read the commit from `PHARGUS_COMMIT`, else the revision in `OTEL_RESOURCE_ATTRIBUTES`, else the
+ * Read the commit from `PHARN_NODE_DIAGNOSTICS_COMMIT`, else the revision in `OTEL_RESOURCE_ATTRIBUTES`, else the
  * first non-empty platform variable. Nothing is guessed: no `git` is run and no `.git` is read. A
  * variable that does not hold a commit is ignored and counted without falling through to the next.
  * The revision may name something else (`HEAD`, `123`): one that is not a commit gives way to the

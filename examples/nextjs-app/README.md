@@ -28,11 +28,11 @@ APP_PORT=3000 node examples/nextjs-app/server.mjs | node dist/esm/cli/bin.js ser
 Then `curl http://127.0.0.1:3000/api/boom/42`: it answers 500, and the dashboard lists the error with
 origin `handled`. The agent's `error` line has the template, `/api/boom/[id]`, as `route`.
 
-`reportNextError` also sends the error to pharn.dev when `PHARGUS_PHARN_KEY` is set for the app. Set the key
-for the app or for `phargus serve`, not for both: each would send the error.
+`reportNextError` also sends the error to pharn.dev when `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` is set for the app. Set the key
+for the app or for `pharn-node-diagnostics serve`, not for both: each would send the error.
 
 In a real Next.js app, run it as a long-lived server (`next start`, or `output: 'standalone'`) and
-pipe its stdout into `phargus serve` the same way. On a serverless function nothing reads the
+pipe its stdout into `pharn-node-diagnostics serve` the same way. On a serverless function nothing reads the
 agent's output (see `docs/LIMITS.md`). Next's documentation warns that the error a Server Component
 render passes may not be the original instance; in the CORE-525 spike
 (`docs/reviews/SPIKE-SERVERLESS-NEXTJS-2026-11-29.md`) it was the original object, with a `digest`
@@ -49,9 +49,9 @@ line and the request span share a trace id and the route template.
 
 ## On a serverless function
 
-A serverless function (Vercel and the like) has no pipe into `phargus serve`, and no timer is
+A serverless function (Vercel and the like) has no pipe into `pharn-node-diagnostics serve`, and no timer is
 guaranteed to run after the response, so the agent's output reaches nothing. Leave out `register()` and
-call only `reportNextError` from `@pharn-dev/phargus/pharn` in `onRequestError`: it sends the error from
+call only `reportNextError` from `pharn-node-diagnostics/pharn` in `onRequestError`: it sends the error from
 inside the function. These are the lines of
 [`serverless/instrumentation.ts`](./serverless/instrumentation.ts):
 
@@ -60,7 +60,7 @@ import type { Instrumentation } from 'next';
 
 export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
-    const { reportNextError } = await import('@pharn-dev/phargus/pharn');
+    const { reportNextError } = await import('pharn-node-diagnostics/pharn');
     reportNextError(error, request, context);
   }
 };
@@ -74,7 +74,7 @@ in one request count it twice: a Server Action that calls `revalidatePath` or se
 its page again in the same request, so leave the call out of that action when the page has it.
 
 ```ts
-import { countRequest } from '@pharn-dev/phargus/pharn';
+import { countRequest } from 'pharn-node-diagnostics/pharn';
 
 export async function GET(): Promise<Response> {
   countRequest();
@@ -82,18 +82,18 @@ export async function GET(): Promise<Response> {
 }
 ```
 
-- Set `PHARGUS_PHARN_KEY` in the project's environment variables. Without it nothing is sent.
+- Set `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` in the project's environment variables. Without it nothing is sent.
 - On Vercel, a deployment whose `VERCEL_ENV` is not `production` (a preview) sends nothing unless
-  `PHARGUS_PHARN_PREVIEW_KEY` is set, a separate key for the preview environment on pharn.dev.
+  `PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY` is set, a separate key for the preview environment on pharn.dev.
 - The commit is `VERCEL_GIT_COMMIT_SHA` ("Automatically expose System Environment Variables" on).
-- In a monorepo, set `PHARGUS_REPO_SUBDIR` to the app's folder in the repository, the project's Root
+- In a monorepo, set `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR` to the app's folder in the repository, the project's Root
   Directory on Vercel (`apps/web`), so frame paths start at the root of the repository. Leave it unset
   when the app is at that root.
 - `reportNextError` returns at once and is never awaited: its request goes to the platform's
   `waitUntil`, so a route handler's 500 is not held back by the send, and a Server Component
   error's send is not frozen half-way after the response. Repeats of an error within a second go in one
   more request, with their count.
-- Nothing here imports `@pharn-dev/phargus/agent`: no sampler, no request tracing. Keep the `NEXT_RUNTIME` check: the reporter needs Node core and must not load in
+- Nothing here imports `pharn-node-diagnostics/agent`: no sampler, no request tracing. Keep the `NEXT_RUNTIME` check: the reporter needs Node core and must not load in
   the Edge runtime.
 - Frames are sent with their source path and line (`lib/thrower.ts:3`) when the server chunk maps
   ship with the function. Next.js writes them but leaves them out of the function, so add this
@@ -102,7 +102,7 @@ export async function GET(): Promise<Response> {
   the built chunk, flagged `unmapped`.
 
 ```ts
-import { addNextServerSourceMapsToTraces } from '@pharn-dev/phargus/analyzer';
+import { addNextServerSourceMapsToTraces } from 'pharn-node-diagnostics/analyzer';
 
 const nextConfig = {
   compiler: {
@@ -113,7 +113,7 @@ const nextConfig = {
 };
 ```
 
-Options and what is sent: `docs/API.md`, section `@pharn-dev/phargus/pharn`. Limits:
+Options and what is sent: `docs/API.md`, section `pharn-node-diagnostics/pharn`. Limits:
 `docs/LIMITS.md` section 7.
 
 ### Run the example app
@@ -130,11 +130,11 @@ React only; this package is linked from the repository root with `npm install --
 npm run build                                  # at the repository root
 cd examples/nextjs-app/serverless
 npm install
-npm install --no-save ../../..                 # links @pharn-dev/phargus from the repository
+npm install --no-save ../../..                 # links pharn-node-diagnostics from the repository
 npx next build
 RECEIVER_DELAY_MS=2000 node receiver.mjs &     # answers each report after 2 s
-PHARGUS_PHARN_KEY=test-key-local \
-PHARGUS_PHARN_URL=http://127.0.0.1:3199/api/v1/errors \
+PHARN_NODE_DIAGNOSTICS_PHARN_KEY=test-key-local \
+PHARN_NODE_DIAGNOSTICS_PHARN_URL=http://127.0.0.1:3199/api/v1/errors \
 VERCEL_ENV=production \
 VERCEL_GIT_COMMIT_SHA=0123456789abcdef0123456789abcdef01234567 \
   npx next start -p 3200 &
@@ -154,7 +154,7 @@ request 1 auth=yes class=Error origin=handled commit=0123456789abcdef0123456789a
 request 2 auth=yes class=Error origin=handled commit=0123456789abcdef0123456789abcdef01234567 count=1 frame=lib/thrower.ts:3:9
 ```
 
-Built with `PHARGUS_NO_SOURCE_MAPS=1 npx next build` (the step skipped), the frames are sent at
+Built with `PHARN_NODE_DIAGNOSTICS_NO_SOURCE_MAPS=1 npx next build` (the step skipped), the frames are sent at
 their built position instead:
 
 ```
@@ -177,7 +177,7 @@ request 2 traffic commit=0123456789abcdef0123456789abcdef01234567 requests=4
 request 3 traffic commit=0123456789abcdef0123456789abcdef01234567 requests=3
 ```
 
-With `VERCEL_ENV=preview` and no `PHARGUS_PHARN_PREVIEW_KEY`, the receiver gets nothing.
+With `VERCEL_ENV=preview` and no `PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY`, the receiver gets nothing.
 
 `next start` has no `waitUntil`, so here each report runs on its own. The `waitUntil` hand-off, the
 2 s receiver against the route handler's 500, one request for each of two errors and the no-key

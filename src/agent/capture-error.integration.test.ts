@@ -19,7 +19,7 @@ const TEST_TIMEOUT_MS = 60_000;
 
 afterAll(cleanup, 60_000);
 
-const dir = realpathSync(tempDir('phargus-capture-'));
+const dir = realpathSync(tempDir('pharn-node-diagnostics-capture-'));
 
 function writeApp(name: string, source: string): string {
   const file = join(dir, name);
@@ -30,7 +30,7 @@ function writeApp(name: string, source: string): string {
 function run(args: readonly string[], extraEnv: Record<string, string>): SpawnSyncReturns<string> {
   const result = spawnSync(process.execPath, args, {
     cwd: dir,
-    env: cliEnv({ PHARGUS_INTERVAL_MS: '50', ...extraEnv }),
+    env: cliEnv({ PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '50', ...extraEnv }),
     encoding: 'utf8',
     timeout: RUN_TIMEOUT_MS,
   });
@@ -58,7 +58,7 @@ import { readFileSync } from 'node:fs';
 async function agentStarted() {
   for (let i = 0; i < 400; i += 1) {
     let text = '';
-    try { text = readFileSync(process.env.PHARGUS_OUTPUT, 'utf8'); } catch {}
+    try { text = readFileSync(process.env.PHARN_NODE_DIAGNOSTICS_OUTPUT, 'utf8'); } catch {}
     if (text.includes('"eventLoop"')) return;
     await new Promise((r) => setTimeout(r, 25));
   }
@@ -125,7 +125,7 @@ describe('agent — captureError', () => {
     () => {
       const output = join(dir, 'server.ndjson');
       const result = run(['--import', ESM_ENTRY, SERVER_APP], {
-        PHARGUS_OUTPUT: output,
+        PHARN_NODE_DIAGNOSTICS_OUTPUT: output,
         ESM_ENTRY,
       });
       expect(result.status, result.stderr).toBe(0);
@@ -153,7 +153,7 @@ describe('agent — captureError', () => {
     () => {
       const output = join(dir, 'server-cjs.ndjson');
       const result = run(['--import', ESM_ENTRY, SERVER_APP], {
-        PHARGUS_OUTPUT: output,
+        PHARN_NODE_DIAGNOSTICS_OUTPUT: output,
         USE_CJS: '1',
         CJS_ENTRY,
       });
@@ -171,7 +171,7 @@ describe('agent — captureError', () => {
     'AC-3: 100,000 calls in one window write at most the cap; the rest are counted in the sample line dropped.errors',
     () => {
       const output = join(dir, 'hot-loop.ndjson');
-      const result = run([HOT_LOOP_APP], { PHARGUS_OUTPUT: output, ESM_ENTRY });
+      const result = run([HOT_LOOP_APP], { PHARN_NODE_DIAGNOSTICS_OUTPUT: output, ESM_ENTRY });
       expect(result.status, result.stderr).toBe(0);
       const lines = linesOf(output);
       const errors = errorsOf(lines);
@@ -191,7 +191,7 @@ describe('agent — captureError', () => {
   it(
     'with the agent off, captureError is a no-op and writes nothing',
     () => {
-      const result = run([OFF_APP], { PHARGUS_ENABLED: 'false', ESM_ENTRY });
+      const result = run([OFF_APP], { PHARN_NODE_DIAGNOSTICS_ENABLED: 'false', ESM_ENTRY });
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toBe('done\n');
       expect(result.stderr).toBe('');

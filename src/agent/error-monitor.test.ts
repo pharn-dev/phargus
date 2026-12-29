@@ -9,7 +9,7 @@ import { runInTrace } from './context.js';
 import { createErrorMonitor, errorOrigin, writeLineSync } from './error-monitor.js';
 import type { ErrorRecord } from './error-record.js';
 
-const dir = mkdtempSync(join(tmpdir(), 'phargus-error-monitor-'));
+const dir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-error-monitor-'));
 
 afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
@@ -182,7 +182,7 @@ throw workerData === 'text' ? 'text' : new RangeError('in the worker', { cause: 
     const { monitor, file } = monitorOn('no-listener.ndjson');
     try {
       const { worker, error } = await failOnce();
-      // `once` has removed the app's listener: none is left, so none is Phargus's.
+      // `once` has removed the app's listener: none is left, so none is Pharn Node Diagnostics'.
       expect(worker.listenerCount('error')).toBe(0);
       expect(() => worker.emit('error', error)).toThrow(RangeError);
     } finally {

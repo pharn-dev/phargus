@@ -8,7 +8,7 @@ import { isIPv4 } from 'node:net';
  * value is an HMAC of the token, never the token.
  */
 export function sessionCookieName(port: number): string {
-  return `phargus_session_${port}`;
+  return `pharn_node_diagnostics_session_${port}`;
 }
 
 /**

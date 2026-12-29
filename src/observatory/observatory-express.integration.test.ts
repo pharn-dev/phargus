@@ -15,7 +15,7 @@ import {
   groupsOf,
   KEY,
   observedEnv,
-  phargusLines,
+  pharnNodeDiagnosticsLines,
   request,
   TEST_TIMEOUT_MS,
   trafficOf,
@@ -28,7 +28,7 @@ import {
 
 afterAll(cleanup, 60_000);
 
-describe('an Express app under @pharn-dev/phargus/observatory', () => {
+describe('an Express app under pharn-node-diagnostics/observatory', () => {
   it.each([
     ['--import', 'esm'],
     ['--require', 'cjs'],
@@ -39,7 +39,7 @@ describe('an Express app under @pharn-dev/phargus/observatory', () => {
       try {
         const app = writeExpressApp(format);
         const run = startNode(
-          [flag, '@pharn-dev/phargus/observatory', app.entry],
+          [flag, 'pharn-node-diagnostics/observatory', app.entry],
           observedEnv(intake),
           app.root,
         );
@@ -58,7 +58,7 @@ describe('an Express app under @pharn-dev/phargus/observatory', () => {
         expect(exit.code, diagnostics(run)).toBe(1);
         expect(run.stdout()).toBe('');
         expect(run.stderr()).toContain('RangeError: cannot load order 1');
-        expect(phargusLines(run)).toHaveLength(1);
+        expect(pharnNodeDiagnosticsLines(run)).toHaveLength(1);
         for (const body of bodiesOf(intake)) expect(schemaErrors(body)).toEqual([]);
         const groups = groupsOf(intake);
         expect(groups).toHaveLength(1);

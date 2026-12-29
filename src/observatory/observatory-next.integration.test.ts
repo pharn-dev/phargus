@@ -28,7 +28,7 @@ import {
 
 afterAll(cleanup, 60_000);
 
-describe('reportNextError under @pharn-dev/phargus/observatory', () => {
+describe('reportNextError under pharn-node-diagnostics/observatory', () => {
   it.each([
     ['ESM', IMPORT_OBSERVATORY],
     ['CommonJS', REQUIRE_OBSERVATORY],

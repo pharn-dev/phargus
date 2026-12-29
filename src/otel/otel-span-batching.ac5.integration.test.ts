@@ -97,14 +97,14 @@ async function startServer(options: { holdFirst: boolean; delayMs: number }): Pr
   };
 }
 
-/** The `timeUnixNano` of every `phargus.event_loop.lag.max` data point in one request body. */
+/** The `timeUnixNano` of every `pharn_node_diagnostics.event_loop.lag.max` data point in one request body. */
 function lagMaxTimes(body: string): string[] {
   const parsed = JSON.parse(body) as MetricsBody;
   const times: string[] = [];
   for (const resource of parsed.resourceMetrics ?? []) {
     for (const scope of resource.scopeMetrics ?? []) {
       for (const metric of scope.metrics ?? []) {
-        if (metric.name !== 'phargus.event_loop.lag.max') continue;
+        if (metric.name !== 'pharn_node_diagnostics.event_loop.lag.max') continue;
         for (const point of metric.gauge?.dataPoints ?? []) times.push(point.timeUnixNano ?? '');
       }
     }

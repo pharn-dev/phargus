@@ -207,7 +207,7 @@ describe('the pharn.dev export carries per-commit request counts (CORE-527)', ()
   });
 
   it('AC3: with the span buffer forced to overflow, the real agent counts every request; without its counter the count is a lower bound', async () => {
-    const dir = tempDir('phargus-pharn-traffic-');
+    const dir = tempDir('pharn-node-diagnostics-pharn-traffic-');
     const app = join(dir, 'app.mjs');
     // 100 requests at once against a span buffer of 4 per 200 ms interval, then a pause long
     // enough for several samples to carry the agent's cumulative drop counter.
@@ -231,7 +231,11 @@ describe('the pharn.dev export carries per-commit request counts (CORE-527)', ()
     );
     const child = startNode(
       ['--import', AGENT, app],
-      cliEnv({ PHARGUS_COMMIT: COMMIT_A, PHARGUS_SPAN_BUFFER: '4', PHARGUS_INTERVAL_MS: '200' }),
+      cliEnv({
+        PHARN_NODE_DIAGNOSTICS_COMMIT: COMMIT_A,
+        PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER: '4',
+        PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '200',
+      }),
       dir,
     );
     const exit = await waitForExit(child, RUN_TIMEOUT_MS);
@@ -266,7 +270,7 @@ describe('the pharn.dev export carries per-commit request counts (CORE-527)', ()
   });
 
   it('CORE-1127: two real processes on one stream: requests and errors are both counted for both, spans are kept for the followed pid only', async () => {
-    const dir = tempDir('phargus-pharn-two-pids-');
+    const dir = tempDir('pharn-node-diagnostics-pharn-two-pids-');
     const app = join(dir, 'app.mjs');
     writeFileSync(
       app,
@@ -277,7 +281,7 @@ describe('the pharn.dev export carries per-commit request counts (CORE-527)', ()
         '// captureError does nothing until the agent has started: wait for a line with this pid.',
         'const started = () => {',
         '  try {',
-        '    return readFileSync(process.env.PHARGUS_OUTPUT, "utf8").includes(`"pid":${process.pid}`);',
+        '    return readFileSync(process.env.PHARN_NODE_DIAGNOSTICS_OUTPUT, "utf8").includes(`"pid":${process.pid}`);',
         '  } catch {',
         '    return false; // The agent has not created its output file yet.',
         '  }',
@@ -311,9 +315,9 @@ describe('the pharn.dev export carries per-commit request counts (CORE-527)', ()
       const child = spawnSync(process.execPath, ['--import', AGENT, app, String(requests)], {
         cwd: dir,
         env: cliEnv({
-          PHARGUS_COMMIT: COMMIT_A,
-          PHARGUS_INTERVAL_MS: '25',
-          PHARGUS_OUTPUT: stream,
+          PHARN_NODE_DIAGNOSTICS_COMMIT: COMMIT_A,
+          PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '25',
+          PHARN_NODE_DIAGNOSTICS_OUTPUT: stream,
         }),
         encoding: 'utf8',
         timeout: RUN_TIMEOUT_MS,
@@ -382,7 +386,7 @@ describe('requests are counted by the agent, not from spans (CORE-1147)', () => 
     'const [requests, spans] = process.argv.slice(2).map(Number);',
     'const written = (since) => {',
     '  try {',
-    "    const text = readFileSync(process.env.PHARGUS_OUTPUT, 'utf8');",
+    "    const text = readFileSync(process.env.PHARN_NODE_DIAGNOSTICS_OUTPUT, 'utf8');",
     '    return (',
     '      [...text.matchAll(/"timestamp":(\\d+),.*\\n/g)].some(([, at]) => Number(at) > since) &&',
     '      text.split(\'"type":"span"\').length - 1 === spans',
@@ -418,7 +422,7 @@ describe('requests are counted by the agent, not from spans (CORE-1147)', () => 
     spans: number,
     args: string[] = [],
   ): Record<string, unknown>[] {
-    const dir = tempDir('phargus-pharn-counter-');
+    const dir = tempDir('pharn-node-diagnostics-pharn-counter-');
     const app = join(dir, 'app.mjs');
     writeFileSync(app, APP);
     const output = join(dir, 'out.ndjson');
@@ -428,9 +432,9 @@ describe('requests are counted by the agent, not from spans (CORE-1147)', () => 
       {
         cwd: dir,
         env: cliEnv({
-          PHARGUS_COMMIT: COMMIT_A,
-          PHARGUS_INTERVAL_MS: '50',
-          PHARGUS_OUTPUT: output,
+          PHARN_NODE_DIAGNOSTICS_COMMIT: COMMIT_A,
+          PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '50',
+          PHARN_NODE_DIAGNOSTICS_OUTPUT: output,
           ...env,
         }),
         encoding: 'utf8',
@@ -451,7 +455,7 @@ describe('requests are counted by the agent, not from spans (CORE-1147)', () => 
   const SERVED = [{ commit: COMMIT_A, requests: REQUESTS, dropped: 0 }];
 
   it('AC1: with tracing off, traffic equals the 1,000 requests served', async () => {
-    const lines = capture({ PHARGUS_SPAN_BUFFER: '0' }, 0);
+    const lines = capture({ PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER: '0' }, 0);
     expect(lines.filter(isSpan)).toEqual([]);
     expect(await trafficOf(lines)).toEqual(SERVED);
   }, 60_000);
@@ -461,7 +465,7 @@ describe('requests are counted by the agent, not from spans (CORE-1147)', () => 
     expect(await trafficOf(traced())).toEqual(SERVED);
   }, 60_000);
 
-  it('AC3: with Phargus’s HTTP spans skipped, traffic is unchanged', async () => {
+  it('AC3: with Pharn Node Diagnostics’s HTTP spans skipped, traffic is unchanged', async () => {
     expect(await trafficOf(traced().filter((line) => !isSpan(line)))).toEqual(SERVED);
   }, 60_000);
 
@@ -478,7 +482,7 @@ describe('requests are counted by the agent, not from spans (CORE-1147)', () => 
   }, 60_000);
 
   it('counts the requests a clean exit reports only as spans, after spans were dropped', async () => {
-    const dir = tempDir('phargus-pharn-exit-');
+    const dir = tempDir('pharn-node-diagnostics-pharn-exit-');
     const app = join(dir, 'app.mjs');
     // A burst past the span buffer, one sample line (after 1 s), then 2 requests and the end.
     writeFileSync(
@@ -500,7 +504,11 @@ describe('requests are counted by the agent, not from spans (CORE-1147)', () => 
     );
     const child = startNode(
       ['--import', AGENT, app],
-      cliEnv({ PHARGUS_COMMIT: COMMIT_A, PHARGUS_SPAN_BUFFER: '4', PHARGUS_INTERVAL_MS: '1000' }),
+      cliEnv({
+        PHARN_NODE_DIAGNOSTICS_COMMIT: COMMIT_A,
+        PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER: '4',
+        PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '1000',
+      }),
       dir,
     );
     const exit = await waitForExit(child, RUN_TIMEOUT_MS);

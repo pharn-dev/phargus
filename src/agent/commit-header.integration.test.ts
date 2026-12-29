@@ -38,22 +38,22 @@ server.listen(0, '127.0.0.1', async () => {
 
 /** Ends at once; with `NO_SAMPLE`, also on a slow machine before the agent's first sample. */
 const SHORT_APP = 'process.exitCode = 0;\n';
-const NO_SAMPLE = { PHARGUS_INTERVAL_MS: '60000' };
+const NO_SAMPLE = { PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '60000' };
 
-/** The test's environment without any PHARGUS_* or commit variable, plus `extra`. */
+/** The test's environment without any PHARN_NODE_DIAGNOSTICS_* or commit variable, plus `extra`. */
 function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(process.env)) {
     if (
       value !== undefined &&
-      !name.startsWith('PHARGUS_') &&
+      !name.startsWith('PHARN_NODE_DIAGNOSTICS_') &&
       name !== 'NODE_OPTIONS' &&
       !COMMIT_VARIABLES.includes(name)
     ) {
       env[name] = value;
     }
   }
-  return { ...env, PHARGUS_INTERVAL_MS: String(INTERVAL_MS), ...extra };
+  return { ...env, PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: String(INTERVAL_MS), ...extra };
 }
 
 /** What every header line of a child says: the child runs this process's Node.js. */
@@ -67,7 +67,7 @@ type Run = { stdout: string; stderr: string; lines: Array<Record<string, unknown
 
 /** Runs the app under the built agent; it must exit 0 on its own. */
 function runApp(extra: Record<string, string>, source: string = APP): Run {
-  const dir = tempDir('phargus-commit-');
+  const dir = tempDir('pharn-node-diagnostics-commit-');
   const app = join(dir, 'app.mjs');
   writeFileSync(app, source);
   const child = spawnSync(process.execPath, ['--import', AGENT_ENTRY, app], {
@@ -96,8 +96,8 @@ async function collect(stdout: string) {
 afterAll(cleanup);
 
 describe('the commit the process runs', () => {
-  it('with PHARGUS_COMMIT set to a valid sha, the header line names it and every window and span in the collector carries it', async () => {
-    const run = runApp({ PHARGUS_COMMIT: SHA });
+  it('with PHARN_NODE_DIAGNOSTICS_COMMIT set to a valid sha, the header line names it and every window and span in the collector carries it', async () => {
+    const run = runApp({ PHARN_NODE_DIAGNOSTICS_COMMIT: SHA });
     expect(run.stderr).toBe('');
     expect(run.lines[0]).toEqual({ ...WRITER, commit: SHA });
     expect(run.lines.filter((line) => line['type'] === 'header')).toHaveLength(1);
@@ -117,11 +117,13 @@ describe('the commit the process runs', () => {
     ['not-a-sha', 'not-a-sha'],
     ['a value 10,000 characters long', 'f'.repeat(10_000)],
   ])(
-    'with PHARGUS_COMMIT set to %s, no commit is recorded, the value is counted, and the process runs normally',
+    'with PHARN_NODE_DIAGNOSTICS_COMMIT set to %s, no commit is recorded, the value is counted, and the process runs normally',
     async (_label, value) => {
-      const run = runApp({ PHARGUS_COMMIT: value, VERCEL_GIT_COMMIT_SHA: SHA });
+      const run = runApp({ PHARN_NODE_DIAGNOSTICS_COMMIT: value, VERCEL_GIT_COMMIT_SHA: SHA });
       expect(run.lines[0]).toEqual({ ...WRITER, commitIgnored: 1 });
-      expect(run.stderr).toContain('[phargus] warning: ignoring PHARGUS_COMMIT');
+      expect(run.stderr).toContain(
+        '[pharn-node-diagnostics] warning: ignoring PHARN_NODE_DIAGNOSTICS_COMMIT',
+      );
       expect(run.stderr).not.toContain(value);
       expect(run.stdout).not.toContain(SHA);
 
@@ -150,7 +152,7 @@ describe('the commit the process runs', () => {
   it('a process that ends before its first sample writes nothing with no variable set, and its header line with a commit', () => {
     const { stdout, stderr } = runApp(NO_SAMPLE, SHORT_APP);
     expect({ stdout, stderr }).toEqual({ stdout: '', stderr: '' });
-    const named = runApp({ ...NO_SAMPLE, PHARGUS_COMMIT: SHA }, SHORT_APP);
+    const named = runApp({ ...NO_SAMPLE, PHARN_NODE_DIAGNOSTICS_COMMIT: SHA }, SHORT_APP);
     expect(named.lines).toEqual([{ ...WRITER, commit: SHA }]);
   }, 120_000);
 
@@ -161,7 +163,7 @@ describe('the commit the process runs', () => {
   }, 120_000);
 
   it('a short process before the app on one stream takes none of the windows and spans of the app', async () => {
-    // What `(node short.mjs; node app.mjs) | phargus serve` reads.
+    // What `(node short.mjs; node app.mjs) | pharn-node-diagnostics serve` reads.
     const short = runApp(NO_SAMPLE, SHORT_APP);
     const collector = await collect(short.stdout + runApp({}).stdout);
     expect(collector.windows.snapshot().length).toBeGreaterThan(0);

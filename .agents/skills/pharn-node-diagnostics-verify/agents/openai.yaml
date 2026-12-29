@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Pharn Node Diagnostics Verify'
+  short_description: 'Compare runtime measurements before and after a fix'
+  default_prompt: 'Use $pharn-node-diagnostics-verify for this Pharn Node Diagnostics workflow.'
