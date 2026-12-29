@@ -44,7 +44,6 @@ const EXPECTED_EXPORTS = {
   ],
   './analyzer': [
     'DEFAULT_MAX_ERROR_MAP_BYTES',
-    'DEFAULT_MAX_IN_PROCESS_MAP_BYTES',
     'DEFAULT_MAX_SNAPSHOT_BYTES',
     'DEFAULT_MAX_SOURCE_FILE_BYTES',
     'DEFAULT_RESOURCE_LIMITS',
@@ -62,7 +61,6 @@ const EXPECTED_EXPORTS = {
     'createWorkerPool',
     'diffHeapSnapshots',
     'heapSnapshotTimeoutMs',
-    'mapErrorFramesInProcess',
     'summarizeHeapSnapshot',
     'symbolizeStackFrames',
   ],

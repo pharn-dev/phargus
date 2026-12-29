@@ -3,7 +3,6 @@ import {
   HANDLED_ERRORS_PER_SECOND,
   captureError,
   captureRequestError,
-  capturesErrors,
   createHandledErrorRecorder,
   setCaptureErrorSink,
 } from './capture-error.js';
@@ -86,9 +85,7 @@ describe('captureError', () => {
     setCaptureErrorSink((error) => {
       recorder.record(error);
     });
-    expect(capturesErrors()).toBe(true);
     setCaptureErrorSink(undefined);
-    expect(capturesErrors()).toBe(false);
     captureError(new Error('after'));
     expect(written).toEqual([]);
   });

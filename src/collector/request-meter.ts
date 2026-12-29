@@ -1,7 +1,6 @@
 import { nonNegativeInt } from './record-guard.js';
 
-// CORE-1147: how many requests one process served. A separate file from
-// commit-requests.ts, which the pharn entry imports without the record guard.
+// CORE-1147: how many requests one process served.
 
 export type RequestMeter = {
   /** A header line, written before a process's samples and spans: a new process, counted from 0. */

@@ -1,4 +1,4 @@
-// What Pharn Node Diagnostics says about itself in the requests it sends (`src/otel`, `src/pharn`).
+// What Pharn Node Diagnostics says about itself in the requests it sends (`src/otel`).
 
 /** The name Pharn Node Diagnostics gives itself. A valid HTTP product token, unlike the npm name. */
 export const SDK_NAME = 'pharn-node-diagnostics';
@@ -10,5 +10,5 @@ export const SDK_NAME = 'pharn-node-diagnostics';
  */
 export const SDK_VERSION: string = '0.0.0';
 
-/** The `user-agent` of the OTLP and pharn.dev requests: these two versions and nothing else. */
+/** The `user-agent` of the OTLP requests: these two versions and nothing else. */
 export const USER_AGENT = `${SDK_NAME}/${SDK_VERSION} node/${process.versions.node}`;

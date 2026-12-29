@@ -64,6 +64,7 @@ const REMOVED_RUNTIME = [
   'createPharnContentExporter',
   'createPharnExporter',
   'createPharnSender',
+  'mapErrorFramesInProcess',
   'reportError',
   'wrapHandler',
 ];
@@ -92,7 +93,8 @@ const REMOVED_TYPES = [
   // CORE-367: the sink configuration types.
   'SinkConfig',
   'SinkInput',
-  // CORE-1928: the link's types.
+  // CORE-1928: the types of the link and of the frame mapper.
+  'InProcessFrameMapOptions',
   'PharnExporter',
   'PharnPayload',
 ];

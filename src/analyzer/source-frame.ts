@@ -1,8 +1,5 @@
-// What a frame becomes once a symbolizer has (or has not) found its source position: shared by the
-// worker-based error frame symbolizer (error-frames.ts) and the in-process mapper
-// (error-frames-in-process.ts). No `path.resolve` or `join` here: `relative` resolves its arguments
-// itself, and a bundler's file tracer (Turbopack, when the in-process mapper is bundled into a
-// Next.js function) reads a dynamic `resolve` as file access and would trace the whole project.
+// What a frame becomes once the error frame symbolizer (error-frames.ts) has, or has not, found its
+// source position.
 import { realpathSync } from 'node:fs';
 import { isAbsolute, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
