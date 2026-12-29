@@ -4,7 +4,6 @@ import { delta } from './stats.mjs';
 /** Each budget caps one metric's change of `variant` versus `none` on `workload`. */
 export const BUDGETS = [
   { workload: 'trivial', variant: 'full', metric: 'cpuUsPerReq', maxDelta: 0.25 },
-  { workload: 'trivial', variant: 'observatory', metric: 'cpuUsPerReq', maxDelta: 0.25 },
   { workload: 'outbound', variant: 'full', metric: 'cpuUsPerReq', maxDelta: 0.25 },
 ];
 

@@ -92,16 +92,6 @@
         "default": "./dist/cjs/otel/index.js"
       }
     },
-    "./pharn": {
-      "import": {
-        "types": "./dist/esm/pharn/index.d.ts",
-        "default": "./dist/esm/pharn/index.js"
-      },
-      "require": {
-        "types": "./dist/cjs/pharn/index.d.ts",
-        "default": "./dist/cjs/pharn/index.js"
-      }
-    },
     "./express": {
       "import": {
         "types": "./dist/esm/express/index.d.ts",
@@ -120,16 +110,6 @@
       "require": {
         "types": "./dist/cjs/fastify/index.d.ts",
         "default": "./dist/cjs/fastify/index.js"
-      }
-    },
-    "./observatory": {
-      "import": {
-        "types": "./dist/esm/observatory/auto.d.ts",
-        "default": "./dist/esm/observatory/auto.js"
-      },
-      "require": {
-        "types": "./dist/cjs/observatory/auto.d.ts",
-        "default": "./dist/cjs/observatory/auto.js"
       }
     },
     "./hono": {
@@ -165,8 +145,7 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "dist",
-    "docs/schema"
+    "dist"
   ],
   "publishConfig": {
     "access": "public",
@@ -214,7 +193,6 @@
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
-    "ajv": "^8.20.0",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
     "express": "^5.3.0",
