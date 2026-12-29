@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { repoRoot } from '../../test/support.js';
 
@@ -20,6 +20,13 @@ function entries(dir: string): string[] {
   return readdirSync(join(repoRoot, dir))
     .filter((name) => !name.startsWith('.'))
     .sort();
+}
+
+/** Where a link in .claude/skills/ points, `/`-separated: Windows reads a link back with `\\`. */
+function linkTarget(name: string): string {
+  return readlinkSync(join(repoRoot, '.claude/skills', name))
+    .split(sep)
+    .join('/');
 }
 
 const lock = JSON.parse(readFileSync(join(repoRoot, 'skills-lock.json'), 'utf8')) as {
@@ -46,14 +53,10 @@ describe('agent skills and the Pharn Guard step (CORE-1244, CORE-1923)', () => {
     expect(entries(PLUGIN_SKILLS)).toEqual(own);
     expect(entries('.claude/skills')).toEqual([...pinned, ...own].sort());
     for (const name of pinned) {
-      expect(readlinkSync(join(repoRoot, '.claude/skills', name))).toBe(
-        `../../.agents/skills/${name}`,
-      );
+      expect(linkTarget(name)).toBe(`../../.agents/skills/${name}`);
     }
     for (const name of own) {
-      expect(readlinkSync(join(repoRoot, '.claude/skills', name))).toBe(
-        `../../${PLUGIN_SKILLS}/${name}`,
-      );
+      expect(linkTarget(name)).toBe(`../../${PLUGIN_SKILLS}/${name}`);
     }
   });
 

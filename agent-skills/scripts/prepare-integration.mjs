@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { root, repoRoot } from './generate.mjs';
 
@@ -14,21 +14,23 @@ if (pkg.name !== compatibility.packageName)
   throw new Error(
     'package.json names ' + pkg.name + '; compatibility.json expects ' + compatibility.packageName,
   );
+const PROJECT_PREFIX = 'pharn-node-diagnostics-skills-';
 const cache = join(root, '.cache');
 const npmEnv = { ...process.env, npm_config_cache: join(cache, 'npm') };
 // The application lives outside this repository: under it, Node would resolve the repository's own
 // node_modules (isolated-vm among them) for a package the application does not have.
-const project = join(
-  tmpdir(),
-  'pharn-node-diagnostics-skills-' +
-    createHash('sha256').update(repoRoot).digest('hex').slice(0, 12) +
-    '-' +
-    process.versions.node,
-);
+// mkdtemp gives it a name nobody else can have made first.
+const manifestPath = join(cache, 'integration.json');
 await mkdir(cache, { recursive: true });
-// Only remove this tool's own scratch directory.
-await rm(project, { recursive: true, force: true });
-await mkdir(project);
+// Only remove this tool's own scratch directory: the one the last run recorded.
+try {
+  const previous = JSON.parse(await readFile(manifestPath, 'utf8')).project;
+  if (typeof previous === 'string' && basename(previous).startsWith(PROJECT_PREFIX))
+    await rm(previous, { recursive: true, force: true });
+} catch (error) {
+  if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
+}
+const project = await mkdtemp(join(tmpdir(), PROJECT_PREFIX));
 execFileSync('npm', ['run', 'build'], { cwd: repoRoot, stdio: 'inherit', env: npmEnv });
 const packed = JSON.parse(
   execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', cache], {
@@ -76,5 +78,5 @@ const manifest = {
     .update(await readFile(tarball))
     .digest('hex'),
 };
-await writeFile(join(cache, 'integration.json'), JSON.stringify(manifest, null, 2) + '\n');
+await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
 process.stdout.write(JSON.stringify(manifest, null, 2) + '\n');
