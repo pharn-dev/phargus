@@ -19,10 +19,11 @@ All notable changes to Pharn Node Diagnostics are recorded here. The format foll
 - The skills' data reference said the collector skips errors and headers of a second process on one
   stream and keeps its spans. In 0.10.x it skips that process's samples and spans and uses its errors and
   headers. The text now says so.
-
 - The skills' `collect` helper lets a span choose the process it follows, as the collector does. When a
   span of another process came first, it reported sample spacing and loss counters for a process the
   collector had skipped.
+- The README is short: what the tool does, a new recording of the dashboard, two commands and three facts. Its
+  detail moved to pages of its own in `docs/`, and `docs/README.md` links them all. Nothing the package does changes.
 
 ### Removed
 

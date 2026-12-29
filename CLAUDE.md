@@ -34,6 +34,7 @@ source or test file you create or edit, before running any gate. CI fails on unf
 - `FEATURES.md`: full feature scope (everything is in scope; ✅ implemented, 🟡 partly, ⬜ not built yet).
 - `ROADMAP.md`: the open work, one line per issue. `main` always compiles and runs.
 - `CONTRIBUTING.md`: the rules PRs are checked against.
+- `docs/README.md`: the index of the user documentation. The README stays short: detail goes to these pages.
 
 Pharn Node Diagnostics is a runtime diagnostics agent for Node.js processes. You drop in a single
 `require('pharn-node-diagnostics/agent')` (or `import 'pharn-node-diagnostics/agent'`) and the process writes

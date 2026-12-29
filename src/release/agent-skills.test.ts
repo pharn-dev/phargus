@@ -72,9 +72,9 @@ describe('agent skills and the Pharn Guard step (CORE-1244, CORE-1923)', () => {
     );
   });
 
-  it('the README lists the five skills and installs them from this repository', () => {
-    const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8');
-    const section = readme.split(/^## Agent skills$/m)[1]?.split(/^## /m)[0] ?? '';
+  it('docs/agent-skills.md lists the five skills and installs them from this repository', () => {
+    const section = readFileSync(join(repoRoot, 'docs/agent-skills.md'), 'utf8');
+    expect(readFileSync(join(repoRoot, 'README.md'), 'utf8')).toContain('./docs/agent-skills.md');
     const listed = [...section.matchAll(/^\| `([^`]+)`\s*\|/gm)].map((match) => match[1]).sort();
     expect(listed).toEqual(own);
     expect(section).toContain(

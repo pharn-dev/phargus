@@ -112,7 +112,7 @@ captureError(error);
 `captureError(error)` writes the same `error` line as an uncaught exception, with origin `handled`
 and the `traceId` of the request in progress, so the collector and the dashboard tie the error to
 that request's span. While an OpenTelemetry span is active, `traceId` is that span's trace id
-(README "Next to an OpenTelemetry SDK"). It:
+([Next to an OpenTelemetry SDK](./opentelemetry.md#next-to-an-opentelemetry-sdk)). It:
 
 - accepts any value and never throws. A value that is not an `Error` is recorded by its type:
   `captureError('text')` has class `string`, `captureError(undefined)` class `undefined`, a plain
@@ -405,7 +405,7 @@ hook has the framework's exact signature and is called the way the framework cal
 A rule is edge-triggered: it raises one `firing` alert when it starts breaching and one `resolved`
 alert on the first window that does not breach, not one alert per window. Its state carries across
 `consume()` calls. `pharn-node-diagnostics serve --alert '<metric><op><threshold>[:<windows>]'` builds the same
-rule from the command line, with unit suffixes (see the README).
+rule from the command line, with unit suffixes (see [alerts](./alerts.md#alerts)).
 
 **New since this commit.** Besides the rules, the collector raises one alert when an error signature
 (see "Error signature" below) is seen on a commit and was not seen on the previous commit, once the
@@ -936,8 +936,8 @@ and of a key repeated in one `.json` file only the last counts.
   count as a random token, unless they read as words and numbers (`Base64ToUtf8ConversionError`). A method that is not an HTTP method is
   sent as `_OTHER`, in a span named `HTTP`, and a `commit` that is not 7 to 40 hexadecimal characters is
   left out. A `serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8 is sent as a version 8 UUID
-  made from its SHA-256 (versions 1 and 6 can hold the machine's MAC address). The README lists
-  [what each profile sends](../README.md#what-each-profile-sends). Any other `profile` throws a
+  made from its SHA-256 (versions 1 and 6 can hold the machine's MAC address). The OpenTelemetry page lists
+  [what each profile sends](./opentelemetry.md#what-each-profile-sends). Any other `profile` throws a
   TypeError.
 
 **With `pharn-node-diagnostics serve`.** `--otlp-endpoint <url>`, or `OTEL_EXPORTER_OTLP_ENDPOINT` when the flag is not
@@ -1090,7 +1090,7 @@ declaring a route from request text. The span still has the raw `path`.
 each window keeps the median request time per route (`routes`). The dashboard shows it in the commit
 comparison, under "Since the last commit change". The OTLP export sends it
 as `http.route` and in the span name with the `metadata` profile, unless it
-[looks private](../README.md#what-each-profile-sends), and not with the default one.
+[looks private](./opentelemetry.md#what-each-profile-sends), and not with the default one.
 
 CI tests Express 5; Express 4 was checked by hand. [`LIMITS.md`](./LIMITS.md) section 3 says what a
 route template cannot tell you.
