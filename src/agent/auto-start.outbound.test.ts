@@ -14,7 +14,7 @@ import { stopRequestCounter } from './request-counter.js';
 
 // CORE-1134: when the auto-started agent watches outgoing requests, and where its settings come from.
 
-const AGENT_KEY = Symbol.for('phargus.agent');
+const AGENT_KEY = Symbol.for('pharn-node-diagnostics.agent');
 const CHANNELS = [
   'http.client.request.created',
   'http.client.response.finish',
@@ -24,7 +24,7 @@ const CHANNELS = [
   'undici:request:error',
 ];
 
-const dir = mkdtempSync(join(tmpdir(), 'phargus-auto-start-outbound-'));
+const dir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-auto-start-outbound-'));
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -46,8 +46,8 @@ function watched(): string[] {
 /** Starts the agent with `env`, writing to its own file, and returns that file. */
 function start(name: string, env: Record<string, string>): string {
   const output = join(dir, `${name}.ndjson`);
-  vi.stubEnv('PHARGUS_OUTPUT', output);
-  vi.stubEnv('PHARGUS_INTERVAL_MS', '3600000');
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_OUTPUT', output);
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_INTERVAL_MS', '3600000');
   for (const [key, value] of Object.entries(env)) {
     vi.stubEnv(key, value);
   }
@@ -80,8 +80,8 @@ async function outgoing(): Promise<{ host: string | undefined; header: boolean }
 
 describe('startAgentOnce and outgoing requests', () => {
   it.each([
-    ['PHARGUS_SPAN_BUFFER', '0'],
-    ['PHARGUS_ENABLED', '0'],
+    ['PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER', '0'],
+    ['PHARN_NODE_DIAGNOSTICS_ENABLED', '0'],
   ])('%s=%s leaves them unwatched', (name, value) => {
     start('off', { [name]: value });
     expect(watched()).toEqual([]);
@@ -90,20 +90,23 @@ describe('startAgentOnce and outgoing requests', () => {
   it.each([{ enabled: false }, { spanBuffer: 0 }])(
     'a config file with %o stops watching them once it is read',
     async (config) => {
-      start('file-off', { PHARGUS_CONFIG: configFile('off', config) });
+      start('file-off', { PHARN_NODE_DIAGNOSTICS_CONFIG: configFile('off', config) });
       expect(watched()).toEqual(CHANNELS);
       await vi.waitFor(() => expect(watched()).toEqual([]), 5000);
     },
   );
 
   it('applies the environment’s settings at once, before the config file is read', async () => {
-    start('env', { PHARGUS_TRACEPARENT_HOSTS: '127.0.0.1', PHARGUS_OUTBOUND_TARGETS: '1' });
+    start('env', {
+      PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS: '127.0.0.1',
+      PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS: '1',
+    });
     expect(await outgoing()).toEqual({ host: '127.0.0.1', header: true });
   });
 
   it('applies the config file’s settings', async () => {
     const config = { traceparentHosts: '127.0.0.1', outboundTargets: true };
-    const output = start('file', { PHARGUS_CONFIG: configFile('on', config) });
+    const output = start('file', { PHARN_NODE_DIAGNOSTICS_CONFIG: configFile('on', config) });
     // The output is opened right after the settings are applied.
     await vi.waitFor(() => expect(existsSync(output)).toBe(true), 5000);
     expect(await outgoing()).toEqual({ host: '127.0.0.1', header: true });

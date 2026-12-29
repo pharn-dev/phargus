@@ -9,15 +9,21 @@ import type { TraceSpan } from './span-buffer.js';
 const SHA = 'fa1eade47b73733d6312d5abfad33ce9e4068081';
 
 describe('readCommit', () => {
-  it('reads PHARGUS_COMMIT, lowercased, ahead of every platform variable', () => {
+  it('reads PHARN_NODE_DIAGNOSTICS_COMMIT, lowercased, ahead of every platform variable', () => {
     expect(
-      readCommit({ PHARGUS_COMMIT: SHA.toUpperCase(), VERCEL_GIT_COMMIT_SHA: 'abcdef1' }),
-    ).toEqual({ commit: SHA, ignored: 0, variable: 'PHARGUS_COMMIT' });
+      readCommit({
+        PHARN_NODE_DIAGNOSTICS_COMMIT: SHA.toUpperCase(),
+        VERCEL_GIT_COMMIT_SHA: 'abcdef1',
+      }),
+    ).toEqual({ commit: SHA, ignored: 0, variable: 'PHARN_NODE_DIAGNOSTICS_COMMIT' });
   });
 
-  it.each(COMMIT_VARIABLES.slice(1))('falls back to %s when PHARGUS_COMMIT is not set', (name) => {
-    expect(readCommit({ [name]: SHA })).toEqual({ commit: SHA, ignored: 0, variable: name });
-  });
+  it.each(COMMIT_VARIABLES.slice(1))(
+    'falls back to %s when PHARN_NODE_DIAGNOSTICS_COMMIT is not set',
+    (name) => {
+      expect(readCommit({ [name]: SHA })).toEqual({ commit: SHA, ignored: 0, variable: name });
+    },
+  );
 
   it('takes the first platform variable of the list when several are set', () => {
     expect(readCommit({ HEROKU_SLUG_COMMIT: 'abcdef1', RENDER_GIT_COMMIT: SHA }).commit).toBe(SHA);
@@ -26,7 +32,11 @@ describe('readCommit', () => {
   it('records nothing and counts nothing with no variable set, or only empty ones', () => {
     expect(readCommit({})).toEqual({ ignored: 0 });
     expect(
-      readCommit({ PHARGUS_COMMIT: '', GITHUB_SHA: SHA, K_REVISION: 'svc-00001-abc' }),
+      readCommit({
+        PHARN_NODE_DIAGNOSTICS_COMMIT: '',
+        GITHUB_SHA: SHA,
+        K_REVISION: 'svc-00001-abc',
+      }),
     ).toEqual({ ignored: 0 });
   });
 
@@ -37,9 +47,11 @@ describe('readCommit', () => {
     ['41 characters', 'a'.repeat(41)],
     ['a sha with a newline', `${SHA}\n`],
   ])('ignores and counts %s, without falling through to the next variable', (_label, value) => {
-    expect(readCommit({ PHARGUS_COMMIT: value, VERCEL_GIT_COMMIT_SHA: SHA })).toEqual({
+    expect(
+      readCommit({ PHARN_NODE_DIAGNOSTICS_COMMIT: value, VERCEL_GIT_COMMIT_SHA: SHA }),
+    ).toEqual({
       ignored: 1,
-      variable: 'PHARGUS_COMMIT',
+      variable: 'PHARN_NODE_DIAGNOSTICS_COMMIT',
     });
   });
 
@@ -51,12 +63,14 @@ describe('readCommit', () => {
     expect(isCommit(1234567)).toBe(false);
   });
 
-  it('PHARGUS_COMMIT is not an unknown config variable and does not change the config', () => {
+  it('PHARN_NODE_DIAGNOSTICS_COMMIT is not an unknown config variable and does not change the config', () => {
     const warnings: string[] = [];
-    expect(readConfigEnv({ PHARGUS_COMMIT: SHA }, '/', (m) => warnings.push(m))).toEqual({});
+    expect(
+      readConfigEnv({ PHARN_NODE_DIAGNOSTICS_COMMIT: SHA }, '/', (m) => warnings.push(m)),
+    ).toEqual({});
     expect(warnings).toEqual([]);
-    readConfigEnv({ PHARGUS_NOPE: '1' }, '/', (m) => warnings.push(m));
-    expect(warnings[0]).toContain('PHARGUS_COMMIT');
+    readConfigEnv({ PHARN_NODE_DIAGNOSTICS_NOPE: '1' }, '/', (m) => warnings.push(m));
+    expect(warnings[0]).toContain('PHARN_NODE_DIAGNOSTICS_COMMIT');
   });
 });
 
@@ -121,7 +135,9 @@ describe('the header line', () => {
   });
 
   it('counts an ignored value and carries no commit', async () => {
-    const [first] = (await linesFor({ ignored: 1, variable: 'PHARGUS_COMMIT' })).split('\n');
+    const [first] = (
+      await linesFor({ ignored: 1, variable: 'PHARN_NODE_DIAGNOSTICS_COMMIT' })
+    ).split('\n');
     expect(JSON.parse(first ?? '')).toEqual({ ...writer, commitIgnored: 1 });
   });
 

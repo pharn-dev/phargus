@@ -19,7 +19,7 @@ import { REPO_SUBDIR_VARIABLE, repoSubdirPrefixer } from '../shared/repo-subdir.
 import { toPayloadGroup, type PharnError } from './payload.js';
 
 // The in-process reporter of the pharn.dev link (CORE-548), for a Next.js app on a serverless
-// function: there is no pipe into `phargus serve` and no timer is guaranteed after the response, so
+// function: there is no pipe into `pharn-node-diagnostics serve` and no timer is guaranteed after the response, so
 // `onRequestError` hands its error to `in-process.ts`, which starts a request at once and counts the
 // repeats within a second into one more. The hook never waits on it: the promise goes to the
 // platform's `waitUntil` when there is one, else it runs on its own with a short timeout. Importing
@@ -41,7 +41,7 @@ export type ErrorReporterOptions = InProcessOptions & {
 
 export type NextErrorReporterOptions = ErrorReporterOptions;
 
-/** True after the warning about a bad `PHARGUS_REPO_SUBDIR`: it is a setting, so one is enough. */
+/** True after the warning about a bad `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR`: it is a setting, so one is enough. */
 let subdirWarned = false;
 
 /** `file` as a local path: a `file:` URL converted, an absolute path as is, anything else undefined. */
@@ -103,7 +103,7 @@ async function mappedFrames(
   }
 }
 
-/** Puts the app's folder in the repository (`PHARGUS_REPO_SUBDIR`) before each in-app path. */
+/** Puts the app's folder in the repository (`PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR`) before each in-app path. */
 function repoPaths(options: ErrorReporterOptions): (frames: readonly ErrorFrame[]) => ErrorFrame[] {
   const subdir = (options.env ?? process.env)[REPO_SUBDIR_VARIABLE];
   return repoSubdirPrefixer(subdir, (message) => {
@@ -191,7 +191,7 @@ function routeTemplateOf(context: unknown): string | undefined {
 /**
  * Report one error from Next.js's `onRequestError(error, request, context)` to pharn.dev: builds the
  * allow-listed payload for this error (`docs/schema/`, version 1 or 2 as set, origin `handled`,
- * the commit from `PHARGUS_COMMIT`, the revision in `OTEL_RESOURCE_ATTRIBUTES` or a platform
+ * the commit from `PHARN_NODE_DIAGNOSTICS_COMMIT`, the revision in `OTEL_RESOURCE_ATTRIBUTES` or a platform
  * variable such as `VERCEL_GIT_COMMIT_SHA`) and starts one request. Returns at once and never
  * throws: do not await anything for it. The request is
  * handed to the platform's `waitUntil` (`@vercel/request-context`) when there is one, so the
@@ -210,7 +210,7 @@ function routeTemplateOf(context: unknown): string | undefined {
  *
  * With the agent in the process the error is also recorded as `captureError` does, key or not, and
  * `context.routePath` is the route template on that line and on the request's span. While the agent of
- * `@pharn-dev/phargus/observatory` takes errors that is all: its worker thread sends the error, and
+ * `pharn-node-diagnostics/observatory` takes errors that is all: its worker thread sends the error, and
  * `options` are not used. Before that agent has read its config, and once it is off (after `close()`,
  * a failed worker thread, or a config file that says so), the error is sent from here.
  */

@@ -38,9 +38,13 @@ function recordRouteOf(request: MatchedRequest): void {
  * matched (`/users/:id`), and reports each error Fastify catches as `captureError` does, in the
  * trace of its request, unless its `statusCode` or `status` is 400 to 499. The response stays the
  * app's. Register it on the root instance, before your hooks, routes and other plugins:
- * `app.register(phargusPlugin)`.
+ * `app.register(pharnNodeDiagnosticsPlugin)`.
  */
-export function phargusPlugin(instance: object, _options: unknown, done: () => void): void {
+export function pharnNodeDiagnosticsPlugin(
+  instance: object,
+  _options: unknown,
+  done: () => void,
+): void {
   const app = instance as HookTarget;
   app.addHook('onRequest', (request, _reply, next) => {
     recordRouteOf(request);
@@ -57,4 +61,4 @@ export function phargusPlugin(instance: object, _options: unknown, done: () => v
 
 // Without this mark, which `fastify-plugin` sets too, Fastify gives a plugin a context of its own,
 // and the hooks would apply to no route of the app.
-Object.assign(phargusPlugin, { [Symbol.for('skip-override')]: true });
+Object.assign(pharnNodeDiagnosticsPlugin, { [Symbol.for('skip-override')]: true });

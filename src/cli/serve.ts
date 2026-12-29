@@ -127,7 +127,7 @@ export async function runServe(
 
   // The pharn.dev link exists only when a key is set: without one, nothing here can send.
   let pharn: PharnExporter | undefined;
-  // Redacted error messages go apart from it, and only with PHARGUS_PHARN_MESSAGES on (CORE-1136).
+  // Redacted error messages go apart from it, and only with PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES on (CORE-1136).
   let messages: PharnContentExporter | undefined;
   if (options.pharnKey !== undefined) {
     try {
@@ -150,7 +150,7 @@ export async function runServe(
     } catch (error) {
       // The message names the option, never the key or the address.
       write(
-        `cannot use PHARGUS_PHARN_KEY, PHARGUS_PHARN_URL or PHARGUS_PHARN_SCHEMA_VERSION: ${describeError(error, false)}`,
+        `cannot use PHARN_NODE_DIAGNOSTICS_PHARN_KEY, PHARN_NODE_DIAGNOSTICS_PHARN_URL or PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION: ${describeError(error, false)}`,
       );
       return 2;
     }
@@ -303,17 +303,17 @@ export async function runServe(
   }
   if (pharn !== undefined) {
     write(
-      `sending error groups to ${pharn.origin} (PHARGUS_PHARN_KEY is set): class, code, origin, frames, commit and counts, never messages`,
+      `sending error groups to ${pharn.origin} (PHARN_NODE_DIAGNOSTICS_PHARN_KEY is set): class, code, origin, frames, commit and counts, never messages`,
     );
     if (options.repoRoot === undefined) {
       write(
-        'warning: PHARGUS_PHARN_KEY is set without --repo-root (or PHARGUS_REPO_ROOT): error frames are sent with no file or line, so pharn.dev cannot match an error to the commit or pull request that caused it, or to a fix run',
+        'warning: PHARN_NODE_DIAGNOSTICS_PHARN_KEY is set without --repo-root (or PHARN_NODE_DIAGNOSTICS_REPO_ROOT): error frames are sent with no file or line, so pharn.dev cannot match an error to the commit or pull request that caused it, or to a fix run',
       );
     }
   }
   if (messages !== undefined) {
     write(
-      `sending redacted error messages to ${messages.origin} (PHARGUS_PHARN_MESSAGES is on): the first of each error group in each 10 s window, from an app run with PHARGUS_ERROR_MESSAGES=1`,
+      `sending redacted error messages to ${messages.origin} (PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES is on): the first of each error group in each 10 s window, from an app run with PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES=1`,
     );
   }
   if (options.otlp !== undefined) {

@@ -36,7 +36,7 @@ vi.mock('node:fs', async (importOriginal) => {
   return { ...mocked, default: mocked };
 });
 
-const dir = mkdtempSync(join(tmpdir(), 'phargus-error-queued-'));
+const dir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-error-queued-'));
 const fds: number[] = [];
 
 afterEach(() => {

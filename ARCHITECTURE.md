@@ -1,4 +1,4 @@
-# Phargus — Architecture
+# Pharn Node Diagnostics — Architecture
 
 This document is the "how it fits together" companion to `CLAUDE.md`. Read
 `CLAUDE.md` first for rules and constraints.
@@ -10,16 +10,16 @@ This document is the "how it fits together" companion to `CLAUDE.md`. Read
 Only the agent runs **inside** the process you want to observe. It samples, traces and writes
 NDJSON to stdout or a file; it starts no server. Everything else is a library you wire to that
 stream: the collector aggregates it, the dashboard serves the collector's output to a browser, and
-the OpenTelemetry exporters receive the collector's windows and spans once your code (or `phargus serve`
+the OpenTelemetry exporters receive the collector's windows and spans once your code (or `pharn-node-diagnostics serve`
 with an OTLP endpoint) subscribes them, and the plugin runner runs rules over
 the windows the collector or your code hands it. You can run those in the
 monitored process, but the usual setup runs them in a second process that reads the app's stdout,
-so aggregation and serving never use the app's event loop. `phargus serve` (`src/cli`) is that second
+so aggregation and serving never use the app's event loop. `pharn-node-diagnostics serve` (`src/cli`) is that second
 process for the collector and dashboard, for the plugin runner with `--rules`, and for the OpenTelemetry
 exporters with `--otlp-endpoint` or `--otlp-observatory`; `examples/express-app` wires the same libraries by hand,
 with an alert rule.
 
-One entry needs no second process: `@pharn-dev/phargus/observatory` (`src/observatory`, opt-in, off
+One entry needs no second process: `pharn-node-diagnostics/observatory` (`src/observatory`, opt-in, off
 without a pharn.dev key) starts the agent with an output in memory, and runs the collector and the
 pharn.dev exporter in one worker thread of the app's process, still off its event loop.
 
@@ -27,7 +27,7 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
 ┌──────────────── monitored Node.js process ─────────────────┐
 │ user app code (no instrumentation required)                │
 │                                                            │
-│ @pharn-dev/phargus/agent  (Node core only)                              │
+│ pharn-node-diagnostics/agent  (Node core only)                              │
 │  ├─ HTTP tracing: diagnostics_channel + Server#emit wrap,  │
 │  │  AsyncLocalStorage → traceId per incoming request, and  │
 │  │  a client span per HTTP request sent while serving it   │
@@ -40,34 +40,34 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
 │  │  synchronously before the process exits                 │
 │  ├─ captureError(): a handled error line (rate-capped),    │
 │  │  queued in the sample lane                              │
-│  ├─ route template per request, from @pharn-dev/phargus/   │
+│  ├─ route template per request, from pharn-node-diagnostics/   │
 │  │  express, /fastify, /hono or /nestjs (opt-in), on       │
 │  │  spans, errors                                          │
 │  └─ NDJSON exporter: sample lane + span lane, each bounded │
 │     drop-oldest, one pipeline() to stdout or a file, or    │
-│     with @pharn-dev/phargus/observatory to its worker      │
+│     with pharn-node-diagnostics/observatory to its worker      │
 │     thread: collector + pharn.dev exporter, no stdout      │
 └─────────────────────────────┬──────────────────────────────┘
                               │ NDJSON (sample lines carry dropped counters)
                               ▼
-┌──── collector / dashboard process (phargus serve, or your own) ────┐
-│ @pharn-dev/phargus/collector                                                    │
+┌──── collector / dashboard process (pharn-node-diagnostics serve, or your own) ────┐
+│ pharn-node-diagnostics/collector                                                    │
 │  └─ pipeline(): spans → ring buffer │ samples → windows →          │
 │     alerts → sinks (stdout/file/webhook)                           │
 │        │ windows ─▶ persistence queue (opt-in, bounded,            │
 │        │            drop-oldest) → append-only file                │
 │        │ subscribe()                                               │
-│        ├─▶ @pharn-dev/phargus/dashboard: HTTP server, static UI, SSE /events    │
-│        ├─▶ @pharn-dev/phargus/otel: OTLP/HTTP JSON metrics and traces (opt-in)  │
-│        └─▶ @pharn-dev/phargus/pharn: error groups to pharn.dev (opt-in, a key)  │
+│        ├─▶ pharn-node-diagnostics/dashboard: HTTP server, static UI, SSE /events    │
+│        ├─▶ pharn-node-diagnostics/otel: OTLP/HTTP JSON metrics and traces (opt-in)  │
+│        └─▶ pharn-node-diagnostics/pharn: error groups to pharn.dev (opt-in, a key)  │
 │                                                                    │
-│ @pharn-dev/phargus/plugin-runner (opt-in): rules over closed windows, findings │
-│ raised as alerts (phargus serve --rules) or returned to your code  │
+│ pharn-node-diagnostics/plugin-runner (opt-in): rules over closed windows, findings │
+│ raised as alerts (pharn-node-diagnostics serve --rules) or returned to your code  │
 │  └─ child process → isolated-vm (memory + time limit)              │
 │                                                                    │
-│ @pharn-dev/phargus/analyzer (independent): Worker Thread pool for heap-snapshot │
+│ pharn-node-diagnostics/analyzer (independent): Worker Thread pool for heap-snapshot │
 │ summaries/diffs and stack-trace symbolization; error frames when   │
-│ the collector is given a symbolizer (phargus serve --repo-root)    │
+│ the collector is given a symbolizer (pharn-node-diagnostics serve --repo-root)    │
 └───────────────────────────────┬────────────────────────────────────┘
                                 │ SSE
                                 ▼
@@ -79,7 +79,7 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
 
 ## Data flow, step by step
 
-1. **Collection (agent).** `import '@pharn-dev/phargus/agent'` (or `--require`/`--import`) starts one agent
+1. **Collection (agent).** `import 'pharn-node-diagnostics/agent'` (or `--require`/`--import`) starts one agent
    per process, in the main thread only: worker threads run the preload too but are not sampled
    (the main thread's agent records an error that ends one), and each forked or cluster child runs its own agent. Every line carries the writer's
    `pid`. Tracing subscribes to the `http.server.request.start` and
@@ -126,7 +126,7 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
    `queueBound` and drop their oldest line when full; sample lines are always written before span
    lines, so
    spans cannot evict samples. One header line with the process's Node.js version and, when a commit
-   is set (`PHARGUS_COMMIT`, the revision in `OTEL_RESOURCE_ATTRIBUTES`, or a variable a hosting
+   is set (`PHARN_NODE_DIAGNOSTICS_COMMIT`, the revision in `OTEL_RESOURCE_ATTRIBUTES`, or a variable a hosting
    platform sets), the commit (or the count of a value that is not one) comes before them: queued at
    start when a commit is set, else held and written with the first queued line, so a process that
    ends before it writes no header line.
@@ -136,7 +136,7 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
 3. **Aggregation (collector).** `createNdjsonDecoder()` turns the byte stream into parsed objects
    with bounded memory per line, skipping and counting lines that are not JSON objects
    (`invalid`) or are longer than `maxLineBytes` (`oversized`). With `deopts: true`, as in
-   `phargus serve`, it also emits one object per V8 `--trace-deopt` bailout line, which the window
+   `pharn-node-diagnostics serve`, it also emits one object per V8 `--trace-deopt` bailout line, which the window
    aggregator adds to a bounded tally that the next window to close takes as its `deopts`.
    `collector.consume()` takes any parsed records and runs a `pipeline()` of Transform streams. A
    record guard comes first: it forwards sample, span and error records and those deopt objects,
@@ -178,16 +178,16 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
    collector and serves the UI and an SSE endpoint. Each SSE client has its own bounded queue; a
    stalled client loses its oldest events, never the server's memory. When the collector persists
    windows, `GET /windows?before=<ms>` reads up to 300 older ones from the file, one read at a time.
-5. **Export and rules (optional).** `@pharn-dev/phargus/otel` exporters do not subscribe themselves: your code
+5. **Export and rules (optional).** `pharn-node-diagnostics/otel` exporters do not subscribe themselves: your code
    calls `collector.subscribe(exporter.listener)`, and they send windows as OTLP metrics and spans
-   as OTLP traces. `phargus serve` does it for one destination, when an endpoint is set or the
-   observatory is opted into (`src/cli/otlp-options.ts`). `@pharn-dev/phargus/pharn`'s exporter subscribes the same way (`phargus serve`
-   does it when `PHARGUS_PHARN_KEY` is set): its listener's `error` callback sees every error the
+   as OTLP traces. `pharn-node-diagnostics serve` does it for one destination, when an endpoint is set or the
+   observatory is opted into (`src/cli/otlp-options.ts`). `pharn-node-diagnostics/pharn`'s exporter subscribes the same way (`pharn-node-diagnostics serve`
+   does it when `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` is set): its listener's `error` callback sees every error the
    collector keeps, after symbolization, and its `requests` callback the request counts; it groups
    each interval's errors by signature in bounded memory, and sends one allow-listed request per
    interval to pharn.dev, one at a time, through a bounded drop-oldest queue. It runs beside the
-   collector: in the process of `phargus serve`, or in the worker thread of
-   `@pharn-dev/phargus/observatory`. There the agent hands its lines over in batches, one on its way at
+   collector: in the process of `pharn-node-diagnostics serve`, or in the worker thread of
+   `pharn-node-diagnostics/observatory`. There the agent hands its lines over in batches, one on its way at
    a time, from a queue of 256 that drops the oldest; an uncaught error is queued before the listener
    returns, and the process's exit waits up to 2 seconds for the thread to send what is left. The same payload builder and one-request sender are
    exported for an in-process reporter where there is no pipe (a serverless function), and
@@ -197,15 +197,15 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
    which go with the next error or on their own at most once a minute. `reportError` and `wrapHandler`
    (`src/pharn/serverless.ts`) do both for a function without Next.js, such as AWS Lambda, and wait for
    the send before the handler returns. In a process that runs the agent, `reportNextError` also hands it
-   the error and the route template. Under `@pharn-dev/phargus/observatory`, which marks the process
+   the error and the route template. Under `pharn-node-diagnostics/observatory`, which marks the process
    (`src/shared/observatory-mark.ts`), it leaves the send to that thread while the agent takes errors
    (`capturesErrors` in `src/agent/capture-error.ts`), and sends the error itself when it does not. All use the one send in
    `src/pharn/in-process.ts`, which also counts the repeats, limits the requests in flight, and after a
    failure worth another attempt puts the errors back and pauses. It imports agent files (the error
    record and commit readers) but not the agent entry, so it starts no sampler and no request tracing.
-   `@pharn-dev/phargus/plugin-runner` runs
+   `pharn-node-diagnostics/plugin-runner` runs
    rules in a sandboxed child process. The collector schedules them when it is given `rules`, each an
-   id and a `run` function (`phargus serve --rules` builds them from a plugin runner): when a window
+   id and a `run` function (`pharn-node-diagnostics serve --rules` builds them from a plugin runner): when a window
    closes, every rule runs over the newest 300 windows, beside the pipeline and one run at a time, so
    aggregation never waits for a rule. Windows that close during a run go to the next one. New
    findings become `kind: 'rule'` alerts, and a rule that fails 3 times in a row is turned off
@@ -226,7 +226,7 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
 
 ## Module boundaries (who may import what)
 
-- `src/agent` (`@pharn-dev/phargus/agent`) — Node core only. **No imports from other modules, no
+- `src/agent` (`pharn-node-diagnostics/agent`) — Node core only. **No imports from other modules, no
   third-party deps** (an ESLint rule enforces this).
 - `src/collector` — consumes agent output; owns the stream pipeline.
 - `src/analyzer` — Worker Threads; pure CPU work, no app coupling. The in-process frame mapper for
@@ -236,33 +236,33 @@ pharn.dev exporter in one worker thread of the app's process, still off its even
   `noInAppFrames` count when its caller passes the link in. It never imports `src/pharn`.
 - `src/plugin-runner` — isolated-vm sandbox; reads aggregated data only. The collector never imports
   it: it takes each rule as a function.
-- `src/otel` (`@pharn-dev/phargus/otel`) — opt-in OTLP/HTTP JSON metrics and trace export; Node core only,
+- `src/otel` (`pharn-node-diagnostics/otel`) — opt-in OTLP/HTTP JSON metrics and trace export; Node core only,
   reads collector output. The agent never imports it. It reads the service name and version from the
   OpenTelemetry variables through `src/agent/otel-env.ts`. A pharn.dev key, in the environment
   or passed to `src/pharn`, forces its `metadata` profile (no request path, host name or pid), and so
   does an endpoint on pharn.dev. It does not import `src/pharn`: the two meet in
   `src/shared/pharn-key.ts`.
-- `src/pharn` (`@pharn-dev/phargus/pharn`) — the opt-in link to pharn.dev
-  ([`docs/decisions/0001-PHARN-DEV-LINK.md`](./docs/decisions/0001-PHARN-DEV-LINK.md); Phargus as the
+- `src/pharn` (`pharn-node-diagnostics/pharn`) — the opt-in link to pharn.dev
+  ([`docs/decisions/0001-PHARN-DEV-LINK.md`](./docs/decisions/0001-PHARN-DEV-LINK.md); Pharn Node Diagnostics as the
   Node.js client of pharn-observatory:
   [`docs/decisions/0003-OBSERVATORY-CLIENT.md`](./docs/decisions/0003-OBSERVATORY-CLIENT.md)): payload
   builder, sender and collector listener. Node core and this package's own files only (it reuses
   the collector's error signature and request helpers, and `src/otel`'s batch queue for the redacted
   error messages, `content-exporter.ts`, off by default); an ESLint rule enforces this. The agent never
   imports it, and a test reads the built agent to prove it holds no code that opens a connection.
-- `src/express` (`@pharn-dev/phargus/express`) — the opt-in Express middlewares. Imports agent files
+- `src/express` (`pharn-node-diagnostics/express`) — the opt-in Express middlewares. Imports agent files
   only, never Express or its types; an ESLint rule enforces this. The agent never imports it.
-- `src/fastify` (`@pharn-dev/phargus/fastify`) — the opt-in Fastify plugin, under the same rule: agent
+- `src/fastify` (`pharn-node-diagnostics/fastify`) — the opt-in Fastify plugin, under the same rule: agent
   files only, never Fastify or its types.
-- `src/observatory` (`@pharn-dev/phargus/observatory`) — the opt-in in-process mode. Imports Node core,
+- `src/observatory` (`pharn-node-diagnostics/observatory`) — the opt-in in-process mode. Imports Node core,
   agent files, the collector, the analyzer, `src/pharn` and `src/shared`; an ESLint rule enforces this. It
   starts the agent through `src/agent/auto-start.ts`, never through the auto-starting
   `src/agent/auto.ts`. All its network code runs in `workers/observatory.worker.ts`. Nothing imports it.
-- `src/hono` (`@pharn-dev/phargus/hono`) — the opt-in handler for Hono's `app.onError`, on Node.js,
+- `src/hono` (`pharn-node-diagnostics/hono`) — the opt-in handler for Hono's `app.onError`, on Node.js,
   under the same rule: agent files only, never Hono or its types.
-- `src/nestjs` (`@pharn-dev/phargus/nestjs`) — the opt-in wrapper for a NestJS exception filter, under the
+- `src/nestjs` (`pharn-node-diagnostics/nestjs`) — the opt-in wrapper for a NestJS exception filter, under the
   same rule: agent files only, never `@nestjs/*` or its types.
-- `src/cli` — the `phargus` executable (`phargus serve`). Node core plus the collector, dashboard,
+- `src/cli` — the `pharn-node-diagnostics` executable (`pharn-node-diagnostics serve`). Node core plus the collector, dashboard,
   analyzer, otel, pharn and plugin-runner entrypoints (`../collector/index.js`, `../dashboard/index.js`,
   `../analyzer/index.js`, `../otel/index.js`, `../pharn/index.js`, `../plugin-runner/index.js`) and `src/shared` only; an ESLint rule enforces this. The
   plugin runner is there for `--rules`; without `isolated-vm` installed only that flag fails. The OTel exporters are
@@ -281,7 +281,7 @@ only. `src/pharn` and `src/otel` use `looks-like-secret.ts` to keep token-like t
 and `src/observatory` use `repo-subdir.ts` to put the app's folder in a monorepo before each in-app path,
 after source mapping and before any signature. `src/cli` and `src/pharn` also use `https-or-loopback.ts` to
 check an address a pharn.dev key is sent to, and `same-endpoint.ts` to refuse the error groups' address for
-redacted messages: `src/pharn` the default one, `src/cli` also the one set with `PHARGUS_PHARN_URL`. `src/otel` and `src/pharn` take the `user-agent` they send from
+redacted messages: `src/pharn` the default one, `src/cli` also the one set with `PHARN_NODE_DIAGNOSTICS_PHARN_URL`. `src/otel` and `src/pharn` take the `user-agent` they send from
 `sdk.ts`, which holds this package's name and version. `src/shared` is not an
 `exports` subpath, and the agent never imports it.
 
@@ -301,7 +301,7 @@ request. `src/express`, `src/fastify`, `src/hono` and `src/nestjs` are such modu
   (`src/agent/record-route.ts`)**, never the agent entry (which starts the agent), the framework or
   its types. The framework's objects are described by the few fields that are read.
   `captureRequestError` and `recordRoute` are internal: neither is an export of
-  `@pharn-dev/phargus/agent`. `src/pharn` also sends errors itself, so it imports more than these.
+  `pharn-node-diagnostics/agent`. `src/pharn` also sends errors itself, so it imports more than these.
 - **Call `recordRoute(request, source)` early, with the request object the `node:http` server
   emitted**, not a wrapper (`request.raw` in Fastify). The agent finds the request's trace from it, so
   the async context does not matter. `source` is a function that returns the template or `undefined`.
@@ -331,10 +331,10 @@ request. `src/express`, `src/fastify`, `src/hono` and `src/nestjs` are such modu
   module format works.
 
 What each records for each kind of route is in `docs/API.md`:
-[`@pharn-dev/phargus/express`](./docs/API.md#pharn-devphargusexpress),
-[`@pharn-dev/phargus/fastify`](./docs/API.md#pharn-devphargusfastify),
-[`@pharn-dev/phargus/hono`](./docs/API.md#pharn-devphargushono) and
-[`@pharn-dev/phargus/nestjs`](./docs/API.md#pharn-devphargusnestjs).
+[`pharn-node-diagnostics/express`](./docs/API.md#pharn-node-diagnosticsexpress),
+[`pharn-node-diagnostics/fastify`](./docs/API.md#pharn-node-diagnosticsfastify),
+[`pharn-node-diagnostics/hono`](./docs/API.md#pharn-node-diagnosticshono) and
+[`pharn-node-diagnostics/nestjs`](./docs/API.md#pharn-node-diagnosticsnestjs).
 
 ---
 
@@ -360,18 +360,18 @@ What each records for each kind of route is in `docs/API.md`:
 
 ## Build & module setup
 
-- One npm package (`@pharn-dev/phargus`); the twelve modules live under `src/` and are exposed as subpath
-  exports (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`, `@pharn-dev/phargus/analyzer`, `@pharn-dev/phargus/dashboard`,
-  `@pharn-dev/phargus/plugin-runner`, `@pharn-dev/phargus/otel`, `@pharn-dev/phargus/pharn`, `@pharn-dev/phargus/express`, `@pharn-dev/phargus/fastify`, `@pharn-dev/phargus/observatory`,
-  `@pharn-dev/phargus/hono`, `@pharn-dev/phargus/nestjs`).
+- One npm package (`pharn-node-diagnostics`); the twelve modules live under `src/` and are exposed as subpath
+  exports (`pharn-node-diagnostics/agent`, `pharn-node-diagnostics/collector`, `pharn-node-diagnostics/analyzer`, `pharn-node-diagnostics/dashboard`,
+  `pharn-node-diagnostics/plugin-runner`, `pharn-node-diagnostics/otel`, `pharn-node-diagnostics/pharn`, `pharn-node-diagnostics/express`, `pharn-node-diagnostics/fastify`, `pharn-node-diagnostics/observatory`,
+  `pharn-node-diagnostics/hono`, `pharn-node-diagnostics/nestjs`).
 - `tsconfig.base.json` (strict) shared by two builds: `tsconfig.esm.json` →
   `dist/esm`, `tsconfig.cjs.json` → `dist/cjs` (`npm run build`). `scripts/build.mjs` writes the
   version in `package.json` into both copies of `src/shared/sdk.ts`.
 - Every subpath ships dual ESM + CJS with a correct `exports` entry (separate types per format).
   Modules import each other by relative path; `package.json` has no `imports` field.
 - `src/cli` is the exception: it is ESM-only (excluded from `tsconfig.cjs.json`) and is not an
-  `exports` subpath. `package.json` `bin` maps `phargus` to `dist/esm/cli/bin.js`, and
+  `exports` subpath. `package.json` `bin` maps `pharn-node-diagnostics` to `dist/esm/cli/bin.js`, and
   `scripts/build.mjs` checks its shebang and makes it executable.
 - `npm run check:exports` loads every subpath through `import` and `require` and runs
-  `phargus --help`; `npm run check:package` checks the packed tarball's contents (including that
+  `pharn-node-diagnostics --help`; `npm run check:package` checks the packed tarball's contents (including that
   each `bin` target ships executable) and that `engines.node` matches `.nvmrc`.

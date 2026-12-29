@@ -243,7 +243,7 @@ function stdoutMode(): number {
  * append-mode file (created with mode 0600) that is renamed to `<file>.1` when the next line would
  * take it past `maxBytes` (0 = no bound). Under the Node permission model a file destination needs an
  * `fs.write` grant, and with a bound also `fs.write` on `<file>.1` and `fs.read` on `<file>` (which
- * `rename` checks); a missing grant throws `PhargusPermissionError` before any file is opened.
+ * `rename` checks); a missing grant throws `PharnNodeDiagnosticsPermissionError` before any file is opened.
  */
 export function openAgentOutput(output: string, maxBytes: number): StdoutWriter {
   if (output === 'stdout') {
@@ -259,13 +259,13 @@ export function openAgentOutput(output: string, maxBytes: number): StdoutWriter 
   return new BoundedFileOutput(output, maxBytes);
 }
 
-const AGENT_KEY = Symbol.for('phargus.agent');
+const AGENT_KEY = Symbol.for('pharn-node-diagnostics.agent');
 
 type AgentGlobal = { [AGENT_KEY]?: true };
 
 let reported = false;
 
-/** Write at most one `[phargus]` line per process; reporting itself never throws. */
+/** Write at most one `[pharn-node-diagnostics]` line per process; reporting itself never throws. */
 function reportOnce(err: unknown): void {
   if (reported) {
     return;
@@ -273,16 +273,16 @@ function reportOnce(err: unknown): void {
   reported = true;
   try {
     const oneLine = errorMessage(err).replace(/\s+/g, ' ').trim();
-    process.stderr.write(`[phargus] agent disabled: ${oneLine}\n`);
+    process.stderr.write(`[pharn-node-diagnostics] agent disabled: ${oneLine}\n`);
   } catch {
     // Reporting must never throw into the monitored process; stderr is the only channel.
   }
 }
 
-/** One `[phargus] warning:` line on stderr; it never throws. The value itself is not echoed. */
+/** One `[pharn-node-diagnostics] warning:` line on stderr; it never throws. The value itself is not echoed. */
 function warnOnStderr(message: string): void {
   try {
-    process.stderr.write(`[phargus] warning: ${message}\n`);
+    process.stderr.write(`[pharn-node-diagnostics] warning: ${message}\n`);
   } catch {
     // A warning must never throw into the monitored process; stderr is the only channel.
   }
@@ -413,7 +413,7 @@ function reportErrorNotRecorded(err: unknown): void {
   errorReported = true;
   try {
     const oneLine = errorMessage(err).replace(/\s+/g, ' ').trim();
-    process.stderr.write(`[phargus] error not recorded: ${oneLine}\n`);
+    process.stderr.write(`[pharn-node-diagnostics] error not recorded: ${oneLine}\n`);
   } catch {
     // Reporting must never throw into the monitored process; stderr is the only channel.
   }
@@ -452,7 +452,8 @@ export function earlyErrorTarget(
   inProcess?: InProcessOutput,
 ): ErrorTarget | undefined {
   const fileMayChoose =
-    env['PHARGUS_CONFIG'] !== undefined || existsSync(path.join(cwd, 'phargus.config.json'));
+    env['PHARN_NODE_DIAGNOSTICS_CONFIG'] !== undefined ||
+    existsSync(path.join(cwd, 'pharn-node-diagnostics.config.json'));
   if (inProcess !== undefined) {
     return fileMayChoose ? undefined : inProcessErrorTarget(inProcess);
   }
@@ -479,8 +480,8 @@ function createDrainUnlessOtel(): () => SpanDrain {
     if (!warned && drained.spans.length > 0) {
       warned = true;
       warnOnStderr(
-        'an OpenTelemetry tracer provider is registered, so Phargus writes no request spans; ' +
-          'set PHARGUS_SPANS_WITH_OTEL=1 to write them',
+        'an OpenTelemetry tracer provider is registered, so Pharn Node Diagnostics writes no request spans; ' +
+          'set PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL=1 to write them',
       );
     }
     return { spans: [], dropped: 0 };
@@ -673,7 +674,7 @@ export function startAgent(openInProcess?: () => InProcessOutput): StopAgent | u
     startRequestCounter();
     // Trace from the first tick: requests that arrive while the config loads still get spans.
     // The buffer is bounded, and tracing is switched off again if the agent ends up disabled.
-    // PHARGUS_SPAN_BUFFER=0 means no tracing at all; the request counter still runs.
+    // PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=0 means no tracing at all; the request counter still runs.
     if (fromEnv.spanBuffer !== 0) {
       configureClientTracing(fromEnv);
       enableTracing({ spanBufferSize: fromEnv.spanBuffer ?? DEFAULT_SPAN_BUFFER_SIZE });

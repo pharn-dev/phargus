@@ -36,17 +36,17 @@ describe('the reported trace id beside OpenTelemetry', () => {
     expect(runWithTrace(currentTraceId)).toBe(OTEL_ID);
   });
 
-  it('is Phargus’s own without a valid active span', () => {
+  it('is Pharn Node Diagnostics’s own without a valid active span', () => {
     expect(runInTrace(trace(OWN_ID), currentTraceId)).toBe(OWN_ID);
     activateOtelSpan('0'.repeat(32));
     expect(runInTrace(trace(OWN_ID), currentTraceId)).toBe(OWN_ID);
     expect(currentTraceId()).toBeUndefined();
   });
 
-  it('is the active span’s outside any Phargus trace', () => {
+  it('is the active span’s outside any Pharn Node Diagnostics trace', () => {
     activateOtelSpan(OTEL_ID);
     expect(currentTraceId()).toBe(OTEL_ID);
-    // A request whose listener lost Phargus's context and kept OpenTelemetry's.
+    // A request whose listener lost Pharn Node Diagnostics' context and kept OpenTelemetry's.
     expect(traceIdOf(trace(OWN_ID))).toBe(OTEL_ID);
   });
 

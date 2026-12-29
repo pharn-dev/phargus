@@ -56,11 +56,11 @@ export async function waitFor(
   }
 }
 
-/** The test's environment without any PHARGUS_* variable, plus the given extra variables. */
+/** The test's environment without any PHARN_NODE_DIAGNOSTICS_* variable, plus the given extra variables. */
 export function cliEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of Object.keys(env)) {
-    if (key.startsWith('PHARGUS_')) delete env[key];
+    if (key.startsWith('PHARN_NODE_DIAGNOSTICS_')) delete env[key];
   }
   return { ...env, ...extra };
 }

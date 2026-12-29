@@ -11,7 +11,7 @@ const dirs: string[] = [];
 const fds: number[] = [];
 
 async function tempFile(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'phargus-fd-output-'));
+  const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-fd-output-'));
   dirs.push(dir);
   return join(dir, 'out.ndjson');
 }

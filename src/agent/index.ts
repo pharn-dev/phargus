@@ -1,4 +1,4 @@
-// The public API of `@pharn-dev/phargus/agent`: the names docs/API.md documents, nothing else.
+// The public API of `pharn-node-diagnostics/agent`: the names docs/API.md documents, nothing else.
 // Everything else in src/agent is internal and may change in any release.
 export { currentTraceId, runWithTrace } from './context.js';
 export { captureError } from './capture-error.js';
@@ -10,7 +10,7 @@ export { sampleHeapSpaces } from './heap-space-sampler.js';
 export type { HeapSpaceEntry, HeapSpaceSample } from './heap-space-sampler.js';
 export { createDeoptParser, ANONYMOUS_FUNCTION, DEPENDENT_CODE_KIND } from './deopt-parser.js';
 export type { DeoptEvent, DeoptLocation, DeoptParser, DeoptParserOptions } from './deopt-parser.js';
-export { PhargusPermissionError } from './permission.js';
+export { PharnNodeDiagnosticsPermissionError } from './permission.js';
 
 // The output format: one NDJSON line per sample, span or error, after at most one header line.
 export { SPAN_RECORD_TYPE } from './span-record.js';

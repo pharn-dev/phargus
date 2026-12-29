@@ -7,7 +7,7 @@ import { Duplex, Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-// Regression tests for F-01, F-13 and F-22 (production-readiness audit) and CORE-365: Phargus
+// Regression tests for F-01, F-13 and F-22 (production-readiness audit) and CORE-365: Pharn Node Diagnostics
 // installs each prototype wrapper once and never removes it; a disabled wrapper is inert, never
 // throws, and a wrapper a third party installs on top of it keeps working.
 
@@ -50,7 +50,7 @@ afterEach(() => {
   restoreDescriptor(EventEmitter.prototype, 'emit', pristineEventEmitterEmit);
 });
 
-/** A fresh, independent evaluation of the probe module: a second "copy" of Phargus. */
+/** A fresh, independent evaluation of the probe module: a second "copy" of Pharn Node Diagnostics. */
 async function loadProbeCopy(): Promise<ProbeModule> {
   vi.resetModules();
   return (await import('./backpressure-probe.js')) as unknown as ProbeModule;
@@ -145,14 +145,14 @@ describe('prototype patch safety — backpressure probe write wrappers (F-01)', 
     },
   );
 
-  it('an inert Phargus wrapper that a third party restored on top is reused, not wrapped again, by the next enable()', async () => {
+  it('an inert Pharn Node Diagnostics wrapper that a third party restored on top is reused, not wrapped again, by the next enable()', async () => {
     const original = Writable.prototype.write;
     const { createBackpressureProbe } = await loadProbeCopy();
     const probe = track(createBackpressureProbe());
     probe.enable();
     const foreign = installForeignWrite(Writable.prototype);
     probe.disable();
-    // The third party uninstalls itself by restoring what it saw: Phargus's now-inert wrapper.
+    // The third party uninstalls itself by restoring what it saw: Pharn Node Diagnostics' now-inert wrapper.
     (Writable.prototype as { write: AnyFn }).write = foreign.beneath;
 
     const { stream, received } = sink(Writable);
@@ -294,7 +294,7 @@ describe('prototype patch safety — backpressure probe write wrappers (F-01)', 
     }).not.toThrow();
     expect(result).toBe(false);
     await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(warnings.some((w) => w.name === 'PhargusBackpressureWarning')).toBe(true);
+    expect(warnings.some((w) => w.name === 'PharnNodeDiagnosticsBackpressureWarning')).toBe(true);
     probe.disable();
   });
 });
@@ -304,7 +304,7 @@ describe('prototype patch safety — write wrapper arity and arguments (F-22)', 
     const lengths = writeTargets.map((target) => (target as { write: AnyFn }).write.length);
     expect(lengths).toEqual([3, 3, 3]);
 
-    // A spy beneath Phargus's wrapper records how many arguments reach the original.
+    // A spy beneath Pharn Node Diagnostics' wrapper records how many arguments reach the original.
     const counts: number[] = [];
     const holder = Writable.prototype as unknown as { write: AnyFn };
     const beneath = holder.write;
@@ -588,7 +588,7 @@ describe('prototype patch safety — http tracing emit wrapper (F-13)', () => {
 });
 
 describe('prototype patch safety — no globalThis registry (CORE-365)', () => {
-  it('enabling the probe and tracing and excluding a stream puts no phargus symbol on globalThis', async () => {
+  it('enabling the probe and tracing and excluding a stream puts no pharn-node-diagnostics symbol on globalThis', async () => {
     const { createBackpressureProbe, excludeFromBackpressure } = await loadProbeCopy();
     const probe = track(createBackpressureProbe());
     probe.enable();
@@ -598,7 +598,12 @@ describe('prototype patch safety — no globalThis registry (CORE-365)', () => {
     // Only the start-once flag of auto-start.ts may live there, and nothing here starts the agent.
     const keys = Object.getOwnPropertySymbols(globalThis)
       .map((symbol) => Symbol.keyFor(symbol))
-      .filter((key) => key !== undefined && key.startsWith('phargus.') && key !== 'phargus.agent');
+      .filter(
+        (key) =>
+          key !== undefined &&
+          key.startsWith('pharn-node-diagnostics.') &&
+          key !== 'pharn-node-diagnostics.agent',
+      );
     expect(keys).toEqual([]);
   });
 });

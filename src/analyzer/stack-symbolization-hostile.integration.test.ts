@@ -61,7 +61,7 @@ let pool: WorkerPool;
 let boundMs: number;
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'phargus-hostile-map-'));
+  dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-hostile-map-'));
   pool = createSymbolizationPool();
   const start = performance.now();
   const dense = {

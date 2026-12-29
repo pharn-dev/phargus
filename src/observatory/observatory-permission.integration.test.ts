@@ -11,7 +11,7 @@ import {
   fixture,
   groupsOf,
   observedEnv,
-  phargusLines,
+  pharnNodeDiagnosticsLines,
   request,
   REQUIRE_OBSERVATORY,
   TEST_TIMEOUT_MS,
@@ -71,8 +71,10 @@ describe('under the Node permission model', () => {
         const exit = await waitForExit(run, RUN_TIMEOUT_MS);
         expect(exit.code, diagnostics(run)).toBe(1);
         expect(intake.requests).toEqual([]);
-        expect(phargusLines(run)).toHaveLength(1);
-        expect(phargusLines(run)[0]).toMatch(/^\[phargus\] agent disabled: .*--allow-worker/);
+        expect(pharnNodeDiagnosticsLines(run)).toHaveLength(1);
+        expect(pharnNodeDiagnosticsLines(run)[0]).toMatch(
+          /^\[pharn-node-diagnostics\] agent disabled: .*--allow-worker/,
+        );
       } finally {
         await intake.close();
       }

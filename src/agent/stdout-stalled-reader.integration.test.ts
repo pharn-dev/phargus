@@ -53,18 +53,18 @@ afterAll(() => {
 
 describe('agent output on stdout, reader stalled', () => {
   it('the app keeps running and the agent drops lines when nobody reads its stdout, on every platform', async () => {
-    workDir = mkdtempSync(join(tmpdir(), 'phargus-stdout-stall-'));
+    workDir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-stdout-stall-'));
     const appFile = join(workDir, 'app.mjs');
     writeFileSync(appFile, APP_SOURCE);
 
     const env: NodeJS.ProcessEnv = { ...process.env };
     for (const key of Object.keys(env)) {
-      if (key.startsWith('PHARGUS_')) delete env[key];
+      if (key.startsWith('PHARN_NODE_DIAGNOSTICS_')) delete env[key];
     }
     // A sample line every 2 ms (about 450 bytes each) fills a pipe buffer in well under a second.
-    env['PHARGUS_INTERVAL_MS'] = '2';
+    env['PHARN_NODE_DIAGNOSTICS_INTERVAL_MS'] = '2';
     // Small lanes, so the stall drops sample lines even at Windows' coarse timer resolution.
-    env['PHARGUS_QUEUE_BOUND'] = '8';
+    env['PHARN_NODE_DIAGNOSTICS_QUEUE_BOUND'] = '8';
 
     const child = spawn(process.execPath, ['--import', pathToFileURL(AGENT_ENTRY).href, appFile], {
       cwd: workDir,
@@ -162,7 +162,9 @@ describe('agent output on stdout, reader stalled', () => {
       console.log(`[stdout-stall] observed ${JSON.stringify(observed)}`);
 
       expect(exited, `the app exited; stderr:\n${stderrText}`).toBeUndefined();
-      expect(stderrText, 'the agent turned itself off').not.toContain('[phargus] agent disabled');
+      expect(stderrText, 'the agent turned itself off').not.toContain(
+        '[pharn-node-diagnostics] agent disabled',
+      );
       // The event loop kept turning while nobody read stdout.
       expect(blocked, JSON.stringify(observed)).toBe(false);
       // The agent kept running and dropped lines instead of waiting for the reader.

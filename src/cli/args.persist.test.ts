@@ -10,7 +10,7 @@ function serveOptions(argv: readonly string[], env: NodeJS.ProcessEnv = {}): Ser
   return parsed.options;
 }
 
-describe('phargus serve: --persist parsing', () => {
+describe('pharn-node-diagnostics serve: --persist parsing', () => {
   it('is off by default', () => {
     expect(serveOptions(['serve']).persist).toBeUndefined();
   });
@@ -21,13 +21,15 @@ describe('phargus serve: --persist parsing', () => {
     );
   });
 
-  it('falls back to a non-empty PHARGUS_PERSIST, and the flag wins over it', () => {
-    expect(serveOptions(['serve'], { PHARGUS_PERSIST: '/var/phargus/w' }).persist).toBe(
-      resolve('/var/phargus/w'),
-    );
-    expect(serveOptions(['serve'], { PHARGUS_PERSIST: '' }).persist).toBeUndefined();
+  it('falls back to a non-empty PHARN_NODE_DIAGNOSTICS_PERSIST, and the flag wins over it', () => {
     expect(
-      serveOptions(['serve', '--persist=/srv/flag'], { PHARGUS_PERSIST: '/srv/env' }).persist,
+      serveOptions(['serve'], { PHARN_NODE_DIAGNOSTICS_PERSIST: '/var/pharn-node-diagnostics/w' })
+        .persist,
+    ).toBe(resolve('/var/pharn-node-diagnostics/w'));
+    expect(serveOptions(['serve'], { PHARN_NODE_DIAGNOSTICS_PERSIST: '' }).persist).toBeUndefined();
+    expect(
+      serveOptions(['serve', '--persist=/srv/flag'], { PHARN_NODE_DIAGNOSTICS_PERSIST: '/srv/env' })
+        .persist,
     ).toBe(resolve('/srv/flag'));
   });
 

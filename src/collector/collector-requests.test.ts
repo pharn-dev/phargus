@@ -49,7 +49,7 @@ describe('requests counted by consume() (CORE-1147)', () => {
     expect(await requestsOf(collector, [header(A), sample(1000, 900)])).toEqual([
       { commit: A, requests: 900, dropped: 0 },
     ]);
-    // The same process, read again from partway: a restarted `tail -f file | phargus serve`.
+    // The same process, read again from partway: a restarted `tail -f file | pharn-node-diagnostics serve`.
     // Of the requests before its first sample, only the one whose span was read counts.
     expect(
       await requestsOf(collector, [span(1500), sample(2000, 910), span(1900), sample(3000, 915)]),

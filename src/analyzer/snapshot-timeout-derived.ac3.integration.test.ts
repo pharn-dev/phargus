@@ -26,7 +26,7 @@ async function loadAnalyzer(): Promise<AnalyzerModule> {
 
 describe('explicit heap-snapshot task timeouts win over the size-derived one', () => {
   it('AC-3: options.timeoutMs reaches the pool run unchanged instead of the derived timeout', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'phargus-std-ac3-explicit-'));
+    const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-std-ac3-explicit-'));
     const mod = await loadAnalyzer();
     const pool = mod.createHeapSnapshotPool();
     try {
@@ -53,7 +53,7 @@ describe('explicit heap-snapshot task timeouts win over the size-derived one', (
   }, 180_000);
 
   it('AC-3: a createHeapSnapshotPool({ taskTimeoutMs }) pool keeps its own short timeout and the analysis rejects with ERR_WORKER_TASK_TIMEOUT', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'phargus-std-ac3-pool-'));
+    const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-std-ac3-pool-'));
     const mod = await loadAnalyzer();
     const pool = mod.createHeapSnapshotPool({ taskTimeoutMs: 1 });
     try {
@@ -73,7 +73,7 @@ describe('explicit heap-snapshot task timeouts win over the size-derived one', (
   }, 180_000);
 
   it('AC-3: a caller-supplied pool not made by createHeapSnapshotPool receives no timeoutMs', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'phargus-std-ac3-foreign-'));
+    const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-std-ac3-foreign-'));
     const mod = await loadAnalyzer();
     try {
       const snapshotPath = writeHeapSnapshot(join(dir, 'a.heapsnapshot'));

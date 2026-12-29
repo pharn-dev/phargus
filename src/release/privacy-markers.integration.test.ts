@@ -36,7 +36,7 @@ const PASSWORD = 'hunter2-marker';
 const MARKERS = { TOKEN, HEX, EMAIL, PATH, PASSWORD };
 const KEY = ['test', 'key', 'markers'].join('-');
 // Where the app sends requests of its own (CORE-1134). Unlike the markers above, these are not even in
-// the agent's file: it records no target unless PHARGUS_OUTBOUND_TARGETS is set
+// the agent's file: it records no target unless PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS is set
 // (outbound-targets.integration.test.ts).
 const OUTBOUND = { HOST: 'outbound-host-marker.internal', PATH: '/outbound-path-marker' };
 
@@ -49,8 +49,8 @@ import { get, request } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import express from 'express';
-import '@pharn-dev/phargus/agent';
-import { errorMiddleware, requestMiddleware } from '@pharn-dev/phargus/express';
+import 'pharn-node-diagnostics/agent';
+import { errorMiddleware, requestMiddleware } from 'pharn-node-diagnostics/express';
 const { TOKEN, HEX, EMAIL, PATH, PASSWORD } = JSON.parse(process.env.MARKERS);
 const text = [TOKEN, HEX, EMAIL, PATH, PASSWORD].join(' ');
 const inClass = (name) => () => { throw new ({ [name]: class extends Error {} }[name])(text); };
@@ -63,7 +63,7 @@ const failures = [
 ];
 const lines = (type) => {
   try {
-    return readFileSync(process.env.PHARGUS_OUTPUT, 'utf8').split('"type":"' + type + '"').length - 1;
+    return readFileSync(process.env.PHARN_NODE_DIAGNOSTICS_OUTPUT, 'utf8').split('"type":"' + type + '"').length - 1;
   } catch { return 0; }
 };
 const app = express();
@@ -126,7 +126,7 @@ const OUTGOING = 2;
 const CLASS_ERRORS = 3;
 const OTHER_ERRORS = 5;
 
-const output = join(tempDir('phargus-markers-'), 'agent.ndjson');
+const output = join(tempDir('pharn-node-diagnostics-markers-'), 'agent.ndjson');
 const intakes: Intake[] = [];
 
 async function intake(): Promise<Intake> {
@@ -135,7 +135,7 @@ async function intake(): Promise<Intake> {
   return started;
 }
 
-/** The agent's lines through the collector, as `phargus serve` reads them, into `listeners`. */
+/** The agent's lines through the collector, as `pharn-node-diagnostics serve` reads them, into `listeners`. */
 async function replay(...listeners: CollectorListener[]): Promise<void> {
   const collector = createCollector({ windowMs: 1000, capacity: 100 });
   for (const listener of listeners) collector.subscribe(listener);
@@ -189,9 +189,9 @@ beforeAll(() => {
     env: cliEnv({
       MARKERS: JSON.stringify(MARKERS),
       OUTBOUND: JSON.stringify(OUTBOUND),
-      PHARGUS_OUTPUT: output,
-      PHARGUS_INTERVAL_MS: '50',
-      PHARGUS_ERROR_MESSAGES: '1',
+      PHARN_NODE_DIAGNOSTICS_OUTPUT: output,
+      PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '50',
+      PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES: '1',
     }),
     encoding: 'utf8',
     timeout: 45_000,
@@ -201,9 +201,9 @@ beforeAll(() => {
 afterEach(async () => {
   vi.unstubAllEnvs();
   // The mark a key leaves on the process (`src/shared/pharn-key.ts`).
-  Reflect.deleteProperty(globalThis, Symbol.for('phargus.pharnKey'));
+  Reflect.deleteProperty(globalThis, Symbol.for('pharn-node-diagnostics.pharnKey'));
   // What the in-process reporter keeps, its one report per failure streak too (`src/pharn/in-process.ts`).
-  Reflect.deleteProperty(globalThis, Symbol.for('phargus.pharn.inProcess'));
+  Reflect.deleteProperty(globalThis, Symbol.for('pharn-node-diagnostics.pharn.inProcess'));
   await Promise.all(intakes.splice(0).map((started) => started.close()));
 });
 afterAll(cleanup, 60_000);
@@ -239,8 +239,8 @@ describe('planted secrets, emails, tokens and paths', () => {
   });
 
   it('reach a backend on the default profile, so the checks below can fail', async () => {
-    vi.stubEnv('PHARGUS_PHARN_KEY', '');
-    vi.stubEnv('PHARGUS_PHARN_PREVIEW_KEY', '');
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', '');
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY', '');
     const traces = await intake();
     const metrics = await intake();
     const trace = createOtlpTraceExporter({ url: traces.url });
@@ -255,7 +255,7 @@ describe('planted secrets, emails, tokens and paths', () => {
   });
 
   it('are in no OTLP body when a pharn.dev key is set, and no other attribute appears', async () => {
-    vi.stubEnv('PHARGUS_PHARN_KEY', KEY);
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', KEY);
     const traces = await intake();
     const metrics = await intake();
     const trace = createOtlpTraceExporter({ url: traces.url });
@@ -293,11 +293,11 @@ describe('planted secrets, emails, tokens and paths', () => {
   });
 
   it('are in no OTLP body when only the CommonJS copy of the package was given a key', async () => {
-    vi.stubEnv('PHARGUS_PHARN_KEY', '');
-    vi.stubEnv('PHARGUS_PHARN_PREVIEW_KEY', '');
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', '');
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY', '');
     const traces = await intake();
     const trace = createOtlpTraceExporter({ url: traces.url });
-    const built = createRequire(import.meta.url)('@pharn-dev/phargus/pharn') as PharnModule;
+    const built = createRequire(import.meta.url)('pharn-node-diagnostics/pharn') as PharnModule;
     built.createPharnSender({ key: KEY });
     await replay(trace.listener);
     await trace.close();
@@ -352,7 +352,7 @@ describe('planted secrets, emails, tokens and paths', () => {
       expect(attributes.map(({ key }) => key)).toEqual([
         'exception.type',
         'exception.message',
-        'phargus.error.signature',
+        'pharn_node_diagnostics.error.signature',
       ]);
     }
     const { groups } = JSON.parse(bodies(errors)) as PharnPayload;
@@ -372,9 +372,9 @@ describe('planted secrets, emails, tokens and paths', () => {
       const report = (error: unknown): void =>
         reportNextError(error, { path: PATH, headers: { cookie: PASSWORD } }, undefined, {
           env: {
-            PHARGUS_PHARN_KEY: KEY,
-            PHARGUS_PHARN_URL: errors.url,
-            PHARGUS_PHARN_SCHEMA_VERSION: String(version),
+            PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+            PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
+            PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION: String(version),
           },
           onError: ({ message }) => warnings.push(message),
         });

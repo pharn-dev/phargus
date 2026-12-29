@@ -16,12 +16,15 @@ import { stopRequestCounter } from './request-counter.js';
 
 // What the running agent installs for `captureError` and the framework integrations.
 
-const AGENT_KEY = Symbol.for('phargus.agent');
-const SINK_KEYS = [Symbol.for('phargus.captureError'), Symbol.for('phargus.recordRoute')];
+const AGENT_KEY = Symbol.for('pharn-node-diagnostics.agent');
+const SINK_KEYS = [
+  Symbol.for('pharn-node-diagnostics.captureError'),
+  Symbol.for('pharn-node-diagnostics.recordRoute'),
+];
 
 type AgentGlobal = { [AGENT_KEY]?: true };
 
-const dir = mkdtempSync(join(tmpdir(), 'phargus-auto-start-sinks-'));
+const dir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-auto-start-sinks-'));
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -52,8 +55,8 @@ function installed(): boolean[] {
 
 /** Starts the agent writing to `output`; resolves once both sinks are installed. */
 async function startWith(output: string, env: Record<string, string> = {}): Promise<void> {
-  vi.stubEnv('PHARGUS_OUTPUT', output);
-  vi.stubEnv('PHARGUS_INTERVAL_MS', '3600000');
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_OUTPUT', output);
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_INTERVAL_MS', '3600000');
   for (const [key, value] of Object.entries(env)) {
     vi.stubEnv(key, value);
   }
@@ -101,12 +104,14 @@ describe('startAgentOnce: captureError and recordRoute sinks (CORE-1135)', () =>
     // The second line needs a rotation, and a directory with a file in it cannot be replaced.
     mkdirSync(rotatedOutputPath(output));
     writeFileSync(join(rotatedOutputPath(output), 'file'), '');
-    await startWith(output, { PHARGUS_OUTPUT_MAX_BYTES: '1' });
+    await startWith(output, { PHARN_NODE_DIAGNOSTICS_OUTPUT_MAX_BYTES: '1' });
     expect(hasSubscribers('http.server.request.start')).toBe(true);
     captureError(new Error('first'));
     captureError(new Error('second'));
     await until(() => stderr.mock.calls.length > 0, 'the agent reported the failure');
-    expect(String(stderr.mock.calls[0]?.[0])).toContain('[phargus] agent disabled: cannot rotate');
+    expect(String(stderr.mock.calls[0]?.[0])).toContain(
+      '[pharn-node-diagnostics] agent disabled: cannot rotate',
+    );
     expect(installed()).toEqual([false, false]);
     expect(hasSubscribers('http.server.request.start')).toBe(false);
   });

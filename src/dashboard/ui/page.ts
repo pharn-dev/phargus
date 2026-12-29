@@ -15,14 +15,14 @@ export function renderPage(olderWindows = false): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta name="phargus-events" content="events">
-<title>Phargus</title>
+<meta name="pharn-node-diagnostics-events" content="events">
+<title>Pharn Node Diagnostics</title>
 <link rel="stylesheet" href="app.css">
 <script src="app.js" defer></script>
 </head>
 <body>
 <header>
-<h1>Phargus</h1>
+<h1>Pharn Node Diagnostics</h1>
 <p id="commit">commit unknown</p>
 <p id="status">connecting</p>
 <p id="dropped" hidden></p>

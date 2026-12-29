@@ -36,13 +36,13 @@ afterAll(cleanup, 60_000);
 
 describe('reading a rule file', () => {
   it('refuses a file that grows past 1 MiB after its check', async () => {
-    const path = join(tempDir('phargus-rules-'), GROWS);
+    const path = join(tempDir('pharn-node-diagnostics-rules-'), GROWS);
     writeFileSync(path, 'return [];');
     await expect(openRules([path])).rejects.toThrow(`${path}: over the limit of 1 MiB`);
   });
 
   it('takes a file of exactly 1 MiB', async () => {
-    const path = join(tempDir('phargus-rules-'), 'full.js');
+    const path = join(tempDir('pharn-node-diagnostics-rules-'), 'full.js');
     writeFileSync(path, 'return [];'.padEnd(LIMIT));
     const opened = await openRules([path]);
     await opened.close();
@@ -53,7 +53,7 @@ describe('reading a rule file', () => {
   it.skipIf(process.platform === 'win32')(
     'refuses a FIFO without waiting for a writer',
     async () => {
-      const path = join(tempDir('phargus-rules-'), 'fifo.js');
+      const path = join(tempDir('pharn-node-diagnostics-rules-'), 'fifo.js');
       execFileSync('mkfifo', [path]);
       await expect(openRules([path])).rejects.toThrow(`${path}: not a regular file`);
     },

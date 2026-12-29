@@ -43,7 +43,7 @@ function makeWindow(start: number): AggregatedWindow {
 
 /** A dashboard over a collector whose persisted file holds `count` windows, one per second. */
 async function start(count: number, token?: string): Promise<Setup> {
-  const path = join(tempDir('phargus-dashboard-windows-'), 'windows.ndjson');
+  const path = join(tempDir('pharn-node-diagnostics-dashboard-windows-'), 'windows.ndjson');
   await writeFile(
     path,
     Array.from({ length: count }, (_, i) => `${JSON.stringify(makeWindow(i * 1000))}\n`).join(''),

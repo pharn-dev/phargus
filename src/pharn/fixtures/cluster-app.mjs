@@ -23,7 +23,7 @@ function runPrimary() {
   const workers = [1, 2, 3, 4].map((n) =>
     cluster.fork({
       CLUSTER_WORKER: String(n),
-      PHARGUS_COMMIT: n <= 2 ? CLUSTER_COMMIT_A : CLUSTER_COMMIT_B,
+      PHARN_NODE_DIAGNOSTICS_COMMIT: n <= 2 ? CLUSTER_COMMIT_A : CLUSTER_COMMIT_B,
     }),
   );
   // Once: with no listener left, the channel does not keep the primary alive, so it exits 0 after its
@@ -36,7 +36,7 @@ function runPrimary() {
 async function runWorker(n) {
   process.on('message', crash);
   // The agent has started once captureError has somewhere to write.
-  while (typeof globalThis[Symbol.for('phargus.captureError')] !== 'function') {
+  while (typeof globalThis[Symbol.for('pharn-node-diagnostics.captureError')] !== 'function') {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   let served = 0;

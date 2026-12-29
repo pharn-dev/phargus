@@ -6,7 +6,7 @@ import { MAX_ERROR_STRING_LENGTH, parseFrame } from './error-record.js';
  * Maps an error's frames to source positions (CORE-523). The collector calls it once per error with
  * the frames it kept and expects as many frames back, in order, each with `inApp` set, `path` only
  * on an in-app frame and `unmapped: true` on a frame left at its built position.
- * `createErrorFrameSymbolizer(...).symbolize` from `@pharn-dev/phargus/analyzer` is one, run on a
+ * `createErrorFrameSymbolizer(...).symbolize` from `pharn-node-diagnostics/analyzer` is one, run on a
  * Worker Thread.
  */
 export type SymbolizeErrorFrames = (frames: readonly ErrorFrame[]) => Promise<ErrorFrame[]>;

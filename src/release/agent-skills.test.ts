@@ -5,7 +5,7 @@ import { repoRoot } from '../../test/support.js';
 
 // CORE-1244: a stale local copy of the old pharn-ci installer in .agents/skills/ could not see the
 // pharn-dev/pharn-guard step in ci.yml and could add a second one. The skills in .agents/skills/ are
-// the ones skills-lock.json pins and .claude/skills/ links, and the workflows hold one Pharn Guard
+// the ones skills-lock.json pins, plus this repository's own, and .claude/skills/ links them, and the workflows hold one Pharn Guard
 // step, whichever of the tool's three names it uses.
 
 /** A `uses:` line naming the Action as pharn-guard, or as pharn-gate or pharn-ci from before the renames. */
@@ -21,15 +21,21 @@ function entries(dir: string): string[] {
 const lock = JSON.parse(readFileSync(join(repoRoot, 'skills-lock.json'), 'utf8')) as {
   skills: Record<string, unknown>;
 };
-const pinned = Object.keys(lock.skills).sort();
+/** Skills this repository keeps itself, with no upstream to pin. */
+const OWN_SKILLS = ['diagnose', 'memory', 'rules', 'setup', 'verify'].map(
+  (name) => `pharn-node-diagnostics-${name}`,
+);
+const expected = [...Object.keys(lock.skills), ...OWN_SKILLS].sort();
 
 describe('agent skills and the Pharn Guard step (CORE-1244)', () => {
-  it('.agents/skills/ holds the skills skills-lock.json pins, each linked from .claude/skills/', () => {
+  it('.agents/skills/ holds the pinned skills and our own, each linked from .claude/skills/', () => {
     const installed = entries('.agents/skills');
-    const notPinned = installed.filter((name) => !pinned.includes(name));
-    expect(notPinned, 'not in skills-lock.json: delete these local copies').toEqual([]);
-    expect(installed).toEqual(pinned);
-    expect(entries('.claude/skills')).toEqual(pinned);
+    const unexpected = installed.filter((name) => !expected.includes(name));
+    expect(unexpected, 'not in skills-lock.json or OWN_SKILLS: delete these local copies').toEqual(
+      [],
+    );
+    expect(installed).toEqual(expected);
+    expect(entries('.claude/skills')).toEqual(expected);
   });
 
   it('the workflows run one Pharn Guard step, as pharn-dev/pharn-guard in ci.yml', () => {

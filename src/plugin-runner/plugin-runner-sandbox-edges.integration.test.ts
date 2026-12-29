@@ -18,7 +18,7 @@ const MIB = 1024 * 1024;
 let dir: string;
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'phargus-sandbox-edges-'));
+  dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-sandbox-edges-'));
 });
 
 afterAll(async () => {
@@ -167,7 +167,7 @@ describe('sandbox child on its own', { timeout: 15_000 }, () => {
     const stderr = text(child.stderr);
     await once(child, 'message');
     child.disconnect();
-    expect(await stderr).not.toContain('phargus sandbox:');
+    expect(await stderr).not.toContain('pharn-node-diagnostics sandbox:');
   });
 
   // On Windows a signal ends the process whatever it handles.

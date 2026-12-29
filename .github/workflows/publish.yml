@@ -14,7 +14,7 @@ name: publish
 #
 # Auth = npm Trusted Publishing (OIDC), configured on npmjs.com for this workflow (publish.yml) and
 # the environment `npm-publish`. No secrets or tokens appear in this workflow. The first publish of
-# the package name was manual (docs/RELEASING.md).
+# a package name is manual (docs/RELEASING.md).
 #
 # The job split is the point. Any step in a job that holds `id-token: write` can request the OIDC
 # token npm trades for publish rights, so no job that installs dev dependencies or runs the gates
@@ -185,7 +185,7 @@ jobs:
       - name: Registry check
         id: registry
         env:
-          VERSION_URL: https://registry.npmjs.org/@pharn-dev%2fphargus/${{ needs.gate.outputs.version }}
+          VERSION_URL: https://registry.npmjs.org/pharn-node-diagnostics/${{ needs.gate.outputs.version }}
         run: |
           node --input-type=module -e '
             import { appendFileSync } from "node:fs";

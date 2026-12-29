@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseServeArgs, UsageError } from './args.js';
 
-describe('phargus serve: token length', () => {
+describe('pharn-node-diagnostics serve: token length', () => {
   it('rejects a short --token off loopback as a usage error without echoing the value', () => {
     let caught: unknown;
     try {
@@ -16,16 +16,18 @@ describe('phargus serve: token length', () => {
     expect((caught as Error).message).not.toContain('secret-short');
   });
 
-  it('rejects a short PHARGUS_TOKEN off loopback and names PHARGUS_TOKEN, not --token', () => {
+  it('rejects a short PHARN_NODE_DIAGNOSTICS_TOKEN off loopback and names PHARN_NODE_DIAGNOSTICS_TOKEN, not --token', () => {
     let caught: unknown;
     try {
-      parseServeArgs(['serve', '--host', '0.0.0.0'], { PHARGUS_TOKEN: 'secret-short' });
+      parseServeArgs(['serve', '--host', '0.0.0.0'], {
+        PHARN_NODE_DIAGNOSTICS_TOKEN: 'secret-short',
+      });
     } catch (error) {
       caught = error;
     }
     expect(caught).toBeInstanceOf(UsageError);
     expect((caught as UsageError).exitCode).toBe(2);
-    expect((caught as Error).message).toContain('PHARGUS_TOKEN');
+    expect((caught as Error).message).toContain('PHARN_NODE_DIAGNOSTICS_TOKEN');
     expect((caught as Error).message).not.toContain('--token');
     expect((caught as Error).message).toContain('16 characters');
     expect((caught as Error).message).not.toContain('secret-short');
@@ -35,14 +37,14 @@ describe('phargus serve: token length', () => {
     let caught: unknown;
     try {
       parseServeArgs(['serve', '--allowed-host', 'dash.internal'], {
-        PHARGUS_TOKEN: 'secret-short',
+        PHARN_NODE_DIAGNOSTICS_TOKEN: 'secret-short',
       });
     } catch (error) {
       caught = error;
     }
     expect(caught).toBeInstanceOf(UsageError);
     expect((caught as UsageError).exitCode).toBe(2);
-    expect((caught as Error).message).toContain('PHARGUS_TOKEN');
+    expect((caught as Error).message).toContain('PHARN_NODE_DIAGNOSTICS_TOKEN');
     expect((caught as Error).message).toContain('16 characters');
     expect((caught as Error).message).not.toContain('secret-short');
     expect(() =>

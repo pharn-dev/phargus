@@ -101,7 +101,7 @@ export const APP_SCRIPT: string =
   }
 
   function init() {
-    var meta = document.querySelector('meta[name="phargus-events"]');
+    var meta = document.querySelector('meta[name="pharn-node-diagnostics-events"]');
     var statusEl = document.getElementById('status');
     var commitEl = document.getElementById('commit');
     var droppedEl = document.getElementById('dropped');
@@ -160,7 +160,7 @@ export const APP_SCRIPT: string =
       !rangeToEl ||
       !rangeResetEl
     ) {
-      console.error('phargus dashboard: the page is missing an expected element');
+      console.error('pharn-node-diagnostics dashboard: the page is missing an expected element');
       if (statusEl) {
         statusEl.textContent = 'error: the page is incomplete';
         statusEl.className = 'status-error';
@@ -600,7 +600,7 @@ export const APP_SCRIPT: string =
           if (request.signal.aborted) {
             return;
           }
-          console.error('phargus dashboard: loading older windows failed', error);
+          console.error('pharn-node-diagnostics dashboard: loading older windows failed', error);
           loadOlderStatusEl.textContent = 'Could not load older windows: ' + error.message;
         })
         .then(function () {
@@ -932,7 +932,7 @@ export const APP_SCRIPT: string =
           renderWaterfall(buildWaterfall(spans, MAX_TRACES));
         }
       } catch (error) {
-        console.error('phargus dashboard: render failed', error);
+        console.error('pharn-node-diagnostics dashboard: render failed', error);
         setStatus('error: render failed', 'error');
       }
     }
@@ -1018,7 +1018,7 @@ export const APP_SCRIPT: string =
           addAlert(payload);
         }
       } catch (error) {
-        console.error('phargus dashboard: bad ' + parsed.event + ' event', error);
+        console.error('pharn-node-diagnostics dashboard: bad ' + parsed.event + ' event', error);
         setStatus('error: bad ' + parsed.event + ' event', 'error');
       }
     }
@@ -1036,7 +1036,7 @@ export const APP_SCRIPT: string =
 
     function onDisconnect(error) {
       if (error) {
-        console.error('phargus dashboard: stream error', error);
+        console.error('pharn-node-diagnostics dashboard: stream error', error);
       }
       connected = false;
       stale = false;

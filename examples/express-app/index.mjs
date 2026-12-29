@@ -1,5 +1,5 @@
-import { createCollector, createNdjsonDecoder } from '@pharn-dev/phargus/collector';
-import { createDashboardServer } from '@pharn-dev/phargus/dashboard';
+import { createCollector, createNdjsonDecoder } from 'pharn-node-diagnostics/collector';
+import { createDashboardServer } from 'pharn-node-diagnostics/dashboard';
 import { fork } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
@@ -88,8 +88,9 @@ async function main() {
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     env: {
       ...process.env,
-      PHARGUS_OUTPUT: 'stdout',
-      PHARGUS_INTERVAL_MS: process.env.PHARGUS_INTERVAL_MS ?? DEFAULT_INTERVAL_MS,
+      PHARN_NODE_DIAGNOSTICS_OUTPUT: 'stdout',
+      PHARN_NODE_DIAGNOSTICS_INTERVAL_MS:
+        process.env.PHARN_NODE_DIAGNOSTICS_INTERVAL_MS ?? DEFAULT_INTERVAL_MS,
       APP_PORT: String(appPort),
     },
   });

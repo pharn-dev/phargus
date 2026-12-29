@@ -25,10 +25,10 @@ import { createPharnSender, type PharnSender } from './sender.js';
 // Importing this file starts nothing: no sampler, no request tracing, no timer.
 
 export { PHARN_KEY_VARIABLE, PHARN_PREVIEW_KEY_VARIABLE };
-/** The intake address, for a test intake, as `phargus serve` reads it. */
-export const PHARN_URL_VARIABLE = 'PHARGUS_PHARN_URL';
-/** The version of the body, as `phargus serve` reads it. */
-export const PHARN_SCHEMA_VERSION_VARIABLE = 'PHARGUS_PHARN_SCHEMA_VERSION';
+/** The intake address, for a test intake, as `pharn-node-diagnostics serve` reads it. */
+export const PHARN_URL_VARIABLE = 'PHARN_NODE_DIAGNOSTICS_PHARN_URL';
+/** The version of the body, as `pharn-node-diagnostics serve` reads it. */
+export const PHARN_SCHEMA_VERSION_VARIABLE = 'PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION';
 
 /** How long counts wait for an error send before a counted request sends them on their own, in ms. */
 export const COUNT_FLUSH_MS = 60_000;
@@ -62,7 +62,7 @@ const REQUEST_CONTEXT = Symbol.for('@vercel/request-context');
  * Where the instance's state lives: on `globalThis`, because a bundler can give `instrumentation.ts`
  * and each route their own copy of this module, and the ESM and CJS builds are two copies as well.
  */
-const SHARED_STATE = Symbol.for('phargus.pharn.inProcess');
+const SHARED_STATE = Symbol.for('pharn-node-diagnostics.pharn.inProcess');
 
 /** How often an error was seen and when, in epoch ms. */
 type Seen = Pick<PharnGroupInput, 'count' | 'firstSeen' | 'lastSeen'>;
@@ -107,23 +107,23 @@ type LinkGlobal = {
 
 /** The options every in-process reporter takes: where to send, with which key, and how to fail. */
 export type InProcessOptions = {
-  /** The key from pharn.dev. Default: `PHARGUS_PHARN_KEY`. Without a key nothing is sent. */
+  /** The key from pharn.dev. Default: `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`. Without a key nothing is sent. */
   key?: string;
   /**
    * The key used where `VERCEL_ENV` is set and is not `production` (a preview or development
-   * deployment). Default: `PHARGUS_PHARN_PREVIEW_KEY`. Without it nothing is sent there: a preview
+   * deployment). Default: `PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY`. Without it nothing is sent there: a preview
    * runs a commit that CI did not test, and its errors belong in their own environment on pharn.dev.
    */
   previewKey?: string;
-  /** The intake. Default: `PHARGUS_PHARN_URL`, else `DEFAULT_PHARN_URL`. */
+  /** The intake. Default: `PHARN_NODE_DIAGNOSTICS_PHARN_URL`, else `DEFAULT_PHARN_URL`. */
   url?: string;
   /** Per-request timeout in ms (default 5000). */
   timeoutMs?: number;
-  /** The version of the body, 1 or 2. Default: `PHARGUS_PHARN_SCHEMA_VERSION`, else 1. */
+  /** The version of the body, 1 or 2. Default: `PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION`, else 1. */
   schemaVersion?: PharnSchemaVersion;
   /**
    * The environment the key, address, schema version, commit, `VERCEL_ENV` and
-   * `PHARGUS_REPO_SUBDIR` are read from (default `process.env`).
+   * `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR` are read from (default `process.env`).
    */
   env?: Readonly<Record<string, string | undefined>>;
   /**

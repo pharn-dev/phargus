@@ -113,7 +113,7 @@ function isPosition(value: number): boolean {
 
 /**
  * Maps error frames to source positions in the calling process, for a serverless function where
- * there is no worker pool and no `phargus serve` (CORE-550): each frame through the source map its
+ * there is no worker pool and no `pharn-node-diagnostics serve` (CORE-550): each frame through the source map its
  * built file names (for Next.js, the `.map` next to the server chunk), each built file read once.
  * The result is the same as `createErrorFrameSymbolizer`'s, in order: a mapped frame names its
  * source file, line and column, with `inApp` and a repository-relative `path`; a frame that cannot

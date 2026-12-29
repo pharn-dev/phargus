@@ -4,10 +4,10 @@ import { parseServeArgs, UsageError } from './args.js';
 import { DEFAULT_OBSERVATORY_URL, parseOtlpHeaders, type OtlpDestination } from './otlp-options.js';
 import { USAGE } from './usage.js';
 
-// CORE-1128: where `phargus serve` sends OTLP, from its flags and environment. Nothing is sent
+// CORE-1128: where `pharn-node-diagnostics serve` sends OTLP, from its flags and environment. Nothing is sent
 // without an endpoint or the observatory opt-in, and no message quotes a value.
 
-const KEY = { PHARGUS_PHARN_KEY: 'test-key' };
+const KEY = { PHARN_NODE_DIAGNOSTICS_PHARN_KEY: 'test-key' };
 
 function otlp(
   flags: readonly string[] = [],
@@ -28,13 +28,19 @@ function refusal(flags: readonly string[], env: NodeJS.ProcessEnv = {}): string 
   throw new Error('expected a usage error');
 }
 
-describe('phargus serve: OTLP is off by default', () => {
+describe('pharn-node-diagnostics serve: OTLP is off by default', () => {
   it.each<[string, NodeJS.ProcessEnv]>([
     ['nothing set', {}],
     ['the pharn.dev key alone', KEY],
-    ['the key and an observatory address', { ...KEY, PHARGUS_OBSERVATORY_URL: 'http://[::1]/' }],
+    [
+      'the key and an observatory address',
+      { ...KEY, PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: 'http://[::1]/' },
+    ],
     ['headers alone', { OTEL_EXPORTER_OTLP_HEADERS: 'a=b' }],
-    ['empty variables', { OTEL_EXPORTER_OTLP_ENDPOINT: '', PHARGUS_OBSERVATORY: '' }],
+    [
+      'empty variables',
+      { OTEL_EXPORTER_OTLP_ENDPOINT: '', PHARN_NODE_DIAGNOSTICS_OBSERVATORY: '' },
+    ],
     [
       'the variables for one signal',
       {
@@ -42,14 +48,17 @@ describe('phargus serve: OTLP is off by default', () => {
         OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: 'http://h:4318/v1/traces',
       },
     ],
-    ['PHARGUS_OBSERVATORY=0', { ...KEY, PHARGUS_OBSERVATORY: '0' }],
-    ['PHARGUS_OBSERVATORY=false', { ...KEY, PHARGUS_OBSERVATORY: 'false' }],
+    ['PHARN_NODE_DIAGNOSTICS_OBSERVATORY=0', { ...KEY, PHARN_NODE_DIAGNOSTICS_OBSERVATORY: '0' }],
+    [
+      'PHARN_NODE_DIAGNOSTICS_OBSERVATORY=false',
+      { ...KEY, PHARN_NODE_DIAGNOSTICS_OBSERVATORY: 'false' },
+    ],
   ])('with %s', (_what, env) => {
     expect(otlp([], env)).toBeUndefined();
   });
 });
 
-describe('phargus serve: an OTLP endpoint', () => {
+describe('pharn-node-diagnostics serve: an OTLP endpoint', () => {
   it('comes from the flag, else from the variable', () => {
     const env = { OTEL_EXPORTER_OTLP_ENDPOINT: 'http://variable:4318' };
     expect(otlp([], env)).toMatchObject({
@@ -97,7 +106,7 @@ describe('phargus serve: an OTLP endpoint', () => {
   );
 });
 
-describe('phargus serve: the observatory opt-in', () => {
+describe('pharn-node-diagnostics serve: the observatory opt-in', () => {
   it('sends to pharn.dev with the key', () => {
     const address = new URL(DEFAULT_OBSERVATORY_URL);
     // The path is provisional (decision 0003); the scheme and the host are not.
@@ -114,31 +123,36 @@ describe('phargus serve: the observatory opt-in', () => {
     });
   });
 
-  it.each(['1', 'true'])('is on with PHARGUS_OBSERVATORY=%s', (value) => {
-    expect(otlp([], { ...KEY, PHARGUS_OBSERVATORY: value })).toMatchObject({
+  it.each(['1', 'true'])('is on with PHARN_NODE_DIAGNOSTICS_OBSERVATORY=%s', (value) => {
+    expect(otlp([], { ...KEY, PHARN_NODE_DIAGNOSTICS_OBSERVATORY: value })).toMatchObject({
       kind: 'observatory',
-      source: 'PHARGUS_OBSERVATORY',
+      source: 'PHARN_NODE_DIAGNOSTICS_OBSERVATORY',
     });
   });
 
   it('refuses any other value without quoting it', () => {
-    expect(refusal([], { ...KEY, PHARGUS_OBSERVATORY: 'pasted' })).toBe(
-      'PHARGUS_OBSERVATORY must be 1, true, 0 or false',
+    expect(refusal([], { ...KEY, PHARN_NODE_DIAGNOSTICS_OBSERVATORY: 'pasted' })).toBe(
+      'PHARN_NODE_DIAGNOSTICS_OBSERVATORY must be 1, true, 0 or false',
     );
   });
 
   it('needs the key', () => {
     expect(refusal(['--otlp-observatory'])).toBe(
-      '--otlp-observatory needs a pharn.dev key: set PHARGUS_PHARN_KEY',
+      '--otlp-observatory needs a pharn.dev key: set PHARN_NODE_DIAGNOSTICS_PHARN_KEY',
     );
-    expect(refusal([], { PHARGUS_OBSERVATORY: '1', PHARGUS_PHARN_KEY: '' })).toBe(
-      'PHARGUS_OBSERVATORY needs a pharn.dev key: set PHARGUS_PHARN_KEY',
+    expect(
+      refusal([], {
+        PHARN_NODE_DIAGNOSTICS_OBSERVATORY: '1',
+        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: '',
+      }),
+    ).toBe(
+      'PHARN_NODE_DIAGNOSTICS_OBSERVATORY needs a pharn.dev key: set PHARN_NODE_DIAGNOSTICS_PHARN_KEY',
     );
   });
 
   it('takes another https: address, or http: to a loopback host', () => {
     const origin = (url: string): string | undefined =>
-      otlp(['--otlp-observatory'], { ...KEY, PHARGUS_OBSERVATORY_URL: url })?.origin;
+      otlp(['--otlp-observatory'], { ...KEY, PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: url })?.origin;
     expect(origin('https://intake.example/otlp')).toBe('https://intake.example');
     expect(origin('http://127.0.0.1:9/otlp')).toBe('http://127.0.0.1:9');
     expect(origin('')).toBe(new URL(DEFAULT_OBSERVATORY_URL).origin);
@@ -147,8 +161,10 @@ describe('phargus serve: the observatory opt-in', () => {
   it.each(['http://intake.example/', 'https://user:pasted@intake.example/', 'pasted'])(
     'refuses the address %s without quoting it',
     (url) => {
-      expect(refusal(['--otlp-observatory'], { ...KEY, PHARGUS_OBSERVATORY_URL: url })).toBe(
-        'PHARGUS_OBSERVATORY_URL must be https:, or http: to a loopback host, without a username or password',
+      expect(
+        refusal(['--otlp-observatory'], { ...KEY, PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: url }),
+      ).toBe(
+        'PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL must be https:, or http: to a loopback host, without a username or password',
       );
     },
   );
@@ -191,10 +207,10 @@ describe('phargus serve: the observatory opt-in', () => {
       `--otlp-endpoint and --otlp-observatory ${TOGETHER}`,
     ],
     ...['1', 'true'].map((value): [string, readonly string[], NodeJS.ProcessEnv, string] => [
-      `PHARGUS_OBSERVATORY=${value}`,
+      `PHARN_NODE_DIAGNOSTICS_OBSERVATORY=${value}`,
       [],
-      { PHARGUS_OBSERVATORY: value },
-      `--otlp-endpoint and PHARGUS_OBSERVATORY ${TOGETHER}; set PHARGUS_OBSERVATORY=0 to turn the observatory off for this run`,
+      { PHARN_NODE_DIAGNOSTICS_OBSERVATORY: value },
+      `--otlp-endpoint and PHARN_NODE_DIAGNOSTICS_OBSERVATORY ${TOGETHER}; set PHARN_NODE_DIAGNOSTICS_OBSERVATORY=0 to turn the observatory off for this run`,
     ]),
   ])(
     'is refused next to --otlp-endpoint: %s, with or without the key',
@@ -205,8 +221,8 @@ describe('phargus serve: the observatory opt-in', () => {
     },
   );
 
-  it('leaves --otlp-endpoint alone with PHARGUS_OBSERVATORY=0', () => {
-    const env = { ...KEY, PHARGUS_OBSERVATORY: '0' };
+  it('leaves --otlp-endpoint alone with PHARN_NODE_DIAGNOSTICS_OBSERVATORY=0', () => {
+    const env = { ...KEY, PHARN_NODE_DIAGNOSTICS_OBSERVATORY: '0' };
     expect(otlp(['--otlp-endpoint', 'http://h'], env)).toMatchObject({
       kind: 'endpoint',
       source: '--otlp-endpoint',
@@ -249,13 +265,13 @@ describe('the help', () => {
   it.each([
     '--otlp-endpoint <url>',
     '--otlp-observatory',
-    'PHARGUS_OBSERVATORY ',
-    'PHARGUS_OBSERVATORY_URL',
+    'PHARN_NODE_DIAGNOSTICS_OBSERVATORY ',
+    'PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL',
     'OTEL_EXPORTER_OTLP_ENDPOINT',
     'OTEL_EXPORTER_OTLP_HEADERS',
     'otlp.sent',
     'otlp.dropped',
-    'PHARGUS_PHARN_PREVIEW_KEY',
+    'PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY',
     '(OTEL_EXPORTER_OTLP_ENDPOINT=)',
     'or with --otlp-endpoint',
     'accepted whole',

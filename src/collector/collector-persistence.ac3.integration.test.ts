@@ -25,7 +25,7 @@ describe('collector persistence — AC-3', () => {
   it('AC-3: compacts the file to a contiguous tail of windows past maxBytes, counts and warns about append errors without rejecting, and validates path and maxBytes', async () => {
     const collectorModule = (await import('./index.js')) as unknown as CollectorModule;
 
-    const dir = await mkdtemp(join(tmpdir(), 'phargus-persist-ac3-'));
+    const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-persist-ac3-'));
     try {
       // Compaction past a small maxBytes.
       const path = join(dir, 'windows.ndjson');
@@ -72,7 +72,9 @@ describe('collector persistence — AC-3', () => {
         expect(failing.windows.snapshot()).toHaveLength(2);
         expect(failing.persistence?.failed).toBeGreaterThan(0);
         expect(
-          warn.mock.calls.filter((call) => String(call[1]) === 'PhargusPersistenceWarning'),
+          warn.mock.calls.filter(
+            (call) => String(call[1]) === 'PharnNodeDiagnosticsPersistenceWarning',
+          ),
         ).toHaveLength(1);
       } finally {
         warn.mockRestore();

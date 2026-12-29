@@ -202,7 +202,7 @@ describe('the pharn.dev payload is built from an allow-list', () => {
       traceId: '0123456789abcdef0123456789abcdef',
       includeMessage: true,
     });
-    // The record keeps the message locally (PHARGUS_ERROR_MESSAGES=1); the payload never does.
+    // The record keeps the message locally (PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES=1); the payload never does.
     expect(record.message).toContain('/users/42');
     const symbolized = {
       ...record,
@@ -347,7 +347,7 @@ describe('the version 2 body (CORE-1129)', () => {
     expect(v2).toMatchObject({
       schemaVersion: 2,
       batchId: BATCH_ID,
-      sdk: { name: 'phargus', version: SDK_VERSION },
+      sdk: { name: 'pharn-node-diagnostics', version: SDK_VERSION },
       runtime: { name: 'node', version: '22.18.0' },
     });
   });
@@ -382,9 +382,9 @@ describe('the version 2 body (CORE-1129)', () => {
       without,
       { ...v2, batchId: BATCH_ID.toUpperCase().replace('0', 'A') },
       { ...v2, batchId: 'alice@example.com' },
-      { ...v2, sdk: { name: 'phargus' } },
+      { ...v2, sdk: { name: 'pharn-node-diagnostics' } },
       { ...v2, sdk: { name: 'has space', version: '1.2.3' } },
-      { ...v2, sdk: { name: 'phargus', version: '1.2.3', host: 'web-1' } },
+      { ...v2, sdk: { name: 'pharn-node-diagnostics', version: '1.2.3', host: 'web-1' } },
       { ...v2, runtime: { name: 'node', version: 'v22.18.0' } },
       { ...v2, host: 'web-1' },
       { ...v2, schemaVersion: 1 },

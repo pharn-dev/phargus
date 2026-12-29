@@ -4,7 +4,7 @@ import type { RouteSource } from './context.js';
 
 // On globalThis, so an integration loaded through the other module format (`require` next to an
 // `import`) reaches the agent the first copy started, as `captureError` does.
-const SINK_KEY = Symbol.for('phargus.recordRoute');
+const SINK_KEY = Symbol.for('pharn-node-diagnostics.recordRoute');
 
 type Sink = (request: object | undefined, source: RouteSource) => void;
 type SinkGlobal = { [SINK_KEY]?: Sink };

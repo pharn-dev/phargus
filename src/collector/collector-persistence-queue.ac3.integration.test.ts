@@ -101,7 +101,7 @@ describe('collector persistence queue — AC-3', () => {
   it('AC-3: a failing append never rejects consume(): every window still reaches the ring and the subscribers, each failure is counted, one warning is emitted, and no rejection is unhandled', async () => {
     const collectorModule = (await import('./index.js')) as unknown as CollectorModule;
 
-    const dir = await mkdtemp(join(tmpdir(), 'phargus-persist-queue-ac3-'));
+    const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-persist-queue-ac3-'));
     const path = join(dir, 'windows.ndjson');
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown): void => {
@@ -137,7 +137,7 @@ describe('collector persistence queue — AC-3', () => {
       expect(failed).toBe(4);
       expect(collector.persistence?.dropped).toBe(0);
       const persistenceWarnings = warn.mock.calls.filter(
-        (call) => String(call[1]) === 'PhargusPersistenceWarning',
+        (call) => String(call[1]) === 'PharnNodeDiagnosticsPersistenceWarning',
       );
       expect(persistenceWarnings).toHaveLength(1);
       expect(String(persistenceWarnings[0]?.[0])).toContain(appendError.message);

@@ -41,7 +41,9 @@ async function writeBuilt(dir: string, name: string, map: string): Promise<Stack
 
 describe('symbolizer default roots: roots: null opts into unconfined reads', () => {
   it('AC-3: maps a frame outside the working directory and reports a malformed map there, with roots: null', async () => {
-    const outside = await realpath(await mkdtemp(join(tmpdir(), 'phargus-default-roots-ac3-')));
+    const outside = await realpath(
+      await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-default-roots-ac3-')),
+    );
     try {
       const goodFrame = await writeBuilt(outside, 'good.js', validMap('good.js', 'good.ts'));
       const badFrame = await writeBuilt(outside, 'bad.js', 'this is { not json');

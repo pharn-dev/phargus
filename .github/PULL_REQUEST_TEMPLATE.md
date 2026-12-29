@@ -1,5 +1,5 @@
 <!--
-Thanks for contributing to Phargus! Please read CONTRIBUTING.md and CLAUDE.md first.
+Thanks for contributing to Pharn Node Diagnostics! Please read CONTRIBUTING.md and CLAUDE.md first.
 Keep one logical change per PR. The PR title must be a Conventional Commit
 (feat: / fix: / docs: / chore: ...) — PRs are squash-merged and the title becomes the commit
 message on main. User-visible changes also get a line under "Unreleased" in CHANGELOG.md.

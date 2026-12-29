@@ -25,7 +25,7 @@ function makeWindow(start: number, site?: string): AggregatedWindow {
 }
 
 function newStore(maxBytes = 1_000_000, capacity = 4): WindowStore {
-  const path = join(tempDir('phargus-read-before-'), 'windows.ndjson');
+  const path = join(tempDir('pharn-node-diagnostics-read-before-'), 'windows.ndjson');
   return createWindowStore({ path, maxBytes, capacity });
 }
 
@@ -109,7 +109,7 @@ describe('window store — readBefore', () => {
   });
 
   it('rejects when the path cannot be read', async () => {
-    const path = tempDir('phargus-read-before-dir-');
+    const path = tempDir('pharn-node-diagnostics-read-before-dir-');
     const store = createWindowStore({ path, maxBytes: 1000, capacity: 4 });
     await expect(store.readBefore(1000, 10)).rejects.toMatchObject({ code: 'EISDIR' });
   });

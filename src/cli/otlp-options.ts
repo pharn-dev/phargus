@@ -14,13 +14,13 @@ const ENDPOINT_FLAG = '--otlp-endpoint';
 const ENDPOINT_VARIABLE = 'OTEL_EXPORTER_OTLP_ENDPOINT';
 const HEADERS_VARIABLE = 'OTEL_EXPORTER_OTLP_HEADERS';
 const OBSERVATORY_FLAG = '--otlp-observatory';
-const OBSERVATORY_VARIABLE = 'PHARGUS_OBSERVATORY';
-const OBSERVATORY_URL_VARIABLE = 'PHARGUS_OBSERVATORY_URL';
-const MESSAGES_VARIABLE = 'PHARGUS_PHARN_MESSAGES';
-const CONTENT_URL_VARIABLE = 'PHARGUS_PHARN_CONTENT_URL';
-const PHARN_URL_VARIABLE = 'PHARGUS_PHARN_URL';
+const OBSERVATORY_VARIABLE = 'PHARN_NODE_DIAGNOSTICS_OBSERVATORY';
+const OBSERVATORY_URL_VARIABLE = 'PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL';
+const MESSAGES_VARIABLE = 'PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES';
+const CONTENT_URL_VARIABLE = 'PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL';
+const PHARN_URL_VARIABLE = 'PHARN_NODE_DIAGNOSTICS_PHARN_URL';
 
-/** The one place `phargus serve` sends OTLP to. */
+/** The one place `pharn-node-diagnostics serve` sends OTLP to. */
 export type OtlpDestination = {
   /** A backend the operator named, or the pharn.dev observatory (metadata only, with the key). */
   kind: 'endpoint' | 'observatory';
@@ -88,8 +88,8 @@ function parseSwitch(name: string, value: string | undefined): boolean {
 }
 
 /**
- * Where `phargus serve` posts redacted error messages (CORE-1136), or undefined (nowhere) unless
- * `PHARGUS_PHARN_MESSAGES` is on: an address alone turns nothing on. The switch needs a pharn.dev key
+ * Where `pharn-node-diagnostics serve` posts redacted error messages (CORE-1136), or undefined (nowhere) unless
+ * `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` is on: an address alone turns nothing on. The switch needs a pharn.dev key
  * and an address, which has no default. It must not be the address error groups go to. Throws a
  * UsageError that names the setting, never its value.
  */
@@ -105,7 +105,7 @@ export function resolveContentUrl(env: NodeJS.ProcessEnv): string | undefined {
     );
   }
   for (const address of [DEFAULT_PHARN_URL, env[PHARN_URL_VARIABLE] ?? '']) {
-    // A bad PHARGUS_PHARN_URL is refused later, by the link itself.
+    // A bad PHARN_NODE_DIAGNOSTICS_PHARN_URL is refused later, by the link itself.
     const errors = parseUrl(address);
     if (errors !== undefined && isSameEndpoint(url, errors)) {
       throw new UsageError(
@@ -117,7 +117,7 @@ export function resolveContentUrl(env: NodeJS.ProcessEnv): string | undefined {
 }
 
 /**
- * Where `phargus serve` sends OTLP, or undefined (nowhere) without an endpoint or the observatory
+ * Where `pharn-node-diagnostics serve` sends OTLP, or undefined (nowhere) without an endpoint or the observatory
  * opt-in: a pharn.dev key alone turns nothing on. One destination: `--otlp-endpoint` next to the
  * opt-in is refused, before the key is looked for. The opt-in wins over
  * `OTEL_EXPORTER_OTLP_ENDPOINT`, and then neither that address nor `OTEL_EXPORTER_OTLP_HEADERS` is

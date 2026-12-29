@@ -19,7 +19,9 @@ it.each(['esm', 'cjs'])('the %s build carries the version of package.json', (for
     unknown
   >;
   expect(sdk['SDK_VERSION']).toBe(manifest.version);
-  expect(sdk['USER_AGENT']).toBe(`phargus/${manifest.version} node/${process.versions.node}`);
+  expect(sdk['USER_AGENT']).toBe(
+    `pharn-node-diagnostics/${manifest.version} node/${process.versions.node}`,
+  );
 });
 
 it('the package has no runtime dependencies', () => {

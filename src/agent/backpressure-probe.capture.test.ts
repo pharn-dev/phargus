@@ -139,7 +139,7 @@ describe('backpressure probe — stack captures per window (CORE-359)', () => {
     expect(heldStream(Hostile).write('x')).toBe(false);
 
     const [warning] = (await warned) as [Error];
-    expect(warning.name).toBe('PhargusBackpressureWarning');
+    expect(warning.name).toBe('PharnNodeDiagnosticsBackpressureWarning');
     expect(warning.message).toContain('observer failed: no name');
   });
 });

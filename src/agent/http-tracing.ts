@@ -48,7 +48,10 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function warn(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
-  process.emitWarning(`http tracing handler failed: ${message}`, 'PhargusTracingWarning');
+  process.emitWarning(
+    `http tracing handler failed: ${message}`,
+    'PharnNodeDiagnosticsTracingWarning',
+  );
 }
 
 function headerValue(headers: unknown): string | string[] | undefined {
@@ -193,7 +196,7 @@ export function setRequestRoute(request: object | undefined, source: RouteSource
 //
 // The wrappers are installed once, by the first `enable()`, and never removed. While tracing is
 // disabled they are inert: they call the next `emit` with the same `this` and arguments and return
-// its result, so a wrapper someone installs on top keeps working. One copy of Phargus patches: the
+// its result, so a wrapper someone installs on top keeps working. One copy of Pharn Node Diagnostics patches: the
 // agent starts once per process (`auto-start.ts`), and only the agent enables tracing.
 
 type Emit = (this: unknown, event: string | symbol, ...args: unknown[]) => boolean;

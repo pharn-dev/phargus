@@ -38,11 +38,11 @@ export type ExpressApp = {
 };
 
 /**
- * An Express app in its own directory, built from TypeScript with a source map, with Phargus and
+ * An Express app in its own directory, built from TypeScript with a source map, with Pharn Node Diagnostics and
  * Express in its node_modules. `GET /orders/:id` throws outside Express, so the process crashes.
  */
 export function writeExpressApp(format: 'esm' | 'cjs', firstLine = ''): ExpressApp {
-  const root = realpathSync(tempDir('phargus-observatory-app-'));
+  const root = realpathSync(tempDir('pharn-node-diagnostics-observatory-app-'));
   const source = firstLine === '' ? SOURCE : `${firstLine}\n${SOURCE}`;
   const built = ts.transpileModule(source, {
     fileName: 'server.ts',
@@ -67,10 +67,10 @@ export function writeExpressApp(format: 'esm' | 'cjs', firstLine = ''): ExpressA
     mkdirSync(join(root, dirname(file)), { recursive: true });
     writeFileSync(join(root, file), text);
   }
-  mkdirSync(join(root, 'node_modules', '@pharn-dev'), { recursive: true });
+  mkdirSync(join(root, 'node_modules'), { recursive: true });
   for (const [name, target] of [
     ['express', join(repoRoot, 'node_modules', 'express')],
-    ['@pharn-dev/phargus', repoRoot],
+    ['pharn-node-diagnostics', repoRoot],
   ] as const) {
     symlinkSync(target, join(root, 'node_modules', name), 'junction');
   }

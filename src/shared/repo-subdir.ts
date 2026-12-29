@@ -4,8 +4,8 @@ import type { ErrorFrame } from '../agent/error-record.js';
 // the app, and a receiver looks them up from the root. String work only, no `fs`, `resolve` or
 // `join`: a bundler's file tracer reads those as file access (see src/pharn/next.ts).
 
-/** The app's folder in the repository, as `phargus serve` and `reportNextError` read it. */
-export const REPO_SUBDIR_VARIABLE = 'PHARGUS_REPO_SUBDIR';
+/** The app's folder in the repository, as `pharn-node-diagnostics serve` and `reportNextError` read it. */
+export const REPO_SUBDIR_VARIABLE = 'PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR';
 
 const MAX_LENGTH = 200;
 /** The longest frame path the collector and the pharn.dev payload accept. */

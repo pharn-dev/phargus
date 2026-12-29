@@ -15,7 +15,7 @@ const RATE_WINDOW_MS = 1000;
 
 // On globalThis, so a copy of this module loaded through the other format (`require` next to an
 // `import`) reaches the agent the first copy started.
-const SINK_KEY = Symbol.for('phargus.captureError');
+const SINK_KEY = Symbol.for('pharn-node-diagnostics.captureError');
 
 type Sink = (error: unknown, request?: object) => void;
 type SinkGlobal = { [SINK_KEY]?: Sink };

@@ -14,7 +14,7 @@ export function sleep(ms) {
 }
 
 /**
- * Resolve the built `@pharn-dev/phargus/agent` and `/observatory` entries through the package's own `exports` (self-reference by
+ * Resolve the built `pharn-node-diagnostics/agent` and `/observatory` entries through the package's own `exports` (self-reference by
  * package name), so the harness measures exactly what `--import` of each loads for a user.
  * Throws with a hint when `dist/` has not been built.
  */
@@ -22,11 +22,11 @@ export function resolveAgent() {
   let agentUrl;
   let observatoryUrl;
   try {
-    agentUrl = import.meta.resolve('@pharn-dev/phargus/agent');
-    observatoryUrl = import.meta.resolve('@pharn-dev/phargus/observatory');
+    agentUrl = import.meta.resolve('pharn-node-diagnostics/agent');
+    observatoryUrl = import.meta.resolve('pharn-node-diagnostics/observatory');
   } catch (err) {
     throw new Error(
-      `cannot resolve the built @pharn-dev/phargus entries; run \`npm run build\` first (${describe(err)})`,
+      `cannot resolve the built pharn-node-diagnostics entries; run \`npm run build\` first (${describe(err)})`,
       {
         cause: err,
       },
@@ -44,11 +44,11 @@ export function resolveAgent() {
   return { agentUrl, indexUrl, observatoryUrl };
 }
 
-/** The parent environment without any PHARGUS_* variable (an unknown one disables the agent). */
+/** The parent environment without any PHARN_NODE_DIAGNOSTICS_* variable (an unknown one disables the agent). */
 export function cleanEnv(extra) {
   const env = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (!name.startsWith('PHARGUS_')) env[name] = value;
+    if (!name.startsWith('PHARN_NODE_DIAGNOSTICS_')) env[name] = value;
   }
   return { ...env, ...extra };
 }

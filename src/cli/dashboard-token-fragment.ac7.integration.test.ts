@@ -13,8 +13,8 @@ import {
   type CliRun,
 } from '../../test/support.js';
 
-// AC-7: `phargus serve` with PHARGUS_TOKEN prints the fragment login link with the literal <token>
-// placeholder and the bound port, never the token; `phargus --help` describes the fragment login.
+// AC-7: `pharn-node-diagnostics serve` with PHARN_NODE_DIAGNOSTICS_TOKEN prints the fragment login link with the literal <token>
+// placeholder and the bound port, never the token; `pharn-node-diagnostics --help` describes the fragment login.
 
 const TEST_TIMEOUT_MS = 240_000;
 
@@ -49,13 +49,16 @@ async function waitForStderr(
 
 afterAll(cleanup, 60_000);
 
-describe('phargus serve: the fragment login link', () => {
+describe('pharn-node-diagnostics serve: the fragment login link', () => {
   it(
-    'AC-7: serve --port 0 with PHARGUS_TOKEN prints http://127.0.0.1:<port>/login#token=<token> on stderr with the literal placeholder and never the token, and --help describes --token with /login#token=',
+    'AC-7: serve --port 0 with PHARN_NODE_DIAGNOSTICS_TOKEN prints http://127.0.0.1:<port>/login#token=<token> on stderr with the literal placeholder and never the token, and --help describes --token with /login#token=',
     async () => {
       const token = `ac7-${randomBytes(12).toString('hex')}`;
 
-      const serve = startCli(['serve', '--port', '0'], cliEnv({ PHARGUS_TOKEN: token }));
+      const serve = startCli(
+        ['serve', '--port', '0'],
+        cliEnv({ PHARN_NODE_DIAGNOSTICS_TOKEN: token }),
+      );
       try {
         await waitForStderr(serve, (text) => URL_LINE.test(text), 'the dashboard URL', token);
         const port = Number(URL_LINE.exec(serve.stderr())?.[1]);

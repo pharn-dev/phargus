@@ -65,7 +65,7 @@ describe('repoSubdirPrefixer', () => {
     const { path, warnings } = apply(value);
     expect(path).toBe('app/page.tsx');
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatch(/^PHARGUS_REPO_SUBDIR \(or --repo-subdir\) /);
+    expect(warnings[0]).toMatch(/^PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR \(or --repo-subdir\) /);
     expect(warnings[0]).toContain(JSON.stringify(value.slice(0, 200)));
     expect(warnings[0]).not.toContain('\n');
   });

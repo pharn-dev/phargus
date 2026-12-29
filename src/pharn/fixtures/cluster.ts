@@ -54,7 +54,7 @@ export async function runCluster(
       env: cliEnv({
         CLUSTER_COMMIT_A: COMMIT_A,
         CLUSTER_COMMIT_B: COMMIT_B,
-        PHARGUS_INTERVAL_MS: '100',
+        PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '100',
         ...env,
       }),
       // No stdin: the workers would inherit it, and on Windows a read pending on it in the primary can

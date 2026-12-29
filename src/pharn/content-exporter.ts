@@ -66,7 +66,7 @@ type ContentRecord = {
   resource: { attributes: OtlpKeyValue[] };
   scopeLogs: [
     {
-      scope: { name: 'phargus' };
+      scope: { name: 'pharn-node-diagnostics' };
       logRecords: [
         {
           timeUnixNano: string;
@@ -99,7 +99,7 @@ function toContentRecord(
     resource: { attributes: revisionAttributes([group], 'metadata') },
     scopeLogs: [
       {
-        scope: { name: 'phargus' },
+        scope: { name: 'pharn-node-diagnostics' },
         logRecords: [
           {
             timeUnixNano: msToUnixNano(timestamp),
@@ -108,7 +108,7 @@ function toContentRecord(
             attributes: [
               text('exception.type', group.class),
               text('exception.message', redactMessage(message, key)),
-              text('phargus.error.signature', group.signature),
+              text('pharn_node_diagnostics.error.signature', group.signature),
             ],
           },
         ],

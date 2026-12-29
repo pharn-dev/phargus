@@ -48,7 +48,7 @@ const REMOVED_RUNTIME = [
   'createBackpressureProbe',
   'loadAgentConfig',
   'defaultAgentConfig',
-  'PhargusConfigError',
+  'PharnNodeDiagnosticsConfigError',
   'assertPermission',
   'checkPermission',
   'isPermissionModelEnabled',
@@ -64,7 +64,7 @@ const REMOVED_TYPES = [
   'HttpTracingOptions',
   'SpanDrain',
   'WindowAggregatorOptions',
-  'PhargusAgentPlaceholder',
+  'PharnNodeDiagnosticsAgentPlaceholder',
   'CollectorPlaceholder',
   'DashboardPlaceholder',
   'PluginRunnerPlaceholder',
@@ -89,7 +89,7 @@ const REMOVED_TYPES = [
 const AGENT_RUNTIME = [
   'ANONYMOUS_FUNCTION',
   'DEPENDENT_CODE_KIND',
-  'PhargusPermissionError',
+  'PharnNodeDiagnosticsPermissionError',
   'SPAN_RECORD_TYPE',
   'captureError',
   'createDeoptParser',
@@ -156,18 +156,18 @@ function conditionTarget(pkg: PackageJson, sub: Subpath, format: Format): Condit
   return entry[format];
 }
 
-/** The test's environment without any PHARGUS_* variable, with the agent's output turned off. */
+/** The test's environment without any PHARN_NODE_DIAGNOSTICS_* variable, with the agent's output turned off. */
 function probeEnv(format: Format): NodeJS.ProcessEnv {
   return cliEnv({
-    PHARGUS_OUTPUT: 'none',
+    PHARN_NODE_DIAGNOSTICS_OUTPUT: 'none',
     PROBE_FORMAT: format,
     PROBE_SUBPATHS: JSON.stringify(SUBPATHS),
   });
 }
 
-const RESULT_MARK = 'PHARGUS_API_PROBE_RESULT ';
+const RESULT_MARK = 'PHARN_NODE_DIAGNOSTICS_API_PROBE_RESULT ';
 
-// Runs at the repo root so `@pharn-dev/phargus/<subpath>` resolves by package self-reference.
+// Runs at the repo root so `pharn-node-diagnostics/<subpath>` resolves by package self-reference.
 const PROBE_SOURCE = `
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -176,7 +176,7 @@ const subpaths = JSON.parse(process.env.PROBE_SUBPATHS);
 const requireFromRoot = createRequire(join(process.cwd(), 'package.json'));
 const result = {};
 for (const sub of subpaths) {
-  const specifier = '@pharn-dev/phargus/' + sub;
+  const specifier = 'pharn-node-diagnostics/' + sub;
   try {
     const mod = format === 'import' ? await import(specifier) : requireFromRoot(specifier);
     result[sub] = { ok: true, keys: Object.keys(mod).sort() };
@@ -251,12 +251,14 @@ describe('the public API surface of the built package', () => {
         const probe = probeRuntime(format);
         for (const sub of SUBPATHS) {
           const entry = probe[sub];
-          expect(entry, `${format} @pharn-dev/phargus/${sub} was not probed`).toBeDefined();
+          expect(entry, `${format} pharn-node-diagnostics/${sub} was not probed`).toBeDefined();
           if (!entry.ok) {
-            throw new Error(`${format} @pharn-dev/phargus/${sub} failed to load:\n${entry.error}`);
+            throw new Error(
+              `${format} pharn-node-diagnostics/${sub} failed to load:\n${entry.error}`,
+            );
           }
           const exposed = REMOVED_RUNTIME.filter((name) => entry.keys.includes(name));
-          expect(exposed, `${format} @pharn-dev/phargus/${sub} still exposes`).toEqual([]);
+          expect(exposed, `${format} pharn-node-diagnostics/${sub} still exposes`).toEqual([]);
         }
         const agent = probe.agent;
         const collector = probe.collector;
@@ -264,19 +266,19 @@ describe('the public API surface of the built package', () => {
         const observatory = probe.observatory;
         if (!agent.ok || !collector.ok || !pharn.ok || !observatory.ok)
           throw new Error(`${format} agent, collector, pharn or observatory did not load`);
-        expect(agent.keys, `${format} @pharn-dev/phargus/agent runtime exports`).toEqual(
+        expect(agent.keys, `${format} pharn-node-diagnostics/agent runtime exports`).toEqual(
           AGENT_RUNTIME,
         );
-        expect(pharn.keys, `${format} @pharn-dev/phargus/pharn runtime exports`).toEqual(
+        expect(pharn.keys, `${format} pharn-node-diagnostics/pharn runtime exports`).toEqual(
           PHARN_RUNTIME,
         );
         expect(
           observatory.keys,
-          `${format} @pharn-dev/phargus/observatory runtime exports`,
+          `${format} pharn-node-diagnostics/observatory runtime exports`,
         ).toEqual(OBSERVATORY_RUNTIME);
         expect(
           KEPT_COLLECTOR_RUNTIME.filter((name) => !collector.keys.includes(name)),
-          `${format} @pharn-dev/phargus/collector lost`,
+          `${format} pharn-node-diagnostics/collector lost`,
         ).toEqual([]);
       }
     },
@@ -294,11 +296,13 @@ describe('the public API surface of the built package', () => {
           const names = exportsByFile.get(file);
           if (names === undefined) throw new Error(`no declaration exports read for ${file}`);
           const exposed = [...REMOVED_TYPES, ...REMOVED_RUNTIME].filter((n) => names.includes(n));
-          expect(exposed, `${format} types of @pharn-dev/phargus/${sub} still export`).toEqual([]);
+          expect(exposed, `${format} types of pharn-node-diagnostics/${sub} still export`).toEqual(
+            [],
+          );
           if (sub === 'agent') {
             expect(
               KEPT_AGENT_TYPES.filter((n) => !names.includes(n)),
-              `${format} types of @pharn-dev/phargus/agent lost`,
+              `${format} types of pharn-node-diagnostics/agent lost`,
             ).toEqual([]);
           }
         }

@@ -290,10 +290,10 @@ describe('dashboard token exchange (no token in URLs)', () => {
     // A forged or stale cookie does nothing, nor the right value under the old or another port's name.
     const value = cookie.slice(cookie.indexOf('=') + 1);
     for (const forged of [
-      `phargus_session_${server.port}=forged`,
-      `phargus_session_${server.port}=${TOKEN}`,
-      `phargus_token=${value}`,
-      `phargus_session_${server.port + 1}=${value}`,
+      `pharn_node_diagnostics_session_${server.port}=forged`,
+      `pharn_node_diagnostics_session_${server.port}=${TOKEN}`,
+      `pharn_node_diagnostics_token=${value}`,
+      `pharn_node_diagnostics_session_${server.port + 1}=${value}`,
     ]) {
       const response = await send(server.port, '/events', { host, cookie: forged });
       expect(response.status, forged).toBe(401);

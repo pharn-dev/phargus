@@ -1,4 +1,4 @@
-# Releasing Phargus
+# Releasing Pharn Node Diagnostics
 
 Releases publish on merge: a pull request that bumps the version **is** the release. When it merges to
 `main`, [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) builds and checks the
@@ -47,8 +47,8 @@ npm run build
 npm run check:exports
 npm run check:package
 node scripts/release-notes.mjs 0.2.0 CHANGELOG.md > /tmp/RELEASE_NOTES.md
-node scripts/pack-release.mjs /tmp/phargus-package
-npm run check:install -- /tmp/phargus-package/pharn-dev-phargus-0.2.0.tgz
+node scripts/pack-release.mjs /tmp/pharn-node-diagnostics-package
+npm run check:install -- /tmp/pharn-node-diagnostics-package/pharn-node-diagnostics-0.2.0.tgz
 ```
 
 `pack-release.mjs` packs the already built output without running scripts again. Always build and run
@@ -125,11 +125,24 @@ the run.
 ## First publish: manual bootstrap
 
 npm only lets you configure a Trusted Publisher on a package that **already exists**, so the first
-publish of this package name is manual. Version 0.1.0 was the first release and was tagged by hand
-before release-on-merge existed; the steps below stay the procedure for any package name that does not
-exist on the registry yet.
+publish of this package name is manual. The package is named `pharn-node-diagnostics` from 0.9.0 on, so its first
+version under that name goes through the steps below, as 0.1.0 did under the earlier name. They are the
+procedure for any package name that does not exist on the registry yet.
 
-1. Confirm that your npm account can publish `@pharn-dev/phargus` and has 2FA enabled.
+0. **Reserve the name before you merge.** An unscoped name is free for anyone until its first publish, and
+   the README already tells people to install it. Log in, and from an empty folder outside this
+   repository publish a placeholder that holds only a `package.json` (name, version `0.0.0-stage`,
+   license) and a one-line README, under a tag that a plain `npm install` does not ask for:
+
+   ```bash
+   npm publish --access public --tag stage
+   ```
+
+   npm may still point `latest` at the only version there is; 0.9.0 replaces it. The package then exists,
+   so you can also configure the Trusted Publisher (below) and let CI publish 0.9.0 with provenance. In
+   that case set `NPM_PUBLISH_ENABLED` to `true` before the merge and skip steps 2 to 5.
+
+1. Confirm that your npm account can publish `pharn-node-diagnostics` and has 2FA enabled.
 2. Leave the **repository** Actions variable `NPM_PUBLISH_ENABLED` unset (or `false`). Merging the
    version bump then runs `gate` and `build` and uploads the checked `npm-tarball` artifact, without
    starting `publish` or `release`.
@@ -139,13 +152,19 @@ exist on the registry yet.
 
    ```bash
    npm login
-   npm publish ./pharn-dev-phargus-0.1.0.tgz --access public --ignore-scripts --provenance=false
+   npm publish ./pharn-node-diagnostics-0.9.0.tgz --access public --ignore-scripts --provenance=false
    ```
 
    This one-time manual publish has no CI provenance.
 
 5. Tag the merged commit `vX.Y.Z` and publish a GitHub Release with the changelog notes by hand
    (`release` was skipped), then verify the registry version and installation as described below.
+6. If the package under the earlier name is still on npm, point its users here. `<old-name>` is in the
+   0.9.0 section of `CHANGELOG.md`:
+
+   ```bash
+   npm deprecate <old-name> "Renamed: install pharn-node-diagnostics instead"
+   ```
 
 ## Enable Trusted Publishing for subsequent releases
 
@@ -153,7 +172,7 @@ On npmjs.com configure the package's Trusted Publisher with:
 
 - Provider: GitHub Actions.
 - Organization/user: `pharn-dev`.
-- Repository: `phargus`.
+- Repository: `pharn-node-diagnostics`.
 - Workflow filename: `publish.yml` (only the filename).
 - Environment: `npm-publish`.
 - Allowed action: direct `npm publish` (this workflow does not use staged publishing).
@@ -172,7 +191,7 @@ See [npm Trusted Publishing documentation](https://docs.npmjs.com/trusted-publis
 
 - The `publish` workflow run for the merge is green, and the **Releases** page shows `vX.Y.Z` with the
   CHANGELOG section as its notes.
-- `npm view @pharn-dev/phargus version` reports the expected version.
+- `npm view pharn-node-diagnostics version` reports the expected version.
 - Install it from the registry in an empty project and load all twelve subpaths with both `import` and
   `require`. The workflow already checks the packed artifact, but this confirms registry delivery.
 - For releases made by CI, npm displays provenance for the version. The manual first release is the

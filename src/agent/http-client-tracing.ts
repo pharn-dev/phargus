@@ -57,7 +57,10 @@ function guarded(handle: (request: Fields, message: Fields) => void): (message: 
       }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      process.emitWarning(`http tracing handler failed: ${reason}`, 'PhargusTracingWarning');
+      process.emitWarning(
+        `http tracing handler failed: ${reason}`,
+        'PharnNodeDiagnosticsTracingWarning',
+      );
     }
   };
 }
@@ -89,7 +92,7 @@ function allowed(host: string): boolean {
 /** Adds the header through `add`, and gives the span the id sent in it. */
 function inject(entry: Outgoing, add: (value: string) => void): void {
   const spanId = newSpanId();
-  // The sampled flag is always set: Phargus keeps every span its buffer has room for.
+  // The sampled flag is always set: Pharn Node Diagnostics keeps every span its buffer has room for.
   add(`00-${entry.traceId}-${spanId}-01`);
   entry.spanId = spanId;
 }

@@ -84,7 +84,7 @@ export async function runObservatory(
       decoder.destroy(new Error(`a message could not be read: ${reasonOf(error)}`));
     });
     report(
-      `sending error groups and request counts to ${exporter.origin} (PHARGUS_PHARN_KEY is set): ` +
+      `sending error groups and request counts to ${exporter.origin} (PHARN_NODE_DIAGNOSTICS_PHARN_KEY is set): ` +
         'class, code, origin, frames, commit and counts, never messages',
     );
     await pipeline(decoder, (records) => collector.consume(records));

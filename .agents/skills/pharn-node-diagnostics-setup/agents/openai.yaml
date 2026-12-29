@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Pharn Node Diagnostics Setup'
+  short_description: 'Connect and verify Pharn Node Diagnostics in a Node.js application'
+  default_prompt: 'Use $pharn-node-diagnostics-setup for this Pharn Node Diagnostics workflow.'

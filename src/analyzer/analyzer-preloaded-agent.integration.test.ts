@@ -33,11 +33,16 @@ const SMALL_SNAPSHOT = JSON.stringify({
   strings: ['Alpha', 'Beta'],
 });
 
-/** The parent's env minus every PHARGUS_* name and NODE_OPTIONS, plus `extra`. */
+/** The parent's env minus every PHARN_NODE_DIAGNOSTICS_* name and NODE_OPTIONS, plus `extra`. */
 function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (value === undefined || name.startsWith('PHARGUS_') || name === 'NODE_OPTIONS') continue;
+    if (
+      value === undefined ||
+      name.startsWith('PHARN_NODE_DIAGNOSTICS_') ||
+      name === 'NODE_OPTIONS'
+    )
+      continue;
     env[name] = value;
   }
   return { ...env, ...extra };
@@ -46,7 +51,7 @@ function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
 let dir: string;
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'phargus-analyzer-preload-'));
+  dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-analyzer-preload-'));
 });
 
 afterAll(async () => {
@@ -82,7 +87,7 @@ process.stderr.write(JSON.stringify({ nodeCount: summary.nodeCount, frames: fram
       ['--import', TS_HOOKS_URL, '--import', agentEntry, app],
       {
         cwd: dir,
-        env: childEnv({ PHARGUS_INTERVAL_MS: String(INTERVAL_MS) }),
+        env: childEnv({ PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: String(INTERVAL_MS) }),
         encoding: 'utf8',
         timeout: 50_000,
       },

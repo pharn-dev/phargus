@@ -14,7 +14,7 @@ import {
   groupsOf,
   IMPORT_OBSERVATORY,
   observedEnv,
-  phargusLines,
+  pharnNodeDiagnosticsLines,
   request,
   TEST_TIMEOUT_MS,
   trafficOf,
@@ -40,7 +40,7 @@ describe('a clustered app', () => {
           expect(run.stderr()).toContain(`${name} stdin ignored: true`);
         }
         const sending = (): string[] =>
-          phargusLines(run).filter((line) => line.includes('sending error groups'));
+          pharnNodeDiagnosticsLines(run).filter((line) => line.includes('sending error groups'));
         await waitFor(
           () => sending().length === 3,
           RUN_TIMEOUT_MS,

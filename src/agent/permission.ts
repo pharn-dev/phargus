@@ -6,18 +6,18 @@ import process from 'node:process';
  * access the agent needs. Names the denied scope, the absolute resource and the
  * flag that would grant it.
  */
-export class PhargusPermissionError extends Error {
+export class PharnNodeDiagnosticsPermissionError extends Error {
   readonly scope: string;
   readonly resource: string;
-  readonly code = 'PHARGUS_ERR_PERMISSION_DENIED';
+  readonly code = 'PHARN_NODE_DIAGNOSTICS_ERR_PERMISSION_DENIED';
 
   constructor(scope: string, resource: string, options?: ErrorOptions) {
     const flag = scope === 'fs.read' ? '--allow-fs-read' : '--allow-fs-write';
     super(
-      `phargus: permission denied for ${scope} on ${resource}; grant it with ${flag}=<${resource} or its directory>`,
+      `pharn-node-diagnostics: permission denied for ${scope} on ${resource}; grant it with ${flag}=<${resource} or its directory>`,
       options,
     );
-    this.name = 'PhargusPermissionError';
+    this.name = 'PharnNodeDiagnosticsPermissionError';
     this.scope = scope;
     this.resource = resource;
   }
@@ -56,10 +56,10 @@ export function checkPermission(scope: PermissionScope, reference: string): Perm
   return { allowed: permission.has(scope, resource), scope, resource };
 }
 
-/** Throw `PhargusPermissionError` when the permission model denies `scope` on `reference`. */
+/** Throw `PharnNodeDiagnosticsPermissionError` when the permission model denies `scope` on `reference`. */
 export function assertPermission(scope: PermissionScope, reference: string): void {
   const check = checkPermission(scope, reference);
   if (!check.allowed) {
-    throw new PhargusPermissionError(check.scope, check.resource);
+    throw new PharnNodeDiagnosticsPermissionError(check.scope, check.resource);
   }
 }

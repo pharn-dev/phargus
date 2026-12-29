@@ -13,13 +13,14 @@ const archive = await realpath(resolve(tarball));
 assert.ok((await stat(archive)).isFile() && archive.endsWith('.tgz'), 'expected a .tgz file');
 const lock = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8'));
 const expected = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-const consumer = await mkdtemp(join(tmpdir(), 'phargus-installed-'));
+const consumer = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-installed-'));
 const env = Object.fromEntries(
   Object.entries(process.env).filter(
-    ([name]) => !name.startsWith('PHARGUS_') && !['NODE_PATH', 'NODE_OPTIONS'].includes(name),
+    ([name]) =>
+      !name.startsWith('PHARN_NODE_DIAGNOSTICS_') && !['NODE_PATH', 'NODE_OPTIONS'].includes(name),
   ),
 );
-env.PHARGUS_ENABLED = 'false';
+env.PHARN_NODE_DIAGNOSTICS_ENABLED = 'false';
 // Native install scripts must use the same Node ABI as the smoke process, including when the
 // caller selected Node by absolute path rather than changing PATH.
 env.PATH = `${dirname(process.execPath)}${delimiter}${env.PATH ?? ''}`;
@@ -62,7 +63,7 @@ const npm = (args) => run(npmCommand, [...npmPrefix, ...args], 300000);
 try {
   await writeFile(
     join(consumer, 'package.json'),
-    JSON.stringify({ name: 'phargus-consumer', private: true }),
+    JSON.stringify({ name: 'pharn-node-diagnostics-consumer', private: true }),
   );
   await npm(['install', archive, '--ignore-scripts', '--omit=optional', '--no-audit', '--no-fund']);
   const installed = JSON.parse(
@@ -74,9 +75,9 @@ try {
   await copyFile(new URL('./install-smoke.mjs', import.meta.url), join(consumer, 'smoke.mjs'));
   for (const format of ['import', 'require'])
     await run(process.execPath, ['smoke.mjs', format, 'core']);
-  // The bin must resolve and run from the installed tarball (npx phargus), not from the repo.
-  await npm(['exec', '--no', '--', 'phargus', '--help']);
-  console.log('ok   installed bin (npx phargus --help)');
+  // The bin must resolve and run from the installed tarball (npx pharn-node-diagnostics), not from the repo.
+  await npm(['exec', '--no', '--', 'pharn-node-diagnostics', '--help']);
+  console.log('ok   installed bin (npx pharn-node-diagnostics --help)');
 
   // Tooling is pinned to the lockfile and installed in the consumer; type resolution cannot fall
   // back to the repo's sources, aliases or node_modules.

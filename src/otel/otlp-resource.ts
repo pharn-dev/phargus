@@ -15,7 +15,7 @@ export function requireOtlpProfile(value: unknown): OtlpProfile {
 }
 
 /**
- * `service.name` (default `phargus`) and `service.version`. The `metadata` profile leaves out a
+ * `service.name` (default `pharn-node-diagnostics`) and `service.version`. The `metadata` profile leaves out a
  * version that looks like a random token and is not a commit; the name is sent as set.
  */
 export function serviceAttributes(
@@ -23,7 +23,10 @@ export function serviceAttributes(
   profile: OtlpProfile,
 ): OtlpKeyValue[] {
   const version = options.serviceVersion;
-  const name = { key: 'service.name', value: { stringValue: options.serviceName ?? 'phargus' } };
+  const name = {
+    key: 'service.name',
+    value: { stringValue: options.serviceName ?? 'pharn-node-diagnostics' },
+  };
   const hidden =
     version === undefined ||
     (profile === 'metadata' && !isCommit(version) && looksLikeSecret(version));

@@ -2,13 +2,13 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-# Phargus
+# Pharn Node Diagnostics
 
 > All-seeing runtime diagnostics for Node.js.
 
 ## Repo state & commands
 
-**Package manager: npm.** Phargus is one normal npm package (a single root `package.json`).
+**Package manager: npm.** Pharn Node Diagnostics is one normal npm package (a single root `package.json`).
 Use npm only; don't add another package manager or its lockfile. Commit `package-lock.json`.
 
 Commands (run from the repo root):
@@ -36,10 +36,10 @@ source or test file you create or edit, before running any gate. CI fails on unf
   step must leave `main` compiling and runnable.
 - `CONTRIBUTING.md`: the rules PRs are checked against.
 
-Phargus is a runtime diagnostics agent for Node.js processes. You drop in a single
-`require('@pharn-dev/phargus/agent')` (or `import '@pharn-dev/phargus/agent'`) and the process writes
+Pharn Node Diagnostics is a runtime diagnostics agent for Node.js processes. You drop in a single
+`require('pharn-node-diagnostics/agent')` (or `import 'pharn-node-diagnostics/agent'`) and the process writes
 NDJSON with event loop lag, memory pressure, stream backpressure hotspots, GC events, and
-request traces; pipe it into `phargus serve` (`src/cli`) for the dashboard — **with zero external
+request traces; pipe it into `pharn-node-diagnostics serve` (`src/cli`) for the dashboard — **with zero external
 dependencies in the agent**, no Datadog, no hosted account. Works locally and in production.
 
 This is an open-source product, treated as one from day one — not a learning toy.
@@ -54,7 +54,7 @@ The market gap is real and it drives the design:
 - OpenTelemetry is powerful but complex to set up for a quick look.
 - Datadog and friends cost money and require an account.
 
-Phargus is the thing you reach for at 2am when something is broken: one line,
+Pharn Node Diagnostics is the thing you reach for at 2am when something is broken: one line,
 runs in-process, works locally and in prod. **The "zero external dependencies in
 the agent" constraint is the killer adoption feature — never compromise it.**
 
@@ -62,26 +62,26 @@ the agent" constraint is the killer adoption feature — never compromise it.**
 
 ## Architecture
 
-One npm package (`@pharn-dev/phargus`) with twelve modules under `src/`, each exposed as a subpath
-export (`@pharn-dev/phargus/agent`, `@pharn-dev/phargus/collector`, …), plus the CLI (`src/cli`, the
-`phargus` executable via `package.json` `bin`, ESM-only and not an `exports` subpath):
+One npm package (`pharn-node-diagnostics`) with twelve modules under `src/`, each exposed as a subpath
+export (`pharn-node-diagnostics/agent`, `pharn-node-diagnostics/collector`, …), plus the CLI (`src/cli`, the
+`pharn-node-diagnostics` executable via `package.json` `bin`, ESM-only and not an `exports` subpath):
 
 ```
-phargus/
+pharn-node-diagnostics/
 ├── src/
-│   ├── agent/          # @pharn-dev/phargus/agent — core, injected into the monitored process
-│   ├── collector/      # @pharn-dev/phargus/collector — metric aggregation, stream pipeline
-│   ├── analyzer/       # @pharn-dev/phargus/analyzer — Worker Threads, heap analysis
-│   ├── dashboard/      # @pharn-dev/phargus/dashboard — lightweight UI (SSE + vanilla JS)
-│   ├── plugin-runner/  # @pharn-dev/phargus/plugin-runner — isolated-vm sandbox for user rules
-│   ├── otel/           # @pharn-dev/phargus/otel — opt-in OTLP/HTTP JSON export (Node core only)
-│   ├── pharn/          # @pharn-dev/phargus/pharn — opt-in link sending error groups to pharn.dev
-│   ├── express/        # @pharn-dev/phargus/express — opt-in Express middlewares: route template, handled errors
-│   ├── fastify/        # @pharn-dev/phargus/fastify — opt-in Fastify plugin: route template, handled errors
-│   ├── observatory/    # @pharn-dev/phargus/observatory — opt-in: agent, collector and pharn link in one process
-│   ├── hono/           # @pharn-dev/phargus/hono — opt-in Hono error handler (Node.js): handled errors, route template
-│   ├── nestjs/         # @pharn-dev/phargus/nestjs — opt-in NestJS exception filter: handled errors, route template
-│   ├── cli/            # `phargus serve`: collector + dashboard (+ rules, OTLP, pharn link) on the agent's stdout
+│   ├── agent/          # pharn-node-diagnostics/agent — core, injected into the monitored process
+│   ├── collector/      # pharn-node-diagnostics/collector — metric aggregation, stream pipeline
+│   ├── analyzer/       # pharn-node-diagnostics/analyzer — Worker Threads, heap analysis
+│   ├── dashboard/      # pharn-node-diagnostics/dashboard — lightweight UI (SSE + vanilla JS)
+│   ├── plugin-runner/  # pharn-node-diagnostics/plugin-runner — isolated-vm sandbox for user rules
+│   ├── otel/           # pharn-node-diagnostics/otel — opt-in OTLP/HTTP JSON export (Node core only)
+│   ├── pharn/          # pharn-node-diagnostics/pharn — opt-in link sending error groups to pharn.dev
+│   ├── express/        # pharn-node-diagnostics/express — opt-in Express middlewares: route template, handled errors
+│   ├── fastify/        # pharn-node-diagnostics/fastify — opt-in Fastify plugin: route template, handled errors
+│   ├── observatory/    # pharn-node-diagnostics/observatory — opt-in: agent, collector and pharn link in one process
+│   ├── hono/           # pharn-node-diagnostics/hono — opt-in Hono error handler (Node.js): handled errors, route template
+│   ├── nestjs/         # pharn-node-diagnostics/nestjs — opt-in NestJS exception filter: handled errors, route template
+│   ├── cli/            # `pharn-node-diagnostics serve`: collector + dashboard (+ rules, OTLP, pharn link) on the agent's stdout
 │   ├── shared/         # Node-core helpers for more than one module (not an exports subpath)
 │   └── release/        # release-pipeline tests (public API surface, publish workflow)
 ├── test/               # Vitest global setup (builds dist/ once when stale), test/support.ts helpers
@@ -90,7 +90,7 @@ phargus/
 ├── docs/               # LIMITS, THREAT-MODEL, RELEASING, decisions/, schema/ and other docs
 ├── examples/
 │   ├── express-app/    # a node:http app with the agent, wired to collector, dashboard, alert
-│   ├── fastify-app/    # a Fastify app with phargusPlugin: route templates and handled errors
+│   ├── fastify-app/    # a Fastify app with pharnNodeDiagnosticsPlugin: route templates and handled errors
 │   ├── nextjs-app/     # a Next.js-style onRequestError hook reporting handled errors; serverless/
 │   │                   #   is a real Next.js 16 app (own package.json, not in the root install)
 │   └── worker-pool/    # Worker Threads, a heap snapshot analysed on the analyzer pool
@@ -111,7 +111,7 @@ phargus/
   data over SSE (Server-Sent Events).
 - **plugin-runner** — optional. Users can write custom diagnostic rules (e.g.
   "flag event loop p99 above 50 ms for 3 windows in a row"). Rules execute inside `isolated-vm` with a
-  hard memory limit and timeout. `phargus serve --rules <file>` (the collector's `rules` option) runs
+  hard memory limit and timeout. `pharn-node-diagnostics serve --rules <file>` (the collector's `rules` option) runs
   them on each closed window and raises their findings as alerts.
 - **otel** — optional. OTLP/HTTP JSON export of collector windows (metrics) and
   spans (traces), Node core only, outside the agent.
@@ -129,7 +129,7 @@ phargus/
   records the matched route's pattern on the request's span and errors (`route`), `errorMiddleware`
   passes errors to `captureError`. The contract for further framework integrations is in
   `ARCHITECTURE.md` ("Framework integrations").
-- **fastify** — optional. One Fastify plugin that runs in the monitored process, `phargusPlugin`: it
+- **fastify** — optional. One Fastify plugin that runs in the monitored process, `pharnNodeDiagnosticsPlugin`: it
   records the matched route's template on the request's span and errors (`route`) and reports each
   error Fastify passes to `onError` hooks as `captureError` does. Same contract as `express`.
 - **hono** — optional. `errorHandler(routePath, handler?)` for Hono's `app.onError`, in the monitored
@@ -142,7 +142,7 @@ phargus/
   answers. Same contract as `express`.
 
 - **observatory** — optional. The pharn.dev link inside a server's process, off until
-  `PHARGUS_PHARN_KEY` is set: starts the agent with an output in memory instead of stdout, and runs the
+  `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` is set: starts the agent with an output in memory instead of stdout, and runs the
   collector and the pharn exporter in one worker thread for the life of the process.
 
 ### Dependency boundaries
@@ -171,7 +171,7 @@ phargus/
 - `src/cli` imports Node core, the collector, dashboard, analyzer, otel, pharn and plugin-runner
   entrypoints, and `src/shared` only (the analyzer for error frame symbolization, which the
   collector takes as a function; otel for the opt-in OTLP export, created only with an endpoint or the
-  observatory opt-in; pharn for the opt-in link, created only when `PHARGUS_PHARN_KEY` is
+  observatory opt-in; pharn for the opt-in link, created only when `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` is
   set; the plugin runner for `--rules`, which the collector takes as rule runs and never imports
   itself); nothing imports it.
 
@@ -199,7 +199,7 @@ These aren't bolted on — each is load-bearing in the design:
   `--experimental-permission`), the plugin runner's child inherits those flags.
 - **V8 performance / memory** → exposes `v8.getHeapSpaceStatistics()`, surfaces GC
   events through a `PerformanceObserver` on `'gc'` entries, supports on-demand heap
-  snapshots, and ships a parser for `--trace-deopt` output. `phargus serve` feeds it the deopt
+  snapshots, and ships a parser for `--trace-deopt` output. `pharn-node-diagnostics serve` feeds it the deopt
   lines of an app started with `node --trace-deopt` and shows the deoptimized functions; the agent
   itself captures nothing.
 
@@ -247,7 +247,7 @@ These aren't bolted on — each is load-bearing in the design:
 - `CONTRIBUTING.md`, labeled `good-first-issue`s.
 - CI/CD via GitHub Actions (format, lint, typecheck, test, build, action pins, CodeQL, gitleaks;
   release on merge of a version bump).
-- OpenTelemetry instrumentation is a natural integration target — Phargus emitting
+- OpenTelemetry instrumentation is a natural integration target — Pharn Node Diagnostics emitting
   OTel traces/metrics turns it into a credible observability story (and is itself
   a portfolio signal). Treat OTel export as a first-class optional output, not the
   core (the core stays dependency-free).

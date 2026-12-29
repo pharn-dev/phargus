@@ -117,7 +117,7 @@ describe('collector persistence queue — AC-2', () => {
   it('AC-2: with maxQueueSize 2 and a stalled disk, the oldest queued windows are dropped and counted, and the file ends with the last emitted window', async () => {
     const collectorModule = (await import('./index.js')) as unknown as CollectorModule;
 
-    const dir = await mkdtemp(join(tmpdir(), 'phargus-persist-queue-ac2-'));
+    const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-persist-queue-ac2-'));
     const path = join(dir, 'windows.ndjson');
     let consumed: Promise<void> | undefined;
     try {
@@ -181,7 +181,7 @@ describe('collector persistence queue — AC-2', () => {
   it('AC-2: creating a collector with persist.maxQueueSize 0, -1 or 1.5 throws synchronously naming maxQueueSize', async () => {
     const collectorModule = (await import('./index.js')) as unknown as CollectorModule;
 
-    const dir = await mkdtemp(join(tmpdir(), 'phargus-persist-queue-ac2-invalid-'));
+    const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-persist-queue-ac2-invalid-'));
     try {
       const path = join(dir, 'windows.ndjson');
       for (const maxQueueSize of [0, -1, 1.5]) {

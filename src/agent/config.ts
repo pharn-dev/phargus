@@ -48,42 +48,45 @@ export const defaultAgentConfig: AgentConfig = Object.freeze({
 
 export type LoadAgentConfigOptions = {
   /**
-   * Receives each non-fatal config problem (an unknown PHARGUS_* variable, which is ignored, or a
-   * phargus.config.js, which is not read). Defaults to one `[phargus] warning: ...` line on stderr.
+   * Receives each non-fatal config problem (an unknown PHARN_NODE_DIAGNOSTICS_* variable, which is ignored, or a
+   * pharn-node-diagnostics.config.js, which is not read). Defaults to one `[pharn-node-diagnostics] warning: ...` line on stderr.
    */
   onWarning?: (message: string) => void;
 };
 
 /** A config problem that names its source (file or variable) and, when known, the key. */
-export class PhargusConfigError extends Error {
+export class PharnNodeDiagnosticsConfigError extends Error {
   readonly source: string;
   readonly key: string | undefined;
 
   constructor(source: string, key: string | undefined, reason: string, options?: ErrorOptions) {
-    super(`phargus config: ${source}${key === undefined ? '' : `: ${key}`}: ${reason}`, options);
-    this.name = 'PhargusConfigError';
+    super(
+      `pharn-node-diagnostics config: ${source}${key === undefined ? '' : `: ${key}`}: ${reason}`,
+      options,
+    );
+    this.name = 'PharnNodeDiagnosticsConfigError';
     this.source = source;
     this.key = key;
   }
 }
 
-const JSON_NAME = 'phargus.config.json';
-const JS_NAME = 'phargus.config.js';
+const JSON_NAME = 'pharn-node-diagnostics.config.json';
+const JS_NAME = 'pharn-node-diagnostics.config.js';
 
 /** The variable that pins the one config file to load instead of the working-directory lookup. */
-const CONFIG_FILE_VARIABLE = 'PHARGUS_CONFIG';
+const CONFIG_FILE_VARIABLE = 'PHARN_NODE_DIAGNOSTICS_CONFIG';
 
 const VARIABLES: Readonly<Record<string, AgentConfigKey>> = {
-  PHARGUS_INTERVAL_MS: 'intervalMs',
-  PHARGUS_OUTPUT: 'output',
-  PHARGUS_OUTPUT_MAX_BYTES: 'outputMaxBytes',
-  PHARGUS_QUEUE_BOUND: 'queueBound',
-  PHARGUS_ENABLED: 'enabled',
-  PHARGUS_SPAN_BUFFER: 'spanBuffer',
-  PHARGUS_ERROR_MESSAGES: 'errorMessages',
-  PHARGUS_SPANS_WITH_OTEL: 'spansWithOtel',
-  PHARGUS_TRACEPARENT_HOSTS: 'traceparentHosts',
-  PHARGUS_OUTBOUND_TARGETS: 'outboundTargets',
+  PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: 'intervalMs',
+  PHARN_NODE_DIAGNOSTICS_OUTPUT: 'output',
+  PHARN_NODE_DIAGNOSTICS_OUTPUT_MAX_BYTES: 'outputMaxBytes',
+  PHARN_NODE_DIAGNOSTICS_QUEUE_BOUND: 'queueBound',
+  PHARN_NODE_DIAGNOSTICS_ENABLED: 'enabled',
+  PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER: 'spanBuffer',
+  PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES: 'errorMessages',
+  PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL: 'spansWithOtel',
+  PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS: 'traceparentHosts',
+  PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS: 'outboundTargets',
 };
 
 const VALID_VARIABLES = [...Object.keys(VARIABLES), CONFIG_FILE_VARIABLE, COMMIT_VARIABLE].join(
@@ -91,22 +94,22 @@ const VALID_VARIABLES = [...Object.keys(VARIABLES), CONFIG_FILE_VARIABLE, COMMIT
 );
 
 /**
- * `PHARGUS_*` names that belong to the `phargus serve` CLI, not the agent. A shell or container
+ * `PHARN_NODE_DIAGNOSTICS_*` names that belong to the `pharn-node-diagnostics serve` CLI, not the agent. A shell or container
  * that runs both sides of the pipe shares one environment, so the agent ignores these silently
  * instead of warning about them. Kept here as plain names: the agent imports nothing from the CLI.
  */
 const CLI_VARIABLES: ReadonlySet<string> = new Set([
-  'PHARGUS_TOKEN',
-  'PHARGUS_DEBUG',
-  'PHARGUS_REPO_ROOT',
-  'PHARGUS_REPO_SUBDIR',
-  'PHARGUS_PHARN_KEY',
-  'PHARGUS_PHARN_URL',
-  'PHARGUS_PHARN_SCHEMA_VERSION',
-  'PHARGUS_PHARN_MESSAGES',
-  'PHARGUS_PHARN_CONTENT_URL',
-  'PHARGUS_OBSERVATORY',
-  'PHARGUS_OBSERVATORY_URL',
+  'PHARN_NODE_DIAGNOSTICS_TOKEN',
+  'PHARN_NODE_DIAGNOSTICS_DEBUG',
+  'PHARN_NODE_DIAGNOSTICS_REPO_ROOT',
+  'PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR',
+  'PHARN_NODE_DIAGNOSTICS_PHARN_KEY',
+  'PHARN_NODE_DIAGNOSTICS_PHARN_URL',
+  'PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION',
+  'PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES',
+  'PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL',
+  'PHARN_NODE_DIAGNOSTICS_OBSERVATORY',
+  'PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL',
 ]);
 
 /** The keys whose value is a boolean. */
@@ -159,13 +162,13 @@ function describe(value: unknown): string {
   return typeof value;
 }
 
-/** Validate one already-typed value for a known key. Throws PhargusConfigError. */
+/** Validate one already-typed value for a known key. Throws PharnNodeDiagnosticsConfigError. */
 export function validateConfigValue(source: string, key: AgentConfigKey, value: unknown): void {
   const range = INTEGER_RANGES[key];
   if (range !== undefined) {
     const [min, max] = range;
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) {
-      throw new PhargusConfigError(
+      throw new PharnNodeDiagnosticsConfigError(
         source,
         key,
         `expected an integer from ${String(min)} to ${String(max)}, got ${describe(value)}`,
@@ -177,13 +180,17 @@ export function validateConfigValue(source: string, key: AgentConfigKey, value: 
       const expected =
         'expected host names separated by commas, or *, without a port or a path; ' +
         'an IPv6 address in brackets, in its shortest form, such as [fd00::7]';
-      throw new PhargusConfigError(source, key, expected);
+      throw new PharnNodeDiagnosticsConfigError(source, key, expected);
     }
   } else if (
     BOOLEAN_KEYS.has(key) ? typeof value !== 'boolean' : typeof value !== 'string' || value === ''
   ) {
     const expected = BOOLEAN_KEYS.has(key) ? 'a boolean' : 'a non-empty string';
-    throw new PhargusConfigError(source, key, `expected ${expected}, got ${describe(value)}`);
+    throw new PharnNodeDiagnosticsConfigError(
+      source,
+      key,
+      `expected ${expected}, got ${describe(value)}`,
+    );
   }
 }
 
@@ -198,7 +205,7 @@ function checked(source: string, key: AgentConfigKey, value: unknown, cwd: strin
 function parseVariable(name: string, key: AgentConfigKey, text: string): unknown {
   if (INTEGER_RANGES[key] !== undefined) {
     if (!/^[0-9]+$/.test(text)) {
-      throw new PhargusConfigError(
+      throw new PharnNodeDiagnosticsConfigError(
         name,
         key,
         `expected a non-negative integer, got ${JSON.stringify(text)}`,
@@ -211,15 +218,15 @@ function parseVariable(name: string, key: AgentConfigKey, text: string): unknown
   }
   if (!['true', '1', 'false', '0'].includes(text)) {
     const reason = `expected true, false, 1 or 0, got ${JSON.stringify(text)}`;
-    throw new PhargusConfigError(name, key, reason);
+    throw new PharnNodeDiagnosticsConfigError(name, key, reason);
   }
   return text === 'true' || text === '1';
 }
 
 /**
- * Map PHARGUS_* variables to config keys. Other variables, the CLI's own (`CLI_VARIABLES`), the
- * config-file pin `PHARGUS_CONFIG` and `PHARGUS_COMMIT` (read once at start, see commit.ts), are
- * ignored. An unknown PHARGUS_ name is reported once through `warn`, with the
+ * Map PHARN_NODE_DIAGNOSTICS_* variables to config keys. Other variables, the CLI's own (`CLI_VARIABLES`), the
+ * config-file pin `PHARN_NODE_DIAGNOSTICS_CONFIG` and `PHARN_NODE_DIAGNOSTICS_COMMIT` (read once at start, see commit.ts), are
+ * ignored. An unknown PHARN_NODE_DIAGNOSTICS_ name is reported once through `warn`, with the
  * valid names, and ignored; an invalid value throws.
  */
 export function readConfigEnv(
@@ -230,7 +237,7 @@ export function readConfigEnv(
   const result: Record<string, unknown> = {};
   for (const [name, text] of Object.entries(env)) {
     if (
-      !name.startsWith('PHARGUS_') ||
+      !name.startsWith('PHARN_NODE_DIAGNOSTICS_') ||
       text === undefined ||
       CLI_VARIABLES.has(name) ||
       name === CONFIG_FILE_VARIABLE ||
@@ -249,10 +256,10 @@ export function readConfigEnv(
 }
 
 /**
- * Read, parse and validate the config file: the `.json` file `pinned` (PHARGUS_CONFIG) names,
- * resolved against `cwd`, or else phargus.config.json in `cwd` (no parent search; absent -> {}).
+ * Read, parse and validate the config file: the `.json` file `pinned` (PHARN_NODE_DIAGNOSTICS_CONFIG) names,
+ * resolved against `cwd`, or else pharn-node-diagnostics.config.json in `cwd` (no parent search; absent -> {}).
  * A pin never falls back to `cwd`: an empty value, another extension, a missing file and a
- * non-file all throw. A phargus.config.js in `cwd` is never read, only warned about.
+ * non-file all throw. A pharn-node-diagnostics.config.js in `cwd` is never read, only warned about.
  */
 async function readConfigFile(
   cwd: string,
@@ -260,7 +267,7 @@ async function readConfigFile(
   warn: (message: string) => void,
 ): Promise<Partial<AgentConfig>> {
   if (pinned === '') {
-    throw new PhargusConfigError(
+    throw new PharnNodeDiagnosticsConfigError(
       CONFIG_FILE_VARIABLE,
       undefined,
       'is set but empty; unset it to use the working directory lookup',
@@ -273,7 +280,7 @@ async function readConfigFile(
   const source = pinned === undefined ? JSON_NAME : `${CONFIG_FILE_VARIABLE} (${file})`;
   const extension = path.extname(file);
   if (extension !== '.json') {
-    throw new PhargusConfigError(
+    throw new PharnNodeDiagnosticsConfigError(
       source,
       undefined,
       `unsupported extension ${JSON.stringify(extension)}; use .json`,
@@ -282,10 +289,14 @@ async function readConfigFile(
   // One handle for the check and the read, so the file cannot change between them.
   const handle = await open(file, 'r').catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      throw new PhargusConfigError(source, undefined, 'cannot be accessed', { cause: error });
+      throw new PharnNodeDiagnosticsConfigError(source, undefined, 'cannot be accessed', {
+        cause: error,
+      });
     }
     if (pinned !== undefined) {
-      throw new PhargusConfigError(source, undefined, 'file does not exist', { cause: error });
+      throw new PharnNodeDiagnosticsConfigError(source, undefined, 'file does not exist', {
+        cause: error,
+      });
     }
   });
   if (handle === undefined) {
@@ -294,25 +305,25 @@ async function readConfigFile(
   let raw: unknown;
   try {
     if (!(await handle.stat()).isFile()) {
-      throw new PhargusConfigError(source, undefined, 'not a regular file');
+      throw new PharnNodeDiagnosticsConfigError(source, undefined, 'not a regular file');
     }
     raw = JSON.parse(await handle.readFile('utf8')) as unknown;
   } catch (error) {
-    if (error instanceof PhargusConfigError) {
+    if (error instanceof PharnNodeDiagnosticsConfigError) {
       throw error;
     }
     const reason = error instanceof SyntaxError ? 'not valid JSON' : 'cannot be read';
-    throw new PhargusConfigError(source, undefined, reason, { cause: error });
+    throw new PharnNodeDiagnosticsConfigError(source, undefined, reason, { cause: error });
   } finally {
     await handle.close();
   }
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    throw new PhargusConfigError(source, undefined, 'must contain a plain object');
+    throw new PharnNodeDiagnosticsConfigError(source, undefined, 'must contain a plain object');
   }
   const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(raw)) {
     if (!Object.hasOwn(defaultAgentConfig, key)) {
-      throw new PhargusConfigError(source, key, 'unknown key');
+      throw new PharnNodeDiagnosticsConfigError(source, key, 'unknown key');
     }
     result[key] = checked(source, key as AgentConfigKey, value, cwd);
   }
@@ -321,16 +332,18 @@ async function readConfigFile(
 
 function warnOnStderr(message: string): void {
   try {
-    process.stderr.write(`[phargus] warning: ${message.replace(/\s+/g, ' ').trim()}\n`);
+    process.stderr.write(
+      `[pharn-node-diagnostics] warning: ${message.replace(/\s+/g, ' ').trim()}\n`,
+    );
   } catch {
     // A warning must never throw into the caller; stderr is the only channel.
   }
 }
 
 /**
- * Resolve the agent config: defaults, then the config file, then PHARGUS_* env. The file is the one
- * `PHARGUS_CONFIG` names when that variable is set (the working directory is then not searched),
- * otherwise phargus.config.json in `cwd`.
+ * Resolve the agent config: defaults, then the config file, then PHARN_NODE_DIAGNOSTICS_* env. The file is the one
+ * `PHARN_NODE_DIAGNOSTICS_CONFIG` names when that variable is set (the working directory is then not searched),
+ * otherwise pharn-node-diagnostics.config.json in `cwd`.
  */
 export async function loadAgentConfig(
   cwd: string,

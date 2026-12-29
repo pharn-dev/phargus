@@ -121,7 +121,7 @@ describe('collector persistence queue — AC-1', () => {
   it('AC-1: a stalled first append does not hold back the pipeline; all 100 windows reach the subscriber, then the file holds them in order with nothing dropped or failed', async () => {
     const collectorModule = (await import('./index.js')) as unknown as CollectorModule;
 
-    const dir = await mkdtemp(join(tmpdir(), 'phargus-persist-queue-ac1-'));
+    const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-persist-queue-ac1-'));
     const path = join(dir, 'windows.ndjson');
     let consumed: Promise<void> | undefined;
     try {

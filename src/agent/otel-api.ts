@@ -27,7 +27,7 @@ export function otelTracerRegistered(): boolean {
     const trace = otelApi()?.trace;
     return typeof trace === 'object' && trace !== null;
   } catch {
-    // Another library's object: a failure means no OpenTelemetry, so Phargus keeps its own spans.
+    // Another library's object: a failure means no OpenTelemetry, so Pharn Node Diagnostics keeps its own spans.
     return false;
   }
 }
@@ -39,7 +39,7 @@ export function activeOtelTraceId(): string | undefined {
     const traceId = span?.spanContext?.()?.traceId;
     return typeof traceId === 'string' && TRACE_ID.test(traceId) ? traceId : undefined;
   } catch {
-    // Another library's objects: a failure means no OpenTelemetry, so Phargus's own id is used.
+    // Another library's objects: a failure means no OpenTelemetry, so Pharn Node Diagnostics' own id is used.
     return undefined;
   }
 }

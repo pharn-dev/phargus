@@ -14,7 +14,7 @@ let dir = '';
 let counter = 0;
 
 beforeAll(() => {
-  dir = mkdtempSync(join(tmpdir(), 'phargus-publish-workflow-'));
+  dir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-publish-workflow-'));
 });
 
 afterAll(() => {

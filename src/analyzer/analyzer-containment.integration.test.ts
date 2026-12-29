@@ -72,7 +72,7 @@ function runNode(args: string[], timeoutMs: number): ChildResult {
 let dir: string;
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'phargus-containment-'));
+  dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-containment-'));
 });
 
 afterAll(async () => {
@@ -398,7 +398,7 @@ describe('worker execArgv (F-19)', () => {
       threadExecArgv([
         '--import',
         'tsx',
-        '--import=@pharn-dev/phargus/observatory',
+        '--import=pharn-node-diagnostics/observatory',
         '-r',
         './setup.js',
         '--experimental-loader',

@@ -44,7 +44,10 @@ const found = (...starts: number[]): WindowRuleResult => ({
 });
 const FAILURE: WindowRuleResult = {
   ok: false,
-  error: { code: 'PHARGUS_RULE_TIMEOUT', message: 'the rule exceeded the 1000 ms timeout' },
+  error: {
+    code: 'PHARN_NODE_DIAGNOSTICS_RULE_TIMEOUT',
+    message: 'the rule exceeded the 1000 ms timeout',
+  },
 };
 
 /** A rule that gives `results` in turn (then no findings) and records the windows of each run. */
@@ -227,11 +230,14 @@ describe('rule runs: failures', () => {
     const { runs, errors } = harness([bad, good]);
     await feed(runs, [1, 2, 3, 4, 5]);
     expect(errors).toEqual([
-      ['bad', 'rule "bad" failed: PHARGUS_RULE_TIMEOUT: the rule exceeded the 1000 ms timeout'],
+      [
+        'bad',
+        'rule "bad" failed: PHARN_NODE_DIAGNOSTICS_RULE_TIMEOUT: the rule exceeded the 1000 ms timeout',
+      ],
       [
         'bad',
         'rule "bad" is off after 3 failures in a row; restart to run it again: ' +
-          'PHARGUS_RULE_TIMEOUT: the rule exceeded the 1000 ms timeout',
+          'PHARN_NODE_DIAGNOSTICS_RULE_TIMEOUT: the rule exceeded the 1000 ms timeout',
       ],
     ]);
     expect(bad.seen).toHaveLength(MAX_RULE_FAILURES);
@@ -474,7 +480,7 @@ describe('collector rules', () => {
   });
 
   it('does not show a rule the windows restored from disk', async () => {
-    const path = join(tempDir('phargus-rules-restore-'), 'windows.ndjson');
+    const path = join(tempDir('pharn-node-diagnostics-rules-restore-'), 'windows.ndjson');
     const persist = { path, maxBytes: 1_000_000 };
     writeFileSync(path, '');
     const first = collectorWith({ persist });

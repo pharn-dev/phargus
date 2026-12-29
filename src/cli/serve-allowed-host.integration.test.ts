@@ -32,7 +32,7 @@ function statusFor(port: number, host: string): Promise<number> {
   });
 }
 
-describe('phargus serve: --allowed-host reaches the dashboard Host check', () => {
+describe('pharn-node-diagnostics serve: --allowed-host reaches the dashboard Host check', () => {
   it('answers an allowed Host and refuses any other with 421', async () => {
     const signals = new EventEmitter();
     const lines: string[] = [];
@@ -42,7 +42,7 @@ describe('phargus serve: --allowed-host reaches the dashboard Host check', () =>
     });
     const stdin = new PassThrough();
     const io: MainIo = {
-      env: { PHARGUS_TOKEN: TOKEN },
+      env: { PHARN_NODE_DIAGNOSTICS_TOKEN: TOKEN },
       stdin: () => stdin,
       output: () => new PassThrough(),
       signals,

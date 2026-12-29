@@ -42,7 +42,7 @@ function runTimeouts(calls: unknown[][]): Array<number | undefined> {
 
 describe('size-derived heap-snapshot task timeout', () => {
   it('AC-2: summarizeHeapSnapshot passes the timeout derived from the file size to a createHeapSnapshotPool() pool', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'phargus-std-ac2-summary-'));
+    const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-std-ac2-summary-'));
     const mod = (await import('./index.js')) as unknown as AnalyzerModule;
     const pool = mod.createHeapSnapshotPool();
     try {
@@ -65,7 +65,7 @@ describe('size-derived heap-snapshot task timeout', () => {
   }, 180_000);
 
   it('AC-2: diffHeapSnapshots passes the timeout derived from the sum of both file sizes to a createHeapSnapshotPool() pool', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'phargus-std-ac2-diff-'));
+    const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-std-ac2-diff-'));
     const mod = (await import('./index.js')) as unknown as AnalyzerModule;
     const pool = mod.createHeapSnapshotPool();
     try {

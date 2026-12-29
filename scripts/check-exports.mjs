@@ -17,7 +17,7 @@ const EXPECTED_EXPORTS = {
   './agent': [
     'ANONYMOUS_FUNCTION',
     'DEPENDENT_CODE_KIND',
-    'PhargusPermissionError',
+    'PharnNodeDiagnosticsPermissionError',
     'SPAN_RECORD_TYPE',
     'captureError',
     'createDeoptParser',
@@ -101,7 +101,7 @@ const EXPECTED_EXPORTS = {
     'wrapHandler',
   ],
   './express': ['errorMiddleware', 'requestMiddleware'],
-  './fastify': ['phargusPlugin'],
+  './fastify': ['pharnNodeDiagnosticsPlugin'],
   './observatory': ['close'],
   './hono': ['errorHandler'],
   './nestjs': ['exceptionFilter'],

@@ -240,7 +240,7 @@ describe('request time per route template, across restarts', () => {
     });
 
   it('compares the commit before a restart with the one after it', async () => {
-    const path = join(tempDir('phargus-route-regression-'), 'windows.ndjson');
+    const path = join(tempDir('pharn-node-diagnostics-route-regression-'), 'windows.ndjson');
     const first = persisted(path);
     await first.consume(
       Readable.from(runLines({ commit: OLD, requests: () => [orders(10), users(10)] })),
@@ -259,7 +259,7 @@ describe('request time per route template, across restarts', () => {
   });
 
   it('restores windows written before they kept routes, and still compares the process', async () => {
-    const path = join(tempDir('phargus-route-regression-old-'), 'windows.ndjson');
+    const path = join(tempDir('pharn-node-diagnostics-route-regression-old-'), 'windows.ndjson');
     const first = persisted(path);
     await first.consume(Readable.from(runLines({ commit: OLD, requests: () => [] })));
     await first.close();

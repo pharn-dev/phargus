@@ -6,15 +6,15 @@ import { startIntake, type Intake } from '../pharn/fixtures/intake.js';
 import { openOtlp, otlpLine, otlpWarning, type OpenedOtlp } from './otlp.js';
 import type { OtlpDestination } from './otlp-options.js';
 
-// CORE-1128: the exporters `phargus serve` opens for one OTLP destination.
+// CORE-1128: the exporters `pharn-node-diagnostics serve` opens for one OTLP destination.
 
 let target: Intake;
 let opened: OpenedOtlp | undefined;
 
 beforeEach(async () => {
-  vi.stubEnv('PHARGUS_PHARN_KEY', undefined);
-  vi.stubEnv('PHARGUS_PHARN_PREVIEW_KEY', undefined);
-  Reflect.deleteProperty(globalThis, Symbol.for('phargus.pharnKey'));
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', undefined);
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY', undefined);
+  Reflect.deleteProperty(globalThis, Symbol.for('pharn-node-diagnostics.pharnKey'));
   target = await startIntake();
 });
 afterEach(async () => {
@@ -126,8 +126,8 @@ describe('otlpLine', () => {
   const ON_PHARN = ': metadata only, because the endpoint is on pharn.dev';
   const EVERYTHING = ', with request paths, the host name and the pid';
   it.each<[string, string | undefined, string]>([
-    ['https://backend.example', 'PHARGUS_PHARN_KEY', KEY_SET],
-    ['https://backend.example', 'PHARGUS_PHARN_PREVIEW_KEY', KEY_SET],
+    ['https://backend.example', 'PHARN_NODE_DIAGNOSTICS_PHARN_KEY', KEY_SET],
+    ['https://backend.example', 'PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY', KEY_SET],
     ['https://pharn.dev', undefined, ON_PHARN],
     ['https://eu.pharn.dev', undefined, ON_PHARN],
     ['https://backend.example', undefined, EVERYTHING],

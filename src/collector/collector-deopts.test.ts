@@ -58,7 +58,7 @@ type Run = {
   ignored: string[];
 };
 
-/** Feeds the lines through the decoder into `consume()`, as `phargus serve` does. */
+/** Feeds the lines through the decoder into `consume()`, as `pharn-node-diagnostics serve` does. */
 async function run(
   lines: Iterable<string>,
   {

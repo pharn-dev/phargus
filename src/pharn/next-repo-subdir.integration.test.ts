@@ -8,7 +8,7 @@ import { makeMonorepo, type Monorepo } from './fixtures/monorepo.js';
 import type { NextErrorReporterOptions } from './next.js';
 import type { PharnPayload, PharnPayloadGroup } from './payload.js';
 
-// CORE-1148: `reportNextError` for an app in a folder of its repository. PHARGUS_REPO_SUBDIR names
+// CORE-1148: `reportNextError` for an app in a folder of its repository. PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR names
 // the folder, and every in-app path starts with it. The module is loaded anew for each test, because
 // the warning about a bad value is given once per process.
 
@@ -24,7 +24,7 @@ let failures: Error[];
 beforeEach(async () => {
   vi.resetModules();
   intake = await startIntake();
-  repo = makeMonorepo(tempDir('phargus-next-repo-subdir-'));
+  repo = makeMonorepo(tempDir('pharn-node-diagnostics-next-repo-subdir-'));
   failures = [];
 });
 afterEach(async () => {
@@ -39,7 +39,11 @@ function options(
   extra: NextErrorReporterOptions = {},
 ): NextErrorReporterOptions {
   return {
-    env: { PHARGUS_PHARN_KEY: KEY, PHARGUS_PHARN_URL: intake.url, ...env },
+    env: {
+      PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+      PHARN_NODE_DIAGNOSTICS_PHARN_URL: intake.url,
+      ...env,
+    },
     root: repo.app,
     onError: (error) => failures.push(error),
     ...extra,
@@ -70,10 +74,15 @@ function pathsOf(group: PharnPayloadGroup | undefined): string[] {
   return (group?.frames ?? []).flatMap((frame) => (frame.inApp ? [frame.path] : []));
 }
 
-describe('reportNextError with PHARGUS_REPO_SUBDIR', () => {
+describe('reportNextError with PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR', () => {
   it('starts every in-app path with the folder, so each names a file of the repository', async () => {
     const { reportNextError } = await import('./next.js');
-    reportNextError(appError(), {}, {}, options({ PHARGUS_REPO_SUBDIR: 'apps/web' }));
+    reportNextError(
+      appError(),
+      {},
+      {},
+      options({ PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR: 'apps/web' }),
+    );
     const group = await sentGroup();
     expect(group?.frames).toEqual([
       { inApp: true, path: 'apps/web/lib/thrower.ts', line: 10, column: 21, function: 'd' },
@@ -113,7 +122,7 @@ describe('reportNextError with PHARGUS_REPO_SUBDIR', () => {
     async (value) => {
       const emitWarning = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
       const { reportNextError } = await import('./next.js');
-      const env = { PHARGUS_REPO_SUBDIR: value };
+      const env = { PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR: value };
       reportNextError(appError(), {}, {}, options(env));
       expect(pathsOf(await sentGroup(1))).toEqual(['lib/thrower.ts', UNMAPPED]);
       // Lets the reporter read the first answer.
@@ -122,7 +131,9 @@ describe('reportNextError with PHARGUS_REPO_SUBDIR', () => {
       expect(pathsOf(await sentGroup(2))).toEqual(['lib/thrower.ts', UNMAPPED]);
       await sleep(100);
       expect(emitWarning).toHaveBeenCalledTimes(1);
-      expect(String(emitWarning.mock.calls[0]?.[0])).toContain('PHARGUS_REPO_SUBDIR');
+      expect(String(emitWarning.mock.calls[0]?.[0])).toContain(
+        'PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR',
+      );
       expect(String(emitWarning.mock.calls[0]?.[0])).toContain(JSON.stringify(value));
       expect(failures).toEqual([]);
     },
@@ -131,7 +142,10 @@ describe('reportNextError with PHARGUS_REPO_SUBDIR', () => {
   it('does not warn about a bad value without a key', async () => {
     const emitWarning = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
     const { reportNextError } = await import('./next.js');
-    const env = { PHARGUS_REPO_SUBDIR: '../x', PHARGUS_PHARN_KEY: '' };
+    const env = {
+      PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR: '../x',
+      PHARN_NODE_DIAGNOSTICS_PHARN_KEY: '',
+    };
     reportNextError(appError(), {}, {}, options(env));
     await sleep(100);
     expect(emitWarning).not.toHaveBeenCalled();
@@ -143,7 +157,12 @@ describe('reportNextError with PHARGUS_REPO_SUBDIR', () => {
       mapErrorFramesInProcess: () => Promise.reject(new Error('disk failure')),
     }));
     const { reportNextError } = await import('./next.js');
-    reportNextError(appError(), {}, {}, options({ PHARGUS_REPO_SUBDIR: 'apps/web' }));
+    reportNextError(
+      appError(),
+      {},
+      {},
+      options({ PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR: 'apps/web' }),
+    );
     expect(pathsOf(await sentGroup())).toEqual([
       'apps/web/.next/server/chunks/ssr/[root-of-the-server]__boom._.js',
       `apps/web/${UNMAPPED}`,

@@ -6,13 +6,13 @@ import { PassThrough } from 'node:stream';
 import { afterAll, describe, expect, it } from 'vitest';
 import { main, type MainIo } from './main.js';
 
-const dir = mkdtempSync(join(tmpdir(), 'phargus-input-dir-'));
+const dir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-input-dir-'));
 
 afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe('phargus serve: an unreadable input fails before anything binds', () => {
+describe('pharn-node-diagnostics serve: an unreadable input fails before anything binds', () => {
   it('refuses a directory path by name and never prints a dashboard URL', async () => {
     const lines: string[] = [];
     const io: MainIo = {

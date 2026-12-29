@@ -10,7 +10,7 @@ type ConfigModuleUnderTest = {
 const dirs: string[] = [];
 
 async function makeTempDir(): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'phargus-config-ac3-'));
+  const dir = await mkdtemp(path.join(tmpdir(), 'pharn-node-diagnostics-config-ac3-'));
   dirs.push(dir);
   return dir;
 }
@@ -41,52 +41,52 @@ describe('agent config — AC-3', () => {
   it('AC-3: every invalid source fails with an error naming the source and the key', async () => {
     const { loadAgentConfig } = (await import('./config.js')) as unknown as ConfigModuleUnderTest;
 
-    // 1. phargus.config.json that is not valid JSON
+    // 1. pharn-node-diagnostics.config.json that is not valid JSON
     const invalidJsonDir = await makeTempDir();
     await writeFile(
-      path.join(invalidJsonDir, 'phargus.config.json'),
+      path.join(invalidJsonDir, 'pharn-node-diagnostics.config.json'),
       '{ "intervalMs": 100,',
       'utf8',
     );
     const invalidJsonMessage = await messageOfFailure(loadAgentConfig, invalidJsonDir, {});
-    expect(invalidJsonMessage).toContain('phargus.config.json');
+    expect(invalidJsonMessage).toContain('pharn-node-diagnostics.config.json');
 
-    // 2. phargus.config.json with an unknown key foo
+    // 2. pharn-node-diagnostics.config.json with an unknown key foo
     const unknownKeyDir = await makeTempDir();
     await writeFile(
-      path.join(unknownKeyDir, 'phargus.config.json'),
+      path.join(unknownKeyDir, 'pharn-node-diagnostics.config.json'),
       JSON.stringify({ foo: 1 }),
       'utf8',
     );
     const unknownKeyMessage = await messageOfFailure(loadAgentConfig, unknownKeyDir, {});
-    expect(unknownKeyMessage).toContain('phargus.config.json');
+    expect(unknownKeyMessage).toContain('pharn-node-diagnostics.config.json');
     expect(unknownKeyMessage).toContain('foo');
 
-    // 3. phargus.config.json setting the queue bound to 0
+    // 3. pharn-node-diagnostics.config.json setting the queue bound to 0
     const zeroBoundDir = await makeTempDir();
     await writeFile(
-      path.join(zeroBoundDir, 'phargus.config.json'),
+      path.join(zeroBoundDir, 'pharn-node-diagnostics.config.json'),
       JSON.stringify({ queueBound: 0 }),
       'utf8',
     );
     const zeroBoundMessage = await messageOfFailure(loadAgentConfig, zeroBoundDir, {});
-    expect(zeroBoundMessage).toContain('phargus.config.json');
+    expect(zeroBoundMessage).toContain('pharn-node-diagnostics.config.json');
     expect(zeroBoundMessage).toContain('queueBound');
 
-    // 4. PHARGUS_INTERVAL_MS set to "abc"
+    // 4. PHARN_NODE_DIAGNOSTICS_INTERVAL_MS set to "abc"
     const badIntervalDir = await makeTempDir();
     const badIntervalMessage = await messageOfFailure(loadAgentConfig, badIntervalDir, {
-      PHARGUS_INTERVAL_MS: 'abc',
+      PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: 'abc',
     });
-    expect(badIntervalMessage).toContain('PHARGUS_INTERVAL_MS');
+    expect(badIntervalMessage).toContain('PHARN_NODE_DIAGNOSTICS_INTERVAL_MS');
     expect(badIntervalMessage).toContain('intervalMs');
 
-    // 5. PHARGUS_ENABLED set to "yes"
+    // 5. PHARN_NODE_DIAGNOSTICS_ENABLED set to "yes"
     const badEnabledDir = await makeTempDir();
     const badEnabledMessage = await messageOfFailure(loadAgentConfig, badEnabledDir, {
-      PHARGUS_ENABLED: 'yes',
+      PHARN_NODE_DIAGNOSTICS_ENABLED: 'yes',
     });
-    expect(badEnabledMessage).toContain('PHARGUS_ENABLED');
+    expect(badEnabledMessage).toContain('PHARN_NODE_DIAGNOSTICS_ENABLED');
     expect(badEnabledMessage).toContain('enabled');
   });
 });

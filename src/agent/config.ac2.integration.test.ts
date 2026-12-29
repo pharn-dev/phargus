@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { defaultAgentConfig, loadAgentConfig, PhargusConfigError } from './config.js';
+import { defaultAgentConfig, loadAgentConfig, PharnNodeDiagnosticsConfigError } from './config.js';
 
 type AgentConfigUnderTest = Readonly<{
   intervalMs: number;
@@ -24,7 +24,7 @@ type ConfigModuleUnderTest = {
 const dirs: string[] = [];
 
 async function makeTempDir(): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'phargus-config-ac2-'));
+  const dir = await mkdtemp(path.join(tmpdir(), 'pharn-node-diagnostics-config-ac2-'));
   dirs.push(dir);
   return dir;
 }
@@ -33,10 +33,11 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
 });
 
-const JS_WARNING = 'phargus.config.js is no longer read; move its settings to phargus.config.json';
+const JS_WARNING =
+  'pharn-node-diagnostics.config.js is no longer read; move its settings to pharn-node-diagnostics.config.json';
 
 describe('agent config — AC-2', () => {
-  it('AC-2: neither a CommonJS phargus.config.js (module.exports) nor an ESM phargus.config.js (export default) supplies its interval, queue bound or output: each is ignored and gives one warning naming phargus.config.json', async () => {
+  it('AC-2: neither a CommonJS pharn-node-diagnostics.config.js (module.exports) nor an ESM pharn-node-diagnostics.config.js (export default) supplies its interval, queue bound or output: each is ignored and gives one warning naming pharn-node-diagnostics.config.json', async () => {
     const { loadAgentConfig, defaultAgentConfig } =
       (await import('./config.js')) as unknown as ConfigModuleUnderTest;
 
@@ -48,7 +49,7 @@ describe('agent config — AC-2', () => {
       'utf8',
     );
     await writeFile(
-      path.join(cjsDir, 'phargus.config.js'),
+      path.join(cjsDir, 'pharn-node-diagnostics.config.js'),
       `module.exports = { intervalMs: 321, queueBound: 77, output: ${JSON.stringify(cjsOutput)} };\n`,
       'utf8',
     );
@@ -57,7 +58,7 @@ describe('agent config — AC-2', () => {
     const esmOutput = path.join(esmDir, 'esm-out.ndjson');
     await writeFile(path.join(esmDir, 'package.json'), JSON.stringify({ type: 'module' }), 'utf8');
     await writeFile(
-      path.join(esmDir, 'phargus.config.js'),
+      path.join(esmDir, 'pharn-node-diagnostics.config.js'),
       `export default { intervalMs: 654, queueBound: 88, output: ${JSON.stringify(esmOutput)} };\n`,
       'utf8',
     );
@@ -97,22 +98,28 @@ async function writeMarkerConfig(dir: string, name: string): Promise<void> {
 }
 
 describe('agent config — only JSON is read (CORE-362)', () => {
-  it('a phargus.config.js in the working directory is not executed and gives exactly one warning naming phargus.config.json', async () => {
+  it('a pharn-node-diagnostics.config.js in the working directory is not executed and gives exactly one warning naming pharn-node-diagnostics.config.json', async () => {
     const cwd = await makeTempDir();
-    await writeMarkerConfig(cwd, 'phargus.config.js');
+    await writeMarkerConfig(cwd, 'pharn-node-diagnostics.config.js');
     const warnings: string[] = [];
 
     const config = await loadAgentConfig(cwd, {}, { onWarning: (m) => warnings.push(m) });
 
-    expect(existsSync(path.join(cwd, MARKER)), 'phargus.config.js was executed').toBe(false);
+    expect(
+      existsSync(path.join(cwd, MARKER)),
+      'pharn-node-diagnostics.config.js was executed',
+    ).toBe(false);
     expect(config).toEqual(defaultAgentConfig);
     expect(warnings).toEqual([JS_WARNING]);
   });
 
-  it('next to a phargus.config.js, phargus.config.json is read and the .js file is only warned about', async () => {
+  it('next to a pharn-node-diagnostics.config.js, pharn-node-diagnostics.config.json is read and the .js file is only warned about', async () => {
     const cwd = await makeTempDir();
-    await writeMarkerConfig(cwd, 'phargus.config.js');
-    await writeFile(path.join(cwd, 'phargus.config.json'), JSON.stringify({ queueBound: 77 }));
+    await writeMarkerConfig(cwd, 'pharn-node-diagnostics.config.js');
+    await writeFile(
+      path.join(cwd, 'pharn-node-diagnostics.config.json'),
+      JSON.stringify({ queueBound: 77 }),
+    );
     const warnings: string[] = [];
 
     const config = await loadAgentConfig(cwd, {}, { onWarning: (m) => warnings.push(m) });
@@ -122,15 +129,19 @@ describe('agent config — only JSON is read (CORE-362)', () => {
     expect(warnings).toEqual([JS_WARNING]);
   });
 
-  it('PHARGUS_CONFIG=settings.js rejects with the unsupported-extension error and does not execute the file', async () => {
+  it('PHARN_NODE_DIAGNOSTICS_CONFIG=settings.js rejects with the unsupported-extension error and does not execute the file', async () => {
     const cwd = await makeTempDir();
     await writeMarkerConfig(cwd, 'settings.js');
 
-    const load = loadAgentConfig(cwd, { PHARGUS_CONFIG: 'settings.js' }, { onWarning: () => {} });
+    const load = loadAgentConfig(
+      cwd,
+      { PHARN_NODE_DIAGNOSTICS_CONFIG: 'settings.js' },
+      { onWarning: () => {} },
+    );
 
-    await expect(load).rejects.toBeInstanceOf(PhargusConfigError);
+    await expect(load).rejects.toBeInstanceOf(PharnNodeDiagnosticsConfigError);
     await expect(load).rejects.toThrow(
-      /^phargus config: PHARGUS_CONFIG \(.*settings\.js\): unsupported extension "\.js"; use \.json$/,
+      /^pharn-node-diagnostics config: PHARN_NODE_DIAGNOSTICS_CONFIG \(.*settings\.js\): unsupported extension "\.js"; use \.json$/,
     );
     expect(existsSync(path.join(cwd, MARKER))).toBe(false);
   });

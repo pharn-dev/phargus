@@ -7,16 +7,16 @@
 
 ## Decision
 
-Phargus can say three things by itself: an error is **new on this commit**, an error is **back
+Pharn Node Diagnostics can say three things by itself: an error is **new on this commit**, an error is **back
 after its fix**, a measure **got worse on this commit**. Only the first two may start an unattended
 fix run, and only under the limits below. A runtime regression only tells a person.
 
-1. **Phargus starts nothing.** It sends what decision 0001 allows, and pharn.dev decides. Turning a
+1. **Pharn Node Diagnostics starts nothing.** It sends what decision 0001 allows, and pharn.dev decides. Turning a
    signal into a fix run happens on pharn.dev, under the workspace's rules (CORE-515).
 2. **No new data for errors.** Both error signals are worked out on pharn.dev from fields 0001
    already sends: the signature, the commit, the count, first and last seen, and the per-commit
-   request counts (`traffic`, CORE-527). Phargus sends no signal name, no flag and no new field.
-3. **A runtime regression sends nothing.** It stays in Phargus (the dashboard and the alert sinks).
+   request counts (`traffic`, CORE-527). Pharn Node Diagnostics sends no signal name, no flag and no new field.
+3. **A runtime regression sends nothing.** It stays in Pharn Node Diagnostics (the dashboard and the alert sinks).
    Sending it would be a new kind of data (a measure, two numbers, two commits); before any is
    sent, the list in pharn-app CORE-499 must be extended by a new decision record, and the link
    would send it only when the operator turns it on, as 0001 does for errors.
@@ -39,7 +39,7 @@ For both error signals:
   its `requests`.
 - **The error must point at code.** At least one in-app frame that a source map mapped (not
   `unmapped`). A group without one only notifies: the fix would have no file it may touch (rule 7).
-- **Time is Phargus's view of the deploy.** Phargus does not see the deploy itself; the clock starts
+- **Time is Pharn Node Diagnostics' view of the deploy.** Pharn Node Diagnostics does not see the deploy itself; the clock starts
   at the first payload that counted a request on the commit.
 
 The runtime regression may start runs only after LP5.2 has been measured on real services (at least
@@ -61,7 +61,7 @@ decision record replaces this row.
 4. **Who is told, and when:** the workspace's admins and the repository's notification target, on
    start, on a draft pull request, and on giving up. A notify-only signal is told once per incident.
 5. **What never happens:** no merge, no push by the app, no run on a repository that did not opt in.
-   On the Phargus side, nothing outside the 0001 allow-list is sent.
+   On the Pharn Node Diagnostics side, nothing outside the 0001 allow-list is sent.
 6. **Where the rules live:** in the workspace policy next to P01 to P16, versioned and served to the
    Action, so a run can say which version allowed it. The stop switch lives in workspace settings,
    so it takes effect at once.
@@ -70,13 +70,13 @@ decision record replaces this row.
 
 ## Who can turn each signal off
 
-| Signal             | In Phargus's configuration (the service's operator)                                                                                                  | In the workspace's rules on pharn.dev (workspace admins)                                     |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| New on this commit | Unsetting `PHARGUS_PHARN_KEY` stops everything the link sends (exists today). The local alert of LP5.1 gets its own setting with CORE-528 (planned). | Per signal, per repository, and the stop switch (rules 3 and 6).                             |
-| Back after a fix   | Unsetting `PHARGUS_PHARN_KEY`, as above. No separate setting: it uses the same error groups.                                                         | Per signal, per repository, and the stop switch.                                             |
-| Runtime regression | The report of LP5.2 is local and advisory; its settings come with CORE-529 (planned). Nothing is sent, so there is nothing to turn off on the link.  | Nothing to turn off until a later decision lets it be sent; then it is opt-in on both sides. |
+| Signal             | In Pharn Node Diagnostics' configuration (the service's operator)                                                                                                   | In the workspace's rules on pharn.dev (workspace admins)                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| New on this commit | Unsetting `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` stops everything the link sends (exists today). The local alert of LP5.1 gets its own setting with CORE-528 (planned). | Per signal, per repository, and the stop switch (rules 3 and 6).                             |
+| Back after a fix   | Unsetting `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`, as above. No separate setting: it uses the same error groups.                                                         | Per signal, per repository, and the stop switch.                                             |
+| Runtime regression | The report of LP5.2 is local and advisory; its settings come with CORE-529 (planned). Nothing is sent, so there is nothing to turn off on the link.                 | Nothing to turn off until a later decision lets it be sent; then it is opt-in on both sides. |
 
-So: **both**. Phargus's side is all or nothing (the key), because the error signals use the same
+So: **both**. Pharn Node Diagnostics' side is all or nothing (the key), because the error signals use the same
 error groups as the error list. Choosing signals one by one is done on pharn.dev.
 
 ## Why the regression waits

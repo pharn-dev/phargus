@@ -7,7 +7,7 @@ import { openWorkerOutput } from './worker-output.js';
 
 // On globalThis, so a copy of this module loaded through the other format (`require` next to an
 // `import`) finds the observatory the first copy started. A worker thread has its own, unset.
-const OBSERVATORY_KEY = Symbol.for('phargus.observatory');
+const OBSERVATORY_KEY = Symbol.for('pharn-node-diagnostics.observatory');
 
 type ObservatoryGlobal = { [OBSERVATORY_KEY]?: { close: () => Promise<void> } };
 
@@ -23,7 +23,7 @@ export function close(): Promise<void> {
 
 /**
  * Start the agent with the collector and the pharn.dev exporter in a worker thread of this process,
- * when `PHARGUS_PHARN_KEY` is set. Once per process, on the main thread only: the app's own worker
+ * when `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` is set. Once per process, on the main thread only: the app's own worker
  * threads run a preload too. Never throws and never writes to stdout.
  */
 export function startObservatory(): void {
@@ -32,11 +32,11 @@ export function startObservatory(): void {
     if (!isMainThread || g[OBSERVATORY_KEY] !== undefined) return;
     const observatory = { close: (): Promise<void> => Promise.resolve() };
     g[OBSERVATORY_KEY] = observatory;
-    // Claimed before the key is read: without one, an `@pharn-dev/phargus/agent` import elsewhere in
+    // Claimed before the key is read: without one, an `pharn-node-diagnostics/agent` import elsewhere in
     // the app must not start writing to stdout.
     if (!claimAgent()) {
       report(
-        'warning: @pharn-dev/phargus/agent was loaded first, so @pharn-dev/phargus/observatory does nothing; load only the observatory entry',
+        'warning: pharn-node-diagnostics/agent was loaded first, so pharn-node-diagnostics/observatory does nothing; load only the observatory entry',
       );
       return;
     }

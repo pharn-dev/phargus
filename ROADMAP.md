@@ -1,4 +1,4 @@
-# Phargus — Build Order
+# Pharn Node Diagnostics — Build Order
 
 We build the **full** product. Nothing here is optional and nothing is deferred
 to a "later" phase. This document is **build order, not scope-cutting** — the
@@ -12,8 +12,8 @@ Calendar is yours to set; the ordering is the point.
 Where the built code differs from a step's wording below:
 
 - S1: GC events come from a `PerformanceObserver`, not a `--trace-gc` hook.
-- S5: `phargus serve` counts the `--trace-deopt` bailout lines of an app started with that flag;
-  Phargus never sets the flag. Allocations: sampling only, no allocation timeline.
+- S5: `pharn-node-diagnostics serve` counts the `--trace-deopt` bailout lines of an app started with that flag;
+  Pharn Node Diagnostics never sets the flag. Allocations: sampling only, no allocation timeline.
 
 ---
 
@@ -28,11 +28,11 @@ Where the built code differs from a step's wording below:
 
 ## S1 — Agent core: the one-liner
 
-- `require('@pharn-dev/phargus/agent')` + `--require` preload, zero third-party deps.
+- `require('pharn-node-diagnostics/agent')` + `--require` preload, zero third-party deps.
 - Event loop lag + memory sampling.
 - GC hook (`--trace-gc`) and stream backpressure probes.
 - NDJSON export stream with proper backpressure.
-- Config loading (env + `phargus.config`).
+- Config loading (env + `pharn-node-diagnostics.config`).
 - Outcome: attach to a script, see all raw runtime signals flowing out.
 
 ## S2 — Collector pipeline

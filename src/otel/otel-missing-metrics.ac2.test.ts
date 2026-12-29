@@ -42,7 +42,7 @@ describe('otel missing metrics — AC-2', () => {
     const overridden = otel.toOtlpMetrics(window, { serviceInstanceId: 'instance-a' });
 
     for (const request of [first, second, overridden]) {
-      expect(attribute(request, 'service.name')).toEqual({ stringValue: 'phargus' });
+      expect(attribute(request, 'service.name')).toEqual({ stringValue: 'pharn-node-diagnostics' });
       expect(attribute(request, 'host.name')).toEqual({ stringValue: hostname() });
       expect(attribute(request, 'process.pid')).toEqual({ intValue: String(process.pid) });
     }

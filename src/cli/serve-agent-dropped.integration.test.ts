@@ -24,7 +24,7 @@ function sampleLine(timestamp: number, dropped?: { samples: number; spans: numbe
   })}\n`;
 }
 
-/** Runs `phargus serve` in-process on `input`, and returns the first `counts:` line after the input ends. */
+/** Runs `pharn-node-diagnostics serve` in-process on `input`, and returns the first `counts:` line after the input ends. */
 async function countsLineFor(input: string): Promise<string> {
   const signals = new EventEmitter();
   const lines: string[] = [];
@@ -71,7 +71,7 @@ async function countsLineFor(input: string): Promise<string> {
   }
 }
 
-describe('phargus serve: the agent drop counters on the counts: line', () => {
+describe('pharn-node-diagnostics serve: the agent drop counters on the counts: line', () => {
   it('reports the latest window’s agent.droppedSamples and agent.droppedSpans', async () => {
     const line = await countsLineFor(
       sampleLine(BASE_MS + 100, { samples: 0, spans: 3 }) +

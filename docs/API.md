@@ -1,27 +1,27 @@
 # API reference
 
-This page lists every supported export of `@pharn-dev/phargus`, one section per `exports` subpath.
+This page lists every supported export of `pharn-node-diagnostics`, one section per `exports` subpath.
 Anything not listed on this page is internal: it can change or disappear in any release, including
 a patch release. That covers files you could reach by a deep path such as
-`@pharn-dev/phargus/dist/esm/agent/http-tracing.js` too.
+`pharn-node-diagnostics/dist/esm/agent/http-tracing.js` too.
 
 `npm run check:exports` enforces the runtime lists below: it loads each subpath through `import` and
 `require` and fails when the loaded names differ from the expected list, in either direction. The
 type lists are not runtime exports and are checked by reading the declaration files.
 
-## `@pharn-dev/phargus/agent`
+## `pharn-node-diagnostics/agent`
 
-Importing this subpath starts the agent (it reads `PHARGUS_*` variables and `phargus.config.json`,
+Importing this subpath starts the agent (it reads `PHARN_NODE_DIAGNOSTICS_*` variables and `pharn-node-diagnostics.config.json`,
 never a `.js` config, and writes NDJSON to the configured output), whichever of the functions below you import. The functions work next to the
 running agent: the trace context, on-demand heap and allocation diagnostics, and the deopt parser.
-To call them with the agent off, set `PHARGUS_ENABLED=false` (or `PHARGUS_OUTPUT=none`) before the
+To call them with the agent off, set `PHARN_NODE_DIAGNOSTICS_ENABLED=false` (or `PHARN_NODE_DIAGNOSTICS_OUTPUT=none`) before the
 import: then nothing is patched and no config file is read. A worker thread never starts the agent.
 
 **Runtime exports**
 
 - `ANONYMOUS_FUNCTION` — the function name the deopt parser reports for an unnamed function
 - `DEPENDENT_CODE_KIND` — the deopt event kind reported for dependent-code deoptimizations
-- `PhargusPermissionError` — what `takeHeapSnapshot` rejects with when the Node permission model
+- `PharnNodeDiagnosticsPermissionError` — what `takeHeapSnapshot` rejects with when the Node permission model
   denies the write
 - `SPAN_RECORD_TYPE` — the `type` value of a span line in the NDJSON stream
 - `captureError` — records an error your application handled as an `error` line with origin
@@ -62,11 +62,11 @@ import: then nothing is patched and no config file is read. A worker thread neve
   first of an `AggregateError`'s `errors`. It is absent without one, and never holds a message.
   `route` is the
   request's route template, present only when an integration recorded one (see
-  [`@pharn-dev/phargus/express`](#pharn-devphargusexpress),
-  [`@pharn-dev/phargus/fastify`](#pharn-devphargusfastify),
-  [`@pharn-dev/phargus/hono`](#pharn-devphargushono),
-  [`@pharn-dev/phargus/nestjs`](#pharn-devphargusnestjs) and, for Next.js, `reportNextError` under
-  [`@pharn-dev/phargus/pharn`](#pharn-devpharguspharn))
+  [`pharn-node-diagnostics/express`](#pharn-node-diagnosticsexpress),
+  [`pharn-node-diagnostics/fastify`](#pharn-node-diagnosticsfastify),
+  [`pharn-node-diagnostics/hono`](#pharn-node-diagnosticshono),
+  [`pharn-node-diagnostics/nestjs`](#pharn-node-diagnosticsnestjs) and, for Next.js, `reportNextError` under
+  [`pharn-node-diagnostics/pharn`](#pharn-node-diagnosticspharn))
 - `EventLoopSample` — one event loop delay reading
 - `GcSample` — one garbage collection reading
 - `HeaderRecord` — the NDJSON header line (`type: "header"`): the process's `pid`, its Node.js
@@ -96,7 +96,7 @@ Most errors in a server never crash it: a framework catches them and answers 500
 on where your framework catches it:
 
 ```js
-import { captureError } from '@pharn-dev/phargus/agent';
+import { captureError } from 'pharn-node-diagnostics/agent';
 
 captureError(error);
 ```
@@ -111,8 +111,8 @@ that request's span. While an OpenTelemetry span is active, `traceId` is that sp
   object class `Object`. Only the value's constructor, `code`, `stack`, `cause`, `name`, `errors` and
   (with `errorMessages` on) `message` are read, and of at most 3 causes the constructor, `cause`,
   `name` and `errors`, so a circular object is fine.
-- does nothing while the agent is not running: not imported, disabled (`PHARGUS_ENABLED=false`,
-  `PHARGUS_OUTPUT=none`), in a worker thread, or in the first milliseconds after the import, before
+- does nothing while the agent is not running: not imported, disabled (`PHARN_NODE_DIAGNOSTICS_ENABLED=false`,
+  `PHARN_NODE_DIAGNOSTICS_OUTPUT=none`), in a worker thread, or in the first milliseconds after the import, before
   the agent has read its config and opened its output. Calling code needs no check.
 - writes through the agent's bounded, drop-oldest output queue, the one sample lines use, and never
   waits on the output: the process is not exiting, so unlike an uncaught exception nothing is
@@ -133,12 +133,12 @@ The message is left out unless `errorMessages` is on, as for uncaught errors.
 The Express, Fastify, Hono and NestJS integrations below report errors for you, except an error whose `statusCode` or
 `status` is 400 to 499. Your own `captureError` call always reports.
 
-**Express** — two middlewares from `@pharn-dev/phargus/express`, which also record the route
+**Express** — two middlewares from `pharn-node-diagnostics/express`, which also record the route
 template:
 
 ```js
-import '@pharn-dev/phargus/agent'; // first, so the agent is running
-import { errorMiddleware, requestMiddleware } from '@pharn-dev/phargus/express';
+import 'pharn-node-diagnostics/agent'; // first, so the agent is running
+import { errorMiddleware, requestMiddleware } from 'pharn-node-diagnostics/express';
 
 app.use(requestMiddleware); // before your routes
 // ... your routes
@@ -147,44 +147,44 @@ app.use(errorMiddleware); // after your routes
 
 `errorMiddleware` is an error middleware, `(err, req, res, next)`, that reports the error as
 `captureError` does and then calls `next(err)`, so Express's default handler still answers 500. See
-[`@pharn-dev/phargus/express`](#pharn-devphargusexpress).
+[`pharn-node-diagnostics/express`](#pharn-node-diagnosticsexpress).
 [`examples/express-app`](../examples/express-app/) calls it from a `node:http` app, whose
 `GET /error` throws.
 
-**Fastify** — one plugin from `@pharn-dev/phargus/fastify`, which also records the route template:
+**Fastify** — one plugin from `pharn-node-diagnostics/fastify`, which also records the route template:
 
 ```js
-import '@pharn-dev/phargus/agent'; // first, so the agent is running
-import { phargusPlugin } from '@pharn-dev/phargus/fastify';
+import 'pharn-node-diagnostics/agent'; // first, so the agent is running
+import { pharnNodeDiagnosticsPlugin } from 'pharn-node-diagnostics/fastify';
 
-app.register(phargusPlugin); // before your hooks, routes and other plugins
+app.register(pharnNodeDiagnosticsPlugin); // before your hooks, routes and other plugins
 ```
 
 It reports each error Fastify passes to `onError` hooks as `captureError` does, before your error
 handler or Fastify's default one answers. See
-[`@pharn-dev/phargus/fastify`](#pharn-devphargusfastify).
+[`pharn-node-diagnostics/fastify`](#pharn-node-diagnosticsfastify).
 [`examples/fastify-app`](../examples/fastify-app/) is a Fastify app that uses it.
 
 **Hono** on Node.js, with `@hono/node-server` — a handler for `app.onError` from
-`@pharn-dev/phargus/hono`, which also records the route template of the request that failed:
+`pharn-node-diagnostics/hono`, which also records the route template of the request that failed:
 
 ```js
-import '@pharn-dev/phargus/agent'; // first, so the agent is running
-import { errorHandler } from '@pharn-dev/phargus/hono';
+import 'pharn-node-diagnostics/agent'; // first, so the agent is running
+import { errorHandler } from 'pharn-node-diagnostics/hono';
 import { routePath } from 'hono/route';
 
 app.onError(errorHandler(routePath)); // or errorHandler(routePath, yourHandler)
 ```
 
 The response stays your handler's, or Hono's default one. See
-[`@pharn-dev/phargus/hono`](#pharn-devphargushono).
+[`pharn-node-diagnostics/hono`](#pharn-node-diagnosticshono).
 
-**NestJS** — a wrapper for the exception filter that answers, from `@pharn-dev/phargus/nestjs`, which also
+**NestJS** — a wrapper for the exception filter that answers, from `pharn-node-diagnostics/nestjs`, which also
 records the route template of the request that failed:
 
 ```js
-import '@pharn-dev/phargus/agent'; // first, so the agent is running
-import { exceptionFilter } from '@pharn-dev/phargus/nestjs';
+import 'pharn-node-diagnostics/agent'; // first, so the agent is running
+import { exceptionFilter } from 'pharn-node-diagnostics/nestjs';
 import { BaseExceptionFilter } from '@nestjs/core';
 
 // before your other global filters
@@ -192,7 +192,7 @@ app.useGlobalFilters(exceptionFilter(new BaseExceptionFilter(app.getHttpAdapter(
 ```
 
 The response stays that of the filter you wrap. Wrap your own filters too: Nest runs one filter per
-exception. See [`@pharn-dev/phargus/nestjs`](#pharn-devphargusnestjs).
+exception. See [`pharn-node-diagnostics/nestjs`](#pharn-node-diagnosticsnestjs).
 
 **Next.js** (15 and later) — `onRequestError` in `instrumentation.ts` at the project root, or in
 `src/` when the app uses a `src/app` or `src/pages` layout. Next passes
@@ -206,13 +206,13 @@ import type { Instrumentation } from 'next';
 
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
-    await import('@pharn-dev/phargus/agent');
+    await import('pharn-node-diagnostics/agent');
   }
 }
 
 export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
-    const { reportNextError } = await import('@pharn-dev/phargus/pharn');
+    const { reportNextError } = await import('pharn-node-diagnostics/pharn');
     reportNextError(error, request, context);
   }
 };
@@ -221,8 +221,8 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
 The template comes from `context.routePath` and goes on the error line and on the failed request's span,
 as `route`. A request that does not fail gets none. Without `context` no route is recorded, as with
 `captureError(error)`, which still works in this hook. `reportNextError` also sends the
-error to pharn.dev when `PHARGUS_PHARN_KEY` is set in the app's own process. If the same key is set for
-the `phargus serve` that reads the app's output, the error is counted twice: set it for one of them.
+error to pharn.dev when `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` is set in the app's own process. If the same key is set for
+the `pharn-node-diagnostics serve` that reads the app's output, the error is counted twice: set it for one of them.
 
 Next's documentation warns that the error may not be the original instance for a Server Component
 render error. In the CORE-525 spike (`docs/reviews/SPIKE-SERVERLESS-NEXTJS-2026-11-29.md`) it was
@@ -230,12 +230,12 @@ the original object, with a `digest` added, for both a Server Component and a ro
 `reportNextError` never waits on I/O, so the hook does not slow the error response. On a serverless
 function the agent's output is not read by anything, so this recipe is for a Next.js app that runs
 as a long-lived server (`next start`, or `output: 'standalone'`). On a serverless function, keep the
-hook and leave out `register()` (see `reportNextError` under `@pharn-dev/phargus/pharn`).
+hook and leave out `register()` (see `reportNextError` under `pharn-node-diagnostics/pharn`).
 
 The Express and Next.js examples do not import their framework. Each one is a `node:http` app whose
 hook has the framework's exact signature and is called the way the framework calls it.
 
-## `@pharn-dev/phargus/collector`
+## `pharn-node-diagnostics/collector`
 
 **Runtime exports**
 
@@ -394,7 +394,7 @@ hook has the framework's exact signature and is called the way the framework cal
 
 A rule is edge-triggered: it raises one `firing` alert when it starts breaching and one `resolved`
 alert on the first window that does not breach, not one alert per window. Its state carries across
-`consume()` calls. `phargus serve --alert '<metric><op><threshold>[:<windows>]'` builds the same
+`consume()` calls. `pharn-node-diagnostics serve --alert '<metric><op><threshold>[:<windows>]'` builds the same
 rule from the command line, with unit suffixes (see the README).
 
 **New since this commit.** Besides the rules, the collector raises one alert when an error signature
@@ -441,8 +441,8 @@ or `capacity` if smaller. Restored windows are left out. `run` resolves to
 which is what a plugin runner's `run()` gives:
 
 ```js
-import { createCollector } from '@pharn-dev/phargus/collector';
-import { createPluginRunner, eventLoopLagRule } from '@pharn-dev/phargus/plugin-runner';
+import { createCollector } from 'pharn-node-diagnostics/collector';
+import { createPluginRunner, eventLoopLagRule } from 'pharn-node-diagnostics/plugin-runner';
 
 const runner = createPluginRunner();
 const { id, source } = eventLoopLagRule({ thresholdNs: 50_000_000, windows: 3 });
@@ -463,7 +463,7 @@ A rule raises one `firing` alert when a run reports a window that its previous r
 {
   "kind": "rule",
   "state": "firing",
-  "ruleId": "phargus/event-loop-lag",
+  "ruleId": "pharn-node-diagnostics/event-loop-lag",
   "count": 3,
   "findings": [
     {
@@ -519,7 +519,7 @@ When the next line would pass it, the file is rewritten with the newest windows 
 `maxQueueSize` (default 1024) is how many windows may wait for the disk; when full, the oldest is
 dropped and counted in `collector.persistence.dropped`. A disk failure never stops the collector:
 it is counted in `collector.persistence.failed` and reported as a process warning.
-`phargus serve --persist <file>` (or `PHARGUS_PERSIST`) builds the same option with
+`pharn-node-diagnostics serve --persist <file>` (or `PHARN_NODE_DIAGNOSTICS_PERSIST`) builds the same option with
 `maxBytes` 16 MiB, so a CLI collector that restarts on each deploy keeps the previous commit's
 windows. `collector.persistence.readBefore(before, limit, signal?)` resolves to the newest `limit`
 windows in the file that hold samples (one of only errors is skipped) and whose `start` is below
@@ -550,27 +550,27 @@ value per window is the template's `medianNs` in the window's `routes`, over the
 `routes.comparisons` holds each template with 20 windows or more on both commits, regressions first,
 then by route; `notEnoughData` is how many templates had fewer on either, and `dropped` how many
 requests the windows of both commits left out because they already listed 64 templates. Only a span's
-`route` is read, which an app with a framework integration records (`@pharn-dev/phargus/express`,
-`@pharn-dev/phargus/fastify`; for failed requests only `@pharn-dev/phargus/hono`,
-`@pharn-dev/phargus/nestjs` and, on Next.js, `reportNextError` when it runs before the span is
+`route` is read, which an app with a framework integration records (`pharn-node-diagnostics/express`,
+`pharn-node-diagnostics/fastify`; for failed requests only `pharn-node-diagnostics/hono`,
+`pharn-node-diagnostics/nestjs` and, on Next.js, `reportNextError` when it runs before the span is
 written), never its `path`,
 which holds ids: requests without a template are not compared, and `routes` is absent when no window
 of either commit saw one.
 
-`phargus serve` reads one process, so it has a previous commit to compare with only with
-`--persist <file>` (or `PHARGUS_PERSIST`), which keeps the windows across a restart. A collector of
+`pharn-node-diagnostics serve` reads one process, so it has a previous commit to compare with only with
+`--persist <file>` (or `PHARN_NODE_DIAGNOSTICS_PERSIST`), which keeps the windows across a restart. A collector of
 your own needs `persist` too, or must consume each run. What a regression can and cannot tell you is in
 [`LIMITS.md`](./LIMITS.md) section 10.
 
 **Error frames.** The agent writes each frame's built position (`file`, `line`, `column`,
 `function`). Give the collector `symbolizeErrorFrames` and it maps every error's frames before the
 error goes into a window. The usual function is `createErrorFrameSymbolizer` from
-`@pharn-dev/phargus/analyzer`, which reads source maps on a Worker Thread, so the collector imports
+`pharn-node-diagnostics/analyzer`, which reads source maps on a Worker Thread, so the collector imports
 nothing from the analyzer and your code chooses whether to load it:
 
 ```js
-import { createErrorFrameSymbolizer } from '@pharn-dev/phargus/analyzer';
-import { createCollector } from '@pharn-dev/phargus/collector';
+import { createErrorFrameSymbolizer } from 'pharn-node-diagnostics/analyzer';
+import { createCollector } from 'pharn-node-diagnostics/collector';
 
 const symbolizer = createErrorFrameSymbolizer({ repoRoot: '/srv/app' });
 const collector = createCollector({
@@ -603,7 +603,7 @@ passes on as written, counted in `skipped`. `collector.symbolization` is `undefi
 `symbolizeErrorFrames`. What a match needs is in [`LIMITS.md`](./LIMITS.md) section 3.
 
 **Error frames on a serverless function.** A function has no pipe into a collector and no place for
-a worker pool. `mapErrorFramesInProcess(frames, { repoRoot? })` from `@pharn-dev/phargus/analyzer`
+a worker pool. `mapErrorFramesInProcess(frames, { repoRoot? })` from `pharn-node-diagnostics/analyzer`
 maps the frames in the calling process instead, through the map each built file names, and returns
 them as `createErrorFrameSymbolizer` does (`inApp`, `path`, `unmapped`, never a guessed line).
 `repoRoot` defaults to the working directory, which is the app's directory on a Vercel function and
@@ -618,7 +618,7 @@ with `addNextServerSourceMapsToTraces` in `next.config` (it also strips each map
 ```ts
 // next.config.ts
 import type { NextConfig } from 'next';
-import { addNextServerSourceMapsToTraces } from '@pharn-dev/phargus/analyzer';
+import { addNextServerSourceMapsToTraces } from 'pharn-node-diagnostics/analyzer';
 
 const nextConfig: NextConfig = {
   compiler: {
@@ -634,7 +634,7 @@ export default nextConfig;
 Then, where the error is reported (Next's `onRequestError`):
 
 ```ts
-import { mapErrorFramesInProcess } from '@pharn-dev/phargus/analyzer';
+import { mapErrorFramesInProcess } from 'pharn-node-diagnostics/analyzer';
 
 // frames: [{ file, line, column, function? }, ...] parsed from error.stack, innermost first
 const mapped = await mapErrorFramesInProcess(frames);
@@ -684,7 +684,11 @@ Example, from `src/collector/collector-alert-sinks.ac3.integration.test.ts` (her
 `Writable` and `server.url` a local HTTP endpoint):
 
 ```js
-import { createCollector, createStdoutSink, createWebhookSink } from '@pharn-dev/phargus/collector';
+import {
+  createCollector,
+  createStdoutSink,
+  createWebhookSink,
+} from 'pharn-node-diagnostics/collector';
 
 const rules = [{ id: 'loop-max', metric: 'eventLoop.max', comparison: '>', threshold: 100 }];
 
@@ -709,7 +713,7 @@ const collector = createCollector({
 The threshold `100` there is 100 nanoseconds, a test value. To persist windows too, add for example
 `persist: { path, maxBytes: 1_000_000 }` (from `src/collector/collector-bounds.integration.test.ts`).
 
-## `@pharn-dev/phargus/analyzer`
+## `pharn-node-diagnostics/analyzer`
 
 **Runtime exports**
 
@@ -765,7 +769,7 @@ The threshold `100` there is 100 nanoseconds, a test value. To persist windows t
 - `WorkerPool` — the worker pool
 - `WorkerPoolOptions` — options for `createWorkerPool`
 
-## `@pharn-dev/phargus/dashboard`
+## `pharn-node-diagnostics/dashboard`
 
 **Runtime exports**
 
@@ -783,7 +787,7 @@ alerts). The page lists it under "Since the last commit change", routes included
 line on every sparkline at the window where the commit changes.
 
 The optional `pharn` option takes the pharn.dev link's status, an object with a `noInAppFrames`
-number such as a `PharnExporter` (`phargus serve` passes its own). While that number is above 0, the
+number such as a `PharnExporter` (`pharn-node-diagnostics serve` passes its own). While that number is above 0, the
 stream carries a `pharn` event, `{ "noInAppFrames": n }`, in a new client's replay and with each
 heartbeat, and the page's header shows it. Without the option, or at 0, there is no such event.
 
@@ -798,7 +802,7 @@ leaves stops its read.
 A request to `/events` or `/windows` that a browser marks as cross-origin (a foreign `Origin`, or a
 `Sec-Fetch-Site` other than `same-origin` or `none`) gets `403`.
 
-## `@pharn-dev/phargus/plugin-runner`
+## `pharn-node-diagnostics/plugin-runner`
 
 **Runtime exports**
 
@@ -830,7 +834,7 @@ A request to `/events` or `/windows` that a browser marks as cross-origin (a for
 ### Writing a rule
 
 The plugin runner needs `isolated-vm` 6.x, an optional peer dependency: `npm install isolated-vm`.
-Without it every run fails with `PHARGUS_ISOLATED_VM_MISSING`.
+Without it every run fails with `PHARN_NODE_DIAGNOSTICS_ISOLATED_VM_MISSING`.
 
 A rule is the **body of a function** that receives `windows`, an array of collector windows
 (`AggregatedWindow`, in the order you pass them). It returns an array of findings,
@@ -846,37 +850,37 @@ A rule is the **body of a function** that receives `windows`, an array of collec
   bytes for memory, all integers.
 - `runner.run()` **returns the findings to its caller**: it resolves to `{ ok: true, findings }` or
   `{ ok: false, error: { code, message } }`, and never rejects. To raise findings as alerts, give the
-  rule to the collector (see "Window rules" above) or use `phargus serve --rules <file>`.
+  rule to the collector (see "Window rules" above) or use `pharn-node-diagnostics serve --rules <file>`.
 
 Limits for one run, set through `createPluginRunner(options)`:
 
-| Option           | Default | Exceeding it fails with                           |
-| ---------------- | ------- | ------------------------------------------------- |
-| `timeoutMs`      | 1000    | `PHARGUS_RULE_TIMEOUT`                            |
-| `memoryLimitMb`  | 64      | `PHARGUS_RULE_MEMORY_LIMIT` (the minimum is 8)    |
-| `maxFindings`    | 10 000  | `PHARGUS_RULE_INVALID_RESULT`                     |
-| `maxResultBytes` | 1 MiB   | `PHARGUS_RULE_INVALID_RESULT` (the result's JSON) |
+| Option           | Default | Exceeding it fails with                                          |
+| ---------------- | ------- | ---------------------------------------------------------------- |
+| `timeoutMs`      | 1000    | `PHARN_NODE_DIAGNOSTICS_RULE_TIMEOUT`                            |
+| `memoryLimitMb`  | 64      | `PHARN_NODE_DIAGNOSTICS_RULE_MEMORY_LIMIT` (the minimum is 8)    |
+| `maxFindings`    | 10 000  | `PHARN_NODE_DIAGNOSTICS_RULE_INVALID_RESULT`                     |
+| `maxResultBytes` | 1 MiB   | `PHARN_NODE_DIAGNOSTICS_RULE_INVALID_RESULT` (the result's JSON) |
 
-A rule that throws fails with `PHARGUS_RULE_THREW`, one that does not compile with
-`PHARGUS_RULE_COMPILE_ERROR`, and a result that is not an array of `{ windowStart, message }` with
-`PHARGUS_RULE_INVALID_RESULT`. The runner does not disable a failing rule; the collector's `rules` do, after 3 failures
+A rule that throws fails with `PHARN_NODE_DIAGNOSTICS_RULE_THREW`, one that does not compile with
+`PHARN_NODE_DIAGNOSTICS_RULE_COMPILE_ERROR`, and a result that is not an array of `{ windowStart, message }` with
+`PHARN_NODE_DIAGNOSTICS_RULE_INVALID_RESULT`. The runner does not disable a failing rule; the collector's `rules` do, after 3 failures
 in a row.
 
 **Rule files.** `loadRulesDirectory(dir)` reads every `.js` file directly inside `dir`
 (subdirectories are not read) as rule text, sorted by name. The rule's id is the file name without
 `.js`. The host process never imports or evaluates the text; only the sandbox runs it. A file over
-1 MiB is not read and is reported in `failures` with `PHARGUS_RULE_FILE_UNREADABLE`; so is a file
+1 MiB is not read and is reported in `failures` with `PHARN_NODE_DIAGNOSTICS_RULE_FILE_UNREADABLE`; so is a file
 that cannot be read. A directory that cannot be listed gives
-`{ ok: false, error: { code: 'PHARGUS_RULES_DIR_UNREADABLE' } }`.
+`{ ok: false, error: { code: 'PHARN_NODE_DIAGNOSTICS_RULES_DIR_UNREADABLE' } }`.
 `runRules(runner, rules, windows)` runs the loaded rules (and the built-ins, if you add them) one
 after another and returns one result per rule id. A duplicate id fails every copy with
-`PHARGUS_RULE_DUPLICATE_ID`. You create and close the runner.
+`PHARN_NODE_DIAGNOSTICS_RULE_DUPLICATE_ID`. You create and close the runner.
 
 Example, from `src/plugin-runner/plugin-runner-sandbox.ac1.integration.test.ts`. Saved as a `.js`
 file, `RULE_SOURCE` is also a rule file `loadRulesDirectory` can load:
 
 ```js
-import { createPluginRunner } from '@pharn-dev/phargus/plugin-runner';
+import { createPluginRunner } from 'pharn-node-diagnostics/plugin-runner';
 
 const RULE_SOURCE = `
 const findings = [];
@@ -900,14 +904,14 @@ await runner.close();
 ### Bundled rules
 
 `eventLoopLagRule`, `heapGrowthRule` and `gcPauseShareRule` take these parameters, and so does a
-`.json` file for `phargus serve --rules`. All are integers and optional:
+`.json` file for `pharn-node-diagnostics serve --rules`. All are integers and optional:
 
-| Rule                     | Parameter           | Meaning                                                    | Default   | Allowed   |
-| ------------------------ | ------------------- | ---------------------------------------------------------- | --------- | --------- |
-| `phargus/event-loop-lag` | `thresholdNs`       | the event-loop max is above it, in nanoseconds             | 100000000 | 0 or more |
-|                          | `windows`           | for at least this many adjacent windows                    | 3         | 1 or more |
-| `phargus/heap-growth`    | `windows`           | heap used rises across at least this many adjacent windows | 3         | 2 or more |
-| `phargus/gc-pause-share` | `thresholdPerMille` | GC pauses take more than this many thousandths of a window | 100       | 0 to 1000 |
+| Rule                                    | Parameter           | Meaning                                                    | Default   | Allowed   |
+| --------------------------------------- | ------------------- | ---------------------------------------------------------- | --------- | --------- |
+| `pharn-node-diagnostics/event-loop-lag` | `thresholdNs`       | the event-loop max is above it, in nanoseconds             | 100000000 | 0 or more |
+|                                         | `windows`           | for at least this many adjacent windows                    | 3         | 1 or more |
+| `pharn-node-diagnostics/heap-growth`    | `windows`           | heap used rises across at least this many adjacent windows | 3         | 2 or more |
+| `pharn-node-diagnostics/gc-pause-share` | `thresholdPerMille` | GC pauses take more than this many thousandths of a window | 100       | 0 to 1000 |
 
 Windows are adjacent when each starts where the last one ended. A gap (as for an alert rule) or a
 window without samples starts the count again.
@@ -915,7 +919,7 @@ window without samples starts the count again.
 With `--rules`, each bundled rule can be set up once: the same id in two files exits with code 2,
 and of a key repeated in one `.json` file only the last counts.
 
-## `@pharn-dev/phargus/otel`
+## `pharn-node-diagnostics/otel`
 
 **Runtime exports**
 
@@ -941,25 +945,25 @@ and of a key repeated in one `.json` file only the last counts.
   other `profile` throws a TypeError.
 
 Both exporters use `'metadata'` whatever `profile` says for an endpoint on `pharn.dev` or a subdomain,
-and for any endpoint once the process has a pharn.dev key: `PHARGUS_PHARN_KEY` or
-`PHARGUS_PHARN_PREVIEW_KEY` set (not empty), or a key passed to `createPharnExporter`,
+and for any endpoint once the process has a pharn.dev key: `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` or
+`PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY` set (not empty), or a key passed to `createPharnExporter`,
 `createPharnContentExporter`, `createPharnSender`, `reportNextError`, `reportError` or `wrapHandler` (the last three from the first
 request they start). They look for a key when they are created and again for each batch, and a key once seen counts until the process ends. A key passed in code counts in the thread it was passed in: an exporter in another worker thread needs `profile: 'metadata'`.
 `toOtlpMetrics` and `toOtlpTraces` do not look for one: if you send their result to pharn.dev yourself,
 pass `profile: 'metadata'`.
 
-**With `phargus serve`.** `--otlp-endpoint <url>`, or `OTEL_EXPORTER_OTLP_ENDPOINT` when the flag is not
+**With `pharn-node-diagnostics serve`.** `--otlp-endpoint <url>`, or `OTEL_EXPORTER_OTLP_ENDPOINT` when the flag is not
 given, creates both exporters for `<url>` plus `v1/metrics` and `v1/traces`, with the headers of
 `OTEL_EXPORTER_OTLP_HEADERS`, also when the address comes from the flag. `--otlp-observatory`, or
-`PHARGUS_OBSERVATORY` set to `1` or `true`, creates them for `https://pharn.dev/api/v1/otlp`, with
-`PHARGUS_PHARN_KEY` as the bearer token and the `metadata` profile. That address is provisional until
-pharn.dev's intake exists; `PHARGUS_OBSERVATORY_URL` replaces it (`https:`, or `http:` to a loopback
+`PHARN_NODE_DIAGNOSTICS_OBSERVATORY` set to `1` or `true`, creates them for `https://pharn.dev/api/v1/otlp`, with
+`PHARN_NODE_DIAGNOSTICS_PHARN_KEY` as the bearer token and the `metadata` profile. That address is provisional until
+pharn.dev's intake exists; `PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL` replaces it (`https:`, or `http:` to a loopback
 host). There is one destination: `--otlp-endpoint` with either form of the opt-in exits 2. The opt-in
 wins over `OTEL_EXPORTER_OTLP_ENDPOINT`: that address and `OTEL_EXPORTER_OTLP_HEADERS` are then ignored,
 with a warning. An empty variable counts as unset. A bad setting, or the opt-in without a key, exits 2;
 the message never quotes a value.
 `OTEL_EXPORTER_OTLP_COMPRESSION` works as below. The service name comes from `OTEL_SERVICE_NAME` or `OTEL_RESOURCE_ATTRIBUTES` in the
-environment of `phargus serve`, as for any exporter created without `serviceName`. Not read: the endpoint, headers and compression
+environment of `pharn-node-diagnostics serve`, as for any exporter created without `serviceName`. Not read: the endpoint, headers and compression
 variables for one signal, `OTEL_EXPORTER_OTLP_PROTOCOL` and `OTEL_EXPORTER_OTLP_TIMEOUT`. The `counts:`
 line gets `otlp.sent` and `otlp.dropped` ([units](./LIMITS.md#2-in-process-so-shared-fate)).
 
@@ -975,23 +979,23 @@ line gets `otlp.sent` and `otlp.dropped` ([units](./LIMITS.md#2-in-process-so-sh
   use the option of that exporter. A batch that cannot be compressed, or not within `timeoutMs`,
   counts as failed and is not retried.
 - `headers` — extra request headers. `content-type` and `content-encoding` are reserved: giving one
-  throws a TypeError. Each request carries `user-agent: phargus/<version> node/<version>`; a
+  throws a TypeError. Each request carries `user-agent: pharn-node-diagnostics/<version> node/<version>`; a
   `user-agent` of your own replaces it.
 
 **Service name and version**
 
 An exporter reads both once, when it is created. `service.name` is the `serviceName` option, else
-`OTEL_SERVICE_NAME`, else `service.name` in `OTEL_RESOURCE_ATTRIBUTES`, else `phargus`.
+`OTEL_SERVICE_NAME`, else `service.name` in `OTEL_RESOURCE_ATTRIBUTES`, else `pharn-node-diagnostics`.
 `service.version` is the one in `OTEL_RESOURCE_ATTRIBUTES`, and is left out when there is none. A list
 with a pair that is not `key=value`, a bad percent escape, or a key or value over 255 characters is
 ignored whole, with one process warning per exporter that does not quote it.
 
 When you upgrade from 0.6.0 or earlier, a process that already sets `OTEL_SERVICE_NAME` (or
-`service.name` in the list) sees its Phargus series and traces move from the service `phargus` to
-that name: change the dashboards and alerts that filter on `service.name=phargus`, or pass
-`serviceName: 'phargus'` to keep the old name.
+`service.name` in the list) sees its Pharn Node Diagnostics series and traces move from the service `pharn-node-diagnostics` to
+that name: change the dashboards and alerts that filter on `service.name=pharn-node-diagnostics`, or pass
+`serviceName: 'pharn-node-diagnostics'` to keep the old name.
 
-`toOtlpMetrics` and `toOtlpTraces` read no environment variable: pass `serviceName` (default `phargus`)
+`toOtlpMetrics` and `toOtlpTraces` read no environment variable: pass `serviceName` (default `pharn-node-diagnostics`)
 and `serviceVersion` (default none). The `metadata` profile leaves out a version that looks like a
 random token and is not a commit, and sends the name as set.
 
@@ -1021,17 +1025,17 @@ endpoint rejected in them.
 - `OtlpTraceExporterOptions` — options for `createOtlpTraceExporter`
 - `OtlpTracesRequest` — an OTLP traces request body
 
-## `@pharn-dev/phargus/pharn`
+## `pharn-node-diagnostics/pharn`
 
 The optional link to pharn.dev: it sends error groups to your pharn.dev workspace, and nothing is
 sent unless you create it with a key. The rules (off by default, what may and may not be sent) are
 [`decisions/0001-PHARN-DEV-LINK.md`](./decisions/0001-PHARN-DEV-LINK.md); the body is
 [`schema/production-errors.v1.json`](./schema/production-errors.v1.json) or, with schema version 2,
 [`schema/production-errors.v2.json`](./schema/production-errors.v2.json). This entry point is
-separate from the agent's: `@pharn-dev/phargus/agent` holds no code that opens a connection (a test
+separate from the agent's: `pharn-node-diagnostics/agent` holds no code that opens a connection (a test
 reads the built agent files to prove it). A key passed to `createPharnExporter`, `createPharnContentExporter`, `createPharnSender`,
 `reportNextError`, `reportError` or `wrapHandler` also makes every OTLP exporter in the process use its
-[`metadata` profile](#pharn-devphargusotel).
+[`metadata` profile](#pharn-node-diagnosticsotel).
 
 **Runtime exports**
 
@@ -1074,18 +1078,18 @@ reads the built agent files to prove it). A key passed to `createPharnExporter`,
 - `PharnSender` — the sender: `origin` and `send(payload, signal?)`
 - `PharnSenderOptions` — options for `createPharnSender`
 
-**With `phargus serve`.** Set `PHARGUS_PHARN_KEY` (a non-empty key turns the link on) and, for a
-test intake, `PHARGUS_PHARN_URL`. `PHARGUS_PHARN_SCHEMA_VERSION` picks the version of the body: `1`,
+**With `pharn-node-diagnostics serve`.** Set `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` (a non-empty key turns the link on) and, for a
+test intake, `PHARN_NODE_DIAGNOSTICS_PHARN_URL`. `PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION` picks the version of the body: `1`,
 the default, or `2`. All three are read from the environment only, never a flag, so the key does not
-show in the process list. Only `phargus serve` needs the key. The agent ignores all three, but
+show in the process list. Only `pharn-node-diagnostics serve` needs the key. The agent ignores all three, but
 `reportNextError`, `reportError`, `wrapHandler` and `countRequest` send from the app's own process when the key
-is set there, and an error or request that `phargus serve` also reads from the agent's output is then counted
-twice. For an app that calls one of them, set the key for `phargus serve` only. The observatory entry reads the
-same variables in the app's own process. With a key, `phargus serve` prints the intake's
+is set there, and an error or request that `pharn-node-diagnostics serve` also reads from the agent's output is then counted
+twice. For an app that calls one of them, set the key for `pharn-node-diagnostics serve` only. The observatory entry reads the
+same variables in the app's own process. With a key, `pharn-node-diagnostics serve` prints the intake's
 origin once, adds `pharn.dropped` to its `counts:` line, reports the first failure of a streak on
-stderr, and sends what is left when it shuts down. Without `--repo-root` (or `PHARGUS_REPO_ROOT`) it
+stderr, and sends what is left when it shuts down. Without `--repo-root` (or `PHARN_NODE_DIAGNOSTICS_REPO_ROOT`) it
 prints one warning at start, because no frame can then be sent with a file or line. The key alone starts
-no OTLP export; `--otlp-observatory` does ([above](#pharn-devphargusotel)). A bad key, address or schema version exits 2 before any input is
+no OTLP export; `--otlp-observatory` does ([above](#pharn-node-diagnosticsotel)). A bad key, address or schema version exits 2 before any input is
 read; the message names the variable, never its value.
 
 **`createPharnExporter(options)`** returns a `PharnExporter`; subscribe its `listener` to a
@@ -1183,11 +1187,11 @@ object:
 - An in-app frame (`inApp: true`, with a `path`) sends its repository-relative `path`, `line`,
   `column`, `function` and `unmapped: true` when no source map mapped it (a receiver must not match
   that line against the source). Every other frame (a dependency, Node's own code, a frame that was
-  not symbolized because `phargus serve` ran without `--repo-root`) sends `inApp: false` and its
+  not symbolized because `pharn-node-diagnostics serve` ran without `--repo-root`) sends `inApp: false` and its
   function name only. `file`, which is absolute, is never sent.
 - `path` is relative to the repository only when the root is the repository. For an app in a folder
-  of it, `PHARGUS_REPO_SUBDIR` (`apps/web`) puts that folder before every in-app path in
-  `phargus serve` (also `--repo-subdir`), `@pharn-dev/phargus/observatory`, `reportNextError`,
+  of it, `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR` (`apps/web`) puts that folder before every in-app path in
+  `pharn-node-diagnostics serve` (also `--repo-subdir`), `pharn-node-diagnostics/observatory`, `reportNextError`,
   `reportError` and `wrapHandler`, before the signature is computed.
   `createErrorFrameSymbolizer` and `mapErrorFramesInProcess` do not read it: with a collector of
   your own, add the folder to each frame's `path` in the `symbolizeErrorFrames` function you pass.
@@ -1202,7 +1206,7 @@ object:
   treated as outside its grammar. The check does not cover frame paths.
 - The message, the stack text, `causes`, `traceId`, `pid`, `route`, request paths, variable values and an
   environment name are never sent in this body: they are not on the allow-list, whatever
-  `PHARGUS_ERROR_MESSAGES` says. A redacted message leaves only on a path of its own
+  `PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES` says. A redacted message leaves only on a path of its own
   ("Redacted error messages" below).
   The signature's `flags` are not sent either; a receiver can tell an `unmapped` frame from the
   frame itself.
@@ -1225,7 +1229,7 @@ object:
   send that body carries the same one, so a receiver drops a second body with a `batchId` it already
   has. Errors and counts that an in-process reporter puts back after a failed send leave
   later in a new body, with a new `batchId`.
-- `sdk` — what built the body: `{ "name": "phargus", "version": "…" }`, this package's version.
+- `sdk` — what built the body: `{ "name": "pharn-node-diagnostics", "version": "…" }`, this package's version.
 - `runtime.version` — the app's Node.js version: from the agent's header line in a collector, the
   process's own in an in-process reporter. It is absent when the sender does not know it
   (an older agent, an error written before the header line) or when it is not three numbers (a nightly
@@ -1234,10 +1238,10 @@ object:
 
 **Redacted error messages (off by default).** `createPharnContentExporter(options)` returns a
 `PharnContentExporter`; subscribe and close it like `createPharnExporter`'s. It sends the messages the
-collector has, so the app must run with `PHARGUS_ERROR_MESSAGES=1`. `phargus serve` creates one only with
-`PHARGUS_PHARN_MESSAGES=1` (or `true`), `PHARGUS_PHARN_KEY` and `PHARGUS_PHARN_CONTENT_URL` all set. The
-switch without a key or a usable address exits 2. So does an address equal to `PHARGUS_PHARN_URL` or its
-default. The address alone does nothing. With all three set, `phargus serve` prints one line at start
+collector has, so the app must run with `PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES=1`. `pharn-node-diagnostics serve` creates one only with
+`PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES=1` (or `true`), `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` and `PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL` all set. The
+switch without a key or a usable address exits 2. So does an address equal to `PHARN_NODE_DIAGNOSTICS_PHARN_URL` or its
+default. The address alone does nothing. With all three set, `pharn-node-diagnostics serve` prints one line at start
 and adds `pharn.messagesSent` and `pharn.messagesDropped` to the `counts:` line. An exporter you create
 in code does not read the switch.
 
@@ -1264,7 +1268,7 @@ cannot carry, dropped from the queue, in a failed request, or rejected by the en
 success.
 
 The body is OTLP/HTTP JSON logs, not compressed, with these fields only and one `resourceLogs` entry per
-message. `phargus.error.signature`, `exception.type` and the commit are the `signature`, `class` and
+message. `pharn_node_diagnostics.error.signature`, `exception.type` and the commit are the `signature`, `class` and
 `commit` of the group; `attributes` of the resource is `[]` without a commit:
 
 ```json
@@ -1281,7 +1285,7 @@ message. `phargus.error.signature`, `exception.type` and the commit are the `sig
       },
       "scopeLogs": [
         {
-          "scope": { "name": "phargus" },
+          "scope": { "name": "pharn-node-diagnostics" },
           "logRecords": [
             {
               "timeUnixNano": "1795000000000000000",
@@ -1294,7 +1298,7 @@ message. `phargus.error.signature`, `exception.type` and the commit are the `sig
                   "value": { "stringValue": "connect ECONNREFUSED [id:3f9a1c0b7e52]" }
                 },
                 {
-                  "key": "phargus.error.signature",
+                  "key": "pharn_node_diagnostics.error.signature",
                   "value": { "stringValue": "v1:…64 hex digits…" }
                 }
               ]
@@ -1340,15 +1344,15 @@ without need, is in [`LIMITS.md`](./LIMITS.md) §6.
 **`createPharnSender({ key, url?, timeoutMs? })`** sends one body with `send(payload, signal?)`:
 one POST, no retry, no redirect followed, and a promise that never rejects and resolves with
 `{ ok: true, status }` or `{ ok: false, status?, retry, unauthorized, retryAfterMs?, reason }`. It is
-the piece an in-process reporter uses where there is no pipe into `phargus serve` (a serverless
+the piece an in-process reporter uses where there is no pipe into `pharn-node-diagnostics serve` (a serverless
 function): build the body with `buildPharnPayload`, call `send`, and hand the promise to the
 platform's `waitUntil` so the instance is not frozen mid-request. `reportNextError` does exactly
-that for Next.js. Every request to pharn.dev carries `user-agent: phargus/<version> node/<version>`;
+that for Next.js. Every request to pharn.dev carries `user-agent: pharn-node-diagnostics/<version> node/<version>`;
 the body is not compressed.
 
 **`reportNextError(error, request?, context?, options?)`** reports one error from Next.js's
 `onRequestError` hook inside the app's own process, for a serverless function (Vercel and the
-like), where there is no pipe into `phargus serve` and no timer is guaranteed after the response.
+like), where there is no pipe into `pharn-node-diagnostics serve` and no timer is guaranteed after the response.
 It builds the payload for that error (origin `handled`, through the same allow-list as above) and
 starts one request; repeats of the error go in a later one ("Bursts" below). It returns `undefined`
 at once and never throws; the hook must not await anything for it, because Next.js awaits
@@ -1357,14 +1361,14 @@ read the way `@vercel/functions` reads it
 (`globalThis[Symbol.for('@vercel/request-context')]?.get?.()?.waitUntil?.(promise)`, no dependency),
 so the function is not frozen mid-send; where there is none, it runs on its own, bounded by
 `timeoutMs` for each request. It starts on the next turn of the event loop, so not even the first
-`fetch` call runs inside the hook. Importing `@pharn-dev/phargus/pharn` starts no sampler and no
-request tracing (only `@pharn-dev/phargus/agent` does), so on a function the reporter costs nothing
+`fetch` call runs inside the hook. Importing `pharn-node-diagnostics/pharn` starts no sampler and no
+request tracing (only `pharn-node-diagnostics/agent` does), so on a function the reporter costs nothing
 until a request fails. `request` and `context` are accepted so the hook's arguments pass straight
 through; nothing of them is sent (no path, header or route). `reportNextError` never sends the
-error's message, redacted or not: `PHARGUS_PHARN_MESSAGES` does nothing here. In a process that also
+error's message, redacted or not: `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` does nothing here. In a process that also
 runs the agent, `context.routePath` is used there, as said below, and the error line it hands to the agent
-is like any `captureError` line: it has the message only with `PHARGUS_ERROR_MESSAGES=1`, and a
-`phargus serve` with `PHARGUS_PHARN_MESSAGES=1` then treats it as any other error. Covered by
+is like any `captureError` line: it has the message only with `PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES=1`, and a
+`pharn-node-diagnostics serve` with `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES=1` then treats it as any other error. Covered by
 [`examples/nextjs-app`](../examples/nextjs-app/README.md#on-a-serverless-function):
 
 ```ts
@@ -1373,33 +1377,33 @@ import type { Instrumentation } from 'next';
 
 export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
-    const { reportNextError } = await import('@pharn-dev/phargus/pharn');
+    const { reportNextError } = await import('pharn-node-diagnostics/pharn');
     reportNextError(error, request, context);
   }
 };
 ```
 
-- `key` — the key from pharn.dev (default `PHARGUS_PHARN_KEY`). Without a key nothing is sent and
+- `key` — the key from pharn.dev (default `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`). Without a key nothing is sent and
   `fetch` is never called.
 - `previewKey` — the key used where `VERCEL_ENV` is set and is not `production` (a preview or
-  development deployment; default `PHARGUS_PHARN_PREVIEW_KEY`). Without it nothing is sent from
+  development deployment; default `PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY`). Without it nothing is sent from
   there: a preview runs the pull request's head commit, which CI did not test, and no environment
   name is sent, so its errors need a key of their own.
-- `url` — the intake (default `PHARGUS_PHARN_URL`, else `DEFAULT_PHARN_URL`), with the sender's
+- `url` — the intake (default `PHARN_NODE_DIAGNOSTICS_PHARN_URL`, else `DEFAULT_PHARN_URL`), with the sender's
   rules: `https:`, or `http:` to a loopback host.
-- `schemaVersion` — the version of the body, 1 or 2 (default `PHARGUS_PHARN_SCHEMA_VERSION`, else 1).
+- `schemaVersion` — the version of the body, 1 or 2 (default `PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION`, else 1).
 - `timeoutMs` — per-request timeout (default 5000).
 - `root` — the app's root (default `process.cwd()`): a frame whose file lies inside it and outside
   `node_modules` is in-app, sent with its path relative to it, after the folder in
-  `PHARGUS_REPO_SUBDIR` when that is set. Leave the variable unset when `root` is the repository.
-- `env` — where the keys, the URL, the schema version, the commit, `VERCEL_ENV` and `PHARGUS_REPO_SUBDIR` are read
-  (default `process.env`). A `PHARGUS_REPO_SUBDIR` that cannot be used (a leading `/`, a `..`, over
+  `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR` when that is set. Leave the variable unset when `root` is the repository.
+- `env` — where the keys, the URL, the schema version, the commit, `VERCEL_ENV` and `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR` are read
+  (default `process.env`). A `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR` that cannot be used (a leading `/`, a `..`, over
   200 characters, a character outside the path grammar) gives one process warning per process, not a
   call to `onError`, and the paths are sent without the folder.
 - `onError(error)` — called with the first failure after a success, and not again until a send
   succeeds; the message names the intake's origin, never the key. Default: a process warning.
 
-The commit is read as the agent reads it (`PHARGUS_COMMIT`, then the revision in
+The commit is read as the agent reads it (`PHARN_NODE_DIAGNOSTICS_COMMIT`, then the revision in
 `OTEL_RESOURCE_ATTRIBUTES` when it is a commit, then `VERCEL_GIT_COMMIT_SHA` and the other platform
 variables). The frames are mapped in-process with `mapErrorFramesInProcess`
 (relative to `root`) after the hook has returned: a frame whose chunk has its `.map` next to it is
@@ -1411,7 +1415,7 @@ source line. The requests counted by `countRequest` and not yet sent go with the
 payload's `traffic`.
 
 **With the agent in the process** (a Next.js server; see "Reporting handled errors" under
-`@pharn-dev/phargus/agent`) `reportNextError` also records the error as `captureError` does, with or without
+`pharn-node-diagnostics/agent`) `reportNextError` also records the error as `captureError` does, with or without
 a key, and puts the route template on the error line and on the failed request's span, as `route`:
 
 - The template is `context.routePath`, which Next.js takes from the app's files: `/blog/[slug]`, never
@@ -1425,7 +1429,7 @@ a key, and puts the route template on the error line and on the failed request's
   route another integration recorded for the request (Express under a custom server), or none.
 - What was run in a real Next.js app, and what was not, is in [`LIMITS.md`](./LIMITS.md) section 3.
 
-While the agent of `@pharn-dev/phargus/observatory` takes errors, `reportNextError` does only that: the
+While the agent of `pharn-node-diagnostics/observatory` takes errors, `reportNextError` does only that: the
 observatory's worker thread sends the error, once, and `options` are not used. When that agent takes none,
 `reportNextError` sends the error itself, as without the observatory: in the first milliseconds, before the
 agent has read its config, after `close()`, after the worker thread failed, and when a config file turns the
@@ -1457,7 +1461,7 @@ once per request, first thing in a route handler, a Server Action or a page rend
 
 ```ts
 // app/api/orders/route.ts
-import { countRequest } from '@pharn-dev/phargus/pharn';
+import { countRequest } from 'pharn-node-diagnostics/pharn';
 
 export async function GET(): Promise<Response> {
   countRequest();
@@ -1484,7 +1488,7 @@ export async function GET(): Promise<Response> {
   `reportNextError`'s `onError` is not called for it. When a counted request sends errors that waited
   after a pause, a failure goes to the `onError` those errors were reported with, unless the counts
   were due on their own by then (a minute after the first unsent one): then it is a process warning.
-- Node.js runtime only. Do not use it in an app whose output goes to `phargus serve` with a key: its
+- Node.js runtime only. Do not use it in an app whose output goes to `pharn-node-diagnostics serve` with a key: its
   requests would be counted twice.
 
 **`wrapHandler(handler, options?)`** is for a serverless function without Next.js, AWS Lambda first. It
@@ -1492,7 +1496,7 @@ returns a handler that takes the same arguments, counts each invocation and repo
 handler throws:
 
 ```ts
-import { wrapHandler } from '@pharn-dev/phargus/pharn';
+import { wrapHandler } from 'pharn-node-diagnostics/pharn';
 
 export const handler = wrapHandler(async (event: { orderId: string }) => {
   return await loadOrder(event.orderId);
@@ -1510,10 +1514,10 @@ export const handler = wrapHandler(async (event: { orderId: string }) => {
   invocation a minute or more after the first unsent one. Do not call `countRequest()` in a wrapped
   handler, or the invocation is counted twice.
 - **Payload**: what `reportNextError` sends, origin `handled`. Nothing of the event or the context is
-  sent. It never sends a message, redacted or not: `PHARGUS_PHARN_MESSAGES` does nothing here. Without a
+  sent. It never sends a message, redacted or not: `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` does nothing here. Without a
   key nothing is counted and `fetch` is never called.
 - **Options** are those of `reportNextError` above, in `ErrorReporterOptions`. Set the commit in
-  `PHARGUS_COMMIT`: none of the platform variables Phargus reads is Lambda's.
+  `PHARN_NODE_DIAGNOSTICS_COMMIT`: none of the platform variables Pharn Node Diagnostics reads is Lambda's.
 - **Async handlers only.** A handler that answers through a callback is refused by the types. With
   `Handler` from `@types/aws-lambda`, annotate the wrapped export
   (`export const handler: Handler<E, R> = wrapHandler(async (event) => { ... })`), not the inner
@@ -1525,7 +1529,7 @@ errors itself. It never rejects. Await it before the handler returns; where the 
 `waitUntil` the request is also handed to it:
 
 ```ts
-import { reportError } from '@pharn-dev/phargus/pharn';
+import { reportError } from 'pharn-node-diagnostics/pharn';
 
 export const handler = async (event: { orderId: string }) => {
   try {
@@ -1543,7 +1547,7 @@ a handler wrapped with `wrapHandler` its promise resolves at once, and the wrapp
 when the handler ends, within the limits above. Report an error there or throw it, not both: that counts
 it twice. `reportError` counts no invocation. "Bursts" above applies to both functions, except that no
 repeat waits past the end of the handler. `reportError` never sends a message, redacted or not:
-`PHARGUS_PHARN_MESSAGES` does nothing here.
+`PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` does nothing here.
 
 What the count misses or counts twice is in [`LIMITS.md`](./LIMITS.md) section 7.
 
@@ -1551,7 +1555,7 @@ What the count misses or counts twice is in [`LIMITS.md`](./LIMITS.md) section 7
 [`schema/production-errors.v2.json`](./schema/production-errors.v2.json) are the first copies of the
 schemas a receiver validates against (pharn-app CORE-501 copies version 1 to
 `docs/product/schema/production-errors.v1.json`); both ship in the npm package, under `docs/schema/`.
-They are closed at every level, and every string is capped and pattern-checked. Phargus's tests
+They are closed at every level, and every string is capped and pattern-checked. Pharn Node Diagnostics' tests
 validate payloads against them with ajv and check that their patterns equal the builder's
 (`src/pharn/pharn-payload.test.ts`). A closed schema changes only by a new version, never by an added
 field, and the receiver accepts the previous version for at least one minor release: add a new file
@@ -1559,20 +1563,20 @@ and its builder, then copy each file to pharn-app. The `traffic` list (CORE-527)
 version 1 as an optional field before this rule, with `groups` allowed to be empty, so every earlier
 body still validates.
 
-## `@pharn-dev/phargus/observatory`
+## `pharn-node-diagnostics/observatory`
 
 The pharn.dev link inside a server's own process
 ([`decisions/0003-OBSERVATORY-CLIENT.md`](./decisions/0003-OBSERVATORY-CLIENT.md)). Importing it, or
 preloading it with `--import` or `--require`, starts the agent with an output in memory, and one worker
-thread that runs the collector and the exporter of `@pharn-dev/phargus/pharn` until the process ends.
-Load it instead of `@pharn-dev/phargus/agent`, on its own: an app that also imports the agent entry, for
+thread that runs the collector and the exporter of `pharn-node-diagnostics/pharn` until the process ends.
+Load it instead of `pharn-node-diagnostics/agent`, on its own: an app that also imports the agent entry, for
 `captureError`, still gets one agent, and it writes nothing to stdout. When the agent entry was loaded
 first, this one prints a warning and does nothing. `reportNextError` in the same process hands its error to
 the agent and leaves the send to this thread, so the error is sent once. When the agent is off, for example
 after `close()`, `reportNextError` sends the error itself.
 
 ```bash
-PHARGUS_PHARN_KEY=<key> node --import @pharn-dev/phargus/observatory dist/server.js
+PHARN_NODE_DIAGNOSTICS_PHARN_KEY=<key> node --import pharn-node-diagnostics/observatory dist/server.js
 ```
 
 **Runtime exports**
@@ -1585,30 +1589,30 @@ PHARGUS_PHARN_KEY=<key> node --import @pharn-dev/phargus/observatory dist/server
 
 It exports no types.
 
-| Variable                       | Meaning                                                                                          |
-| ------------------------------ | ------------------------------------------------------------------------------------------------ |
-| `PHARGUS_PHARN_KEY`            | The key. Without it nothing starts: no worker thread, no connection, one line on stderr          |
-| `PHARGUS_PHARN_URL`            | The intake's address, for tests (default `DEFAULT_PHARN_URL`)                                    |
-| `PHARGUS_PHARN_SCHEMA_VERSION` | The version of the body, 1 (default) or 2                                                        |
-| `PHARGUS_REPO_ROOT`            | The repository root as deployed (default the working directory); in-app paths are relative to it |
-| `PHARGUS_REPO_SUBDIR`          | The app's folder in a monorepo, put before every in-app path                                     |
+| Variable                                      | Meaning                                                                                          |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`            | The key. Without it nothing starts: no worker thread, no connection, one line on stderr          |
+| `PHARN_NODE_DIAGNOSTICS_PHARN_URL`            | The intake's address, for tests (default `DEFAULT_PHARN_URL`)                                    |
+| `PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION` | The version of the body, 1 (default) or 2                                                        |
+| `PHARN_NODE_DIAGNOSTICS_REPO_ROOT`            | The repository root as deployed (default the working directory); in-app paths are relative to it |
+| `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR`          | The app's folder in a monorepo, put before every in-app path                                     |
 
 The commit comes from the variables the agent reads. The agent's own settings apply too, with three
 differences: `output` is ignored, except that `none` turns everything off; error messages are never
 recorded; and no span is written. This mode never sends a message, redacted or not:
-`PHARGUS_PHARN_MESSAGES` does nothing here. Error frames are mapped in the worker thread, as
+`PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` does nothing here. Error frames are mapped in the worker thread, as
 `mapErrorFramesInProcess` does.
 
 On the process's exit, also after an uncaught error, it blocks for at most 2 seconds while the thread
 sends what is left. When that fails, one line on stderr says so. The exit code does not change. If the
-thread fails to start or dies, one `[phargus] agent disabled` line says why and the app runs on without
-Phargus. What this mode does not see is in [`LIMITS.md`](./LIMITS.md) sections 2 and 6.
+thread fails to start or dies, one `[pharn-node-diagnostics] agent disabled` line says why and the app runs on without
+Pharn Node Diagnostics. What this mode does not see is in [`LIMITS.md`](./LIMITS.md) sections 2 and 6.
 
-## `@pharn-dev/phargus/express`
+## `pharn-node-diagnostics/express`
 
 Two Express middlewares: one records which route served a request, the other reports the errors your
 routes throw. Express is not a dependency: this module never imports it. Importing it does not start
-the agent, so load `@pharn-dev/phargus/agent` too; while the agent is not running, both middlewares
+the agent, so load `pharn-node-diagnostics/agent` too; while the agent is not running, both middlewares
 only call `next`.
 
 **Runtime exports**
@@ -1621,9 +1625,9 @@ only call `next`.
 It exports no types. Both functions fit `app.use` in `@types/express`.
 
 ```js
-import '@pharn-dev/phargus/agent';
+import 'pharn-node-diagnostics/agent';
 import express from 'express';
-import { errorMiddleware, requestMiddleware } from '@pharn-dev/phargus/express';
+import { errorMiddleware, requestMiddleware } from 'pharn-node-diagnostics/express';
 
 const app = express();
 app.use(requestMiddleware);
@@ -1692,27 +1696,27 @@ link does not send it.
 CI tests Express 5; Express 4 was checked by hand. [`LIMITS.md`](./LIMITS.md) section 3 says what a
 route template cannot tell you.
 
-## `@pharn-dev/phargus/fastify`
+## `pharn-node-diagnostics/fastify`
 
 One Fastify plugin: it records which route served a request and reports the errors your routes throw.
 Fastify is not a dependency: this module never imports it. Importing it does not start the agent, so
-load `@pharn-dev/phargus/agent` too; while the agent is not running, the plugin's hooks do nothing.
+load `pharn-node-diagnostics/agent` too; while the agent is not running, the plugin's hooks do nothing.
 
 **Runtime exports**
 
-- `phargusPlugin` — a Fastify plugin with an `onRequest` hook, which puts the matched route's template
+- `pharnNodeDiagnosticsPlugin` — a Fastify plugin with an `onRequest` hook, which puts the matched route's template
   on the request's span and on its errors, as `route`, and an `onError` hook, which reports the error
   as `captureError` does, for the request it was given
 
 It exports no types. The function fits `app.register` in Fastify's own types.
 
 ```js
-import '@pharn-dev/phargus/agent';
+import 'pharn-node-diagnostics/agent';
 import fastify from 'fastify';
-import { phargusPlugin } from '@pharn-dev/phargus/fastify';
+import { pharnNodeDiagnosticsPlugin } from 'pharn-node-diagnostics/fastify';
 
 const app = fastify();
-app.register(phargusPlugin);
+app.register(pharnNodeDiagnosticsPlugin);
 
 app.get('/users/:id', async (request) => loadUser(request.params.id));
 ```
@@ -1767,7 +1771,7 @@ The plugin never reads `request.url`, `request.originalUrl` or `request.params`,
 value from the request, unless your code declares a route from request text. The span still has the raw
 `path`.
 
-**Where it goes.** As with [the Express middlewares](#pharn-devphargusexpress).
+**Where it goes.** As with [the Express middlewares](#pharn-node-diagnosticsexpress).
 
 CI tests Fastify 5 (5.12.10). The plugin's tests were also run once by hand, not in CI, on three
 releases of Fastify 4, whose types accept the plugin too (checked on 4.29.1 and 4.10.0):
@@ -1780,12 +1784,12 @@ releases of Fastify 4, whose types accept the plugin too (checked on 4.29.1 and 
 
 [`LIMITS.md`](./LIMITS.md) section 3 says what a route template cannot tell you.
 
-## `@pharn-dev/phargus/hono`
+## `pharn-node-diagnostics/hono`
 
 One handler for Hono's `app.onError`: it reports the error, with the route that served the request, then
-answers. It works where Phargus runs: Node.js 22.18 or later, with `@hono/node-server`. Bun, Deno and
+answers. It works where Pharn Node Diagnostics runs: Node.js 22.18 or later, with `@hono/node-server`. Bun, Deno and
 Cloudflare Workers are not covered. Hono is not a dependency: this module never imports it, so you pass it
-`routePath` from `hono/route`. Importing it does not start the agent, so load `@pharn-dev/phargus/agent`
+`routePath` from `hono/route`. Importing it does not start the agent, so load `pharn-node-diagnostics/agent`
 too; while the agent is not running, the handler only answers.
 
 **Runtime exports**
@@ -1798,9 +1802,9 @@ too; while the agent is not running, the handler only answers.
 It exports no types. In `app.onError`, `error` and `c` of your handler have the types Hono gives them.
 
 ```js
-import '@pharn-dev/phargus/agent';
+import 'pharn-node-diagnostics/agent';
 import { serve } from '@hono/node-server';
-import { errorHandler } from '@pharn-dev/phargus/hono';
+import { errorHandler } from 'pharn-node-diagnostics/hono';
 import { Hono } from 'hono';
 import { routePath } from 'hono/route';
 
@@ -1855,19 +1859,19 @@ registered after it and matches too. The handler never reads the request's URL, 
 `route` holds no value from the request, unless your code declares a route from request text. The span
 still has the raw `path`.
 
-**Where it goes.** As with [the Express middlewares](#pharn-devphargusexpress).
+**Where it goes.** As with [the Express middlewares](#pharn-node-diagnosticsexpress).
 
 CI tests Hono 5. Hono 4.13.28 and 4.9.9 were checked by hand, with the same results. From 4.8.0 to 4.9.8
 `routePath` ignores the index this handler passes: an error that middleware on `/api/*` throws before the
 handler runs has no `route`, and a handler's error has its own as above. Before 4.8.0 there is no
 `hono/route`. [`LIMITS.md`](./LIMITS.md) section 3 says what a route template cannot tell you.
 
-## `@pharn-dev/phargus/nestjs`
+## `pharn-node-diagnostics/nestjs`
 
 One wrapper for a NestJS exception filter: it reports the exception, with the route that served the
 request, then the filter you pass in answers. It works on Nest's Express adapter and its Fastify one.
 NestJS is not a dependency: this module never imports it. Importing it does not start the agent, so load
-`@pharn-dev/phargus/agent` too; while the agent is not running, only your filter runs.
+`pharn-node-diagnostics/agent` too; while the agent is not running, only your filter runs.
 
 **Runtime exports**
 
@@ -1878,8 +1882,8 @@ NestJS is not a dependency: this module never imports it. Importing it does not 
 It exports no types. The filter it returns has the type of the one you pass.
 
 ```js
-import '@pharn-dev/phargus/agent';
-import { exceptionFilter } from '@pharn-dev/phargus/nestjs';
+import 'pharn-node-diagnostics/agent';
+import { exceptionFilter } from 'pharn-node-diagnostics/nestjs';
 import { BaseExceptionFilter, NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
 
@@ -1903,7 +1907,7 @@ An app with filters provided as `APP_FILTER` registers this one as the first `AP
 module instead, because a filter of `useGlobalFilters` always runs before the provided ones:
 
 ```js
-import { exceptionFilter } from '@pharn-dev/phargus/nestjs';
+import { exceptionFilter } from 'pharn-node-diagnostics/nestjs';
 import { APP_FILTER, BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core';
 
 // In the root module's `providers`, before the other APP_FILTER entries:
@@ -1926,7 +1930,7 @@ upstream call is left out too, even if your app answers 500: call `captureError(
 you want reported. The span keeps the status code either way.
 
 **GraphQL and other contexts.** Nest gives global filters the errors of GraphQL resolvers too, and
-`BaseExceptionFilter` cannot answer those: with or without Phargus it throws
+`BaseExceptionFilter` cannot answer those: with or without Pharn Node Diagnostics it throws
 `response.status is not a function`. In such an app, wrap a filter that leaves them to GraphQL:
 
 ```js
@@ -1968,12 +1972,12 @@ unless your code declares a route from request text. The span still has the raw 
 **Successful requests.** Only a request whose exception reaches this filter gets a `route` from it. For the
 others too, add the integration of your adapter:
 
-- Express: `app.use(requestMiddleware)`, from [`@pharn-dev/phargus/express`](#pharn-devphargusexpress)
-- Fastify: `await app.register(phargusPlugin)`, from
-  [`@pharn-dev/phargus/fastify`](#pharn-devphargusfastify). Without this filter the plugin reports no
+- Express: `app.use(requestMiddleware)`, from [`pharn-node-diagnostics/express`](#pharn-node-diagnosticsexpress)
+- Fastify: `await app.register(pharnNodeDiagnosticsPlugin)`, from
+  [`pharn-node-diagnostics/fastify`](#pharn-node-diagnosticsfastify). Without this filter the plugin reports no
   error of a Nest handler: Nest's filters answer before Fastify's `onError` hooks
 
-**Where it goes.** As with [the Express middlewares](#pharn-devphargusexpress).
+**Where it goes.** As with [the Express middlewares](#pharn-node-diagnosticsexpress).
 
 CI tests NestJS 12 (12.7.6) on both adapters. The same two test files were run by hand, not in CI, on
 11.2.15 and 10.4.22, and passed, with one change on 10.4.22: its Express 4 has no `*path`, so the wildcard

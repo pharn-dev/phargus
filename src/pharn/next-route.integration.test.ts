@@ -18,10 +18,10 @@ import { reportNextError, type NextErrorReporterOptions } from './next.js';
 // carry the route template of `context.routePath`; the arguments are plain objects shaped like
 // Next's.
 
-const CAPTURE_SINK = Symbol.for('phargus.captureError');
-const OBSERVATORY_MARK = Symbol.for('phargus.observatory.runs');
+const CAPTURE_SINK = Symbol.for('pharn-node-diagnostics.captureError');
+const OBSERVATORY_MARK = Symbol.for('pharn-node-diagnostics.observatory.runs');
 /** What the reporter keeps per process: each test starts without it. */
-const SHARED_STATE = Symbol.for('phargus.pharn.inProcess');
+const SHARED_STATE = Symbol.for('pharn-node-diagnostics.pharn.inProcess');
 /** A test value, not a credential: built so no secret scanner reads it as one. */
 const KEY = ['test', 'key', 'route'].join('-');
 const WAIT_MS = 10_000;
@@ -122,7 +122,7 @@ function agentTakesErrors(): Promise<void> {
 beforeEach(async () => {
   text = '';
   delete globals[SHARED_STATE];
-  vi.stubEnv('PHARGUS_INTERVAL_MS', '20');
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_INTERVAL_MS', '20');
   drainSpans();
   startTheAgent();
   await agentTakesErrors();
@@ -317,7 +317,7 @@ describe('reportNextError next to an observatory in the process (CORE-1151)', ()
 
   beforeEach(async () => {
     intake = await startIntake();
-    env = { PHARGUS_PHARN_KEY: KEY, PHARGUS_PHARN_URL: intake.url };
+    env = { PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY, PHARN_NODE_DIAGNOSTICS_PHARN_URL: intake.url };
   });
   afterEach(() => intake.close());
 

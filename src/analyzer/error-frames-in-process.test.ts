@@ -30,7 +30,7 @@ const mapReads = (): number => opened.filter((path) => path.endsWith('.map')).le
 void fsPromises;
 
 // CORE-550: a Next.js server error's frames are mapped inside the function that threw, through the
-// .map file next to the chunk, with no worker pool and no `phargus serve`. The fixture is a
+// .map file next to the chunk, with no worker pool and no `pharn-node-diagnostics serve`. The fixture is a
 // Turbopack-shaped server chunk (one minified line, a URL-encoded sourceMappingURL, sources relative
 // to the chunk) whose `Error(` call at line 1, column 52 is lib/thrower.ts line 10, column 21; the
 // `nomap` chunk is the same code deployed without its map.
@@ -49,7 +49,7 @@ afterEach(() => {
 
 /** A copy of the fixture app in a temp directory (its real path, as the stack frames name it). */
 function deployedApp(): string {
-  const root = realpathSync(tempDir('phargus-in-process-'));
+  const root = realpathSync(tempDir('pharn-node-diagnostics-in-process-'));
   cpSync(FIXTURE, root, { recursive: true });
   return root;
 }
@@ -129,7 +129,7 @@ describe('mapErrorFramesInProcess', () => {
 
   it('reads nothing outside the root: a chunk elsewhere is not in-app and stays unmapped', async () => {
     const app = deployedApp();
-    const elsewhere = realpathSync(tempDir('phargus-in-process-root-'));
+    const elsewhere = realpathSync(tempDir('pharn-node-diagnostics-in-process-root-'));
     const input = frame(app, MAPPED_CHUNK, 1, 52);
     const [result] = await mapErrorFramesInProcess([input], { repoRoot: elsewhere });
     expect(result).toEqual({ ...input, inApp: false, unmapped: true });
@@ -257,7 +257,7 @@ describe('mapErrorFramesInProcess', () => {
 
     it('never hands a map loaded under one root to a call with another', async () => {
       const app = deployedApp();
-      const elsewhere = realpathSync(tempDir('phargus-in-process-root-'));
+      const elsewhere = realpathSync(tempDir('pharn-node-diagnostics-in-process-root-'));
       const input = frame(app, MAPPED_CHUNK, 1, 52);
       const [inside] = await mapErrorFramesInProcess([input], { repoRoot: app });
       expect(inside).toMatchObject({ path: 'lib/thrower.ts', inApp: true });

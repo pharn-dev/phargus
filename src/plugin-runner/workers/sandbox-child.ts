@@ -75,7 +75,7 @@ function parseFindingsLocal(value: unknown, maxFindings: number): RuleFinding[] 
 
 function tooLarge(size: number, maxResultBytes: number): RuleRunResult {
   return failure(
-    'PHARGUS_RULE_INVALID_RESULT',
+    'PHARN_NODE_DIAGNOSTICS_RULE_INVALID_RESULT',
     `the rule result is at least ${String(size)} bytes of JSON, over the limit of ` +
       `${String(maxResultBytes)} (maxResultBytes)`,
   );
@@ -91,32 +91,32 @@ async function runRule(request: RunRequest): Promise<RuleRunResult> {
     ivm = await loadIvm(request.isolatedVmModule);
   } catch (error) {
     return failure(
-      'PHARGUS_ISOLATED_VM_MISSING',
+      'PHARN_NODE_DIAGNOSTICS_ISOLATED_VM_MISSING',
       `isolated-vm could not be loaded (${request.isolatedVmModule}: ${messageOf(error)}). ` +
-        '@pharn-dev/phargus/plugin-runner needs it: install it with `npm install isolated-vm` ' +
-        '(an optional peer dependency of phargus, 6.x).',
+        'pharn-node-diagnostics/plugin-runner needs it: install it with `npm install isolated-vm` ' +
+        '(an optional peer dependency of pharn-node-diagnostics, 6.x).',
     );
   }
 
   const isolate = new ivm.Isolate({ memoryLimit: request.memoryLimitMb });
   try {
     const context = await isolate.createContext();
-    await context.global.set('__phargusInput', request.windowsJson);
+    await context.global.set('__pharnNodeDiagnosticsInput', request.windowsJson);
     // An oversized result is measured inside the isolate and only its length crosses over, so it
     // never reaches this process's heap, let alone the host's.
     const code =
-      '"use strict"; const __phargusRule = (function (windows) {\n' +
+      '"use strict"; const __pharnNodeDiagnosticsRule = (function (windows) {\n' +
       request.source +
-      '\n}); const __phargusOut = JSON.stringify(__phargusRule(JSON.parse(__phargusInput)));' +
-      ` (typeof __phargusOut === 'string' && __phargusOut.length > ${String(request.maxResultBytes)})` +
-      ' ? __phargusOut.length : __phargusOut;';
+      '\n}); const __pharnNodeDiagnosticsOut = JSON.stringify(__pharnNodeDiagnosticsRule(JSON.parse(__pharnNodeDiagnosticsInput)));' +
+      ` (typeof __pharnNodeDiagnosticsOut === 'string' && __pharnNodeDiagnosticsOut.length > ${String(request.maxResultBytes)})` +
+      ' ? __pharnNodeDiagnosticsOut.length : __pharnNodeDiagnosticsOut;';
 
     let script: IvmScript;
     try {
       // The wrapper is one line: positions are the rule text's own.
       script = await isolate.compileScript(code, { lineOffset: -1 });
     } catch (error) {
-      return failure('PHARGUS_RULE_COMPILE_ERROR', messageOf(error));
+      return failure('PHARN_NODE_DIAGNOSTICS_RULE_COMPILE_ERROR', messageOf(error));
     }
 
     const startedAt = process.hrtime.bigint();
@@ -127,18 +127,18 @@ async function runRule(request: RunRequest): Promise<RuleRunResult> {
       const message = messageOf(error);
       if (isolate.isDisposed) {
         return failure(
-          'PHARGUS_RULE_MEMORY_LIMIT',
+          'PHARN_NODE_DIAGNOSTICS_RULE_MEMORY_LIMIT',
           `the rule exceeded the ${request.memoryLimitMb} MB memory limit (${message})`,
         );
       }
       const elapsedMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
       if (/timed out/i.test(message) && elapsedMs >= request.timeoutMs) {
         return failure(
-          'PHARGUS_RULE_TIMEOUT',
+          'PHARN_NODE_DIAGNOSTICS_RULE_TIMEOUT',
           `the rule exceeded the ${request.timeoutMs} ms timeout`,
         );
       }
-      return failure('PHARGUS_RULE_THREW', message);
+      return failure('PHARN_NODE_DIAGNOSTICS_RULE_THREW', message);
     }
 
     if (typeof output === 'number' && Number.isSafeInteger(output) && output > 0) {
@@ -146,7 +146,7 @@ async function runRule(request: RunRequest): Promise<RuleRunResult> {
     }
     if (typeof output !== 'string') {
       return failure(
-        'PHARGUS_RULE_INVALID_RESULT',
+        'PHARN_NODE_DIAGNOSTICS_RULE_INVALID_RESULT',
         'the rule did not return a JSON-serialisable value',
       );
     }
@@ -159,23 +159,23 @@ async function runRule(request: RunRequest): Promise<RuleRunResult> {
       parsed = JSON.parse(output);
     } catch (error) {
       return failure(
-        'PHARGUS_RULE_INVALID_RESULT',
+        'PHARN_NODE_DIAGNOSTICS_RULE_INVALID_RESULT',
         `the rule result is not valid JSON: ${messageOf(error)}`,
       );
     }
     const findings = parseFindingsLocal(parsed, request.maxFindings);
     if (typeof findings === 'string') {
-      return failure('PHARGUS_RULE_INVALID_RESULT', findings);
+      return failure('PHARN_NODE_DIAGNOSTICS_RULE_INVALID_RESULT', findings);
     }
     return { ok: true, findings };
   } catch (error) {
     if (isolate.isDisposed) {
       return failure(
-        'PHARGUS_RULE_MEMORY_LIMIT',
+        'PHARN_NODE_DIAGNOSTICS_RULE_MEMORY_LIMIT',
         `the rule exceeded the ${request.memoryLimitMb} MB memory limit`,
       );
     }
-    return failure('PHARGUS_RULE_THREW', messageOf(error));
+    return failure('PHARN_NODE_DIAGNOSTICS_RULE_THREW', messageOf(error));
   } finally {
     if (!isolate.isDisposed) {
       isolate.dispose();
@@ -203,7 +203,7 @@ function isRunRequest(value: unknown): value is RunRequest {
 
 // Load isolated-vm (its specifier is the first argument) before the host times a run, then say so,
 // so a run's watchdog does not count start-up. A failed load is not memoised: the first request
-// loads again and reports PHARGUS_ISOLATED_VM_MISSING itself, so nothing is lost here.
+// loads again and reports PHARN_NODE_DIAGNOSTICS_ISOLATED_VM_MISSING itself, so nothing is lost here.
 const preload = process.argv[2];
 void (preload === undefined ? Promise.resolve() : loadIvm(preload).catch(() => undefined)).then(
   () => {
@@ -217,7 +217,7 @@ let queue: Promise<void> = Promise.resolve();
 
 process.on('message', (message: unknown) => {
   if (!isRunRequest(message)) {
-    process.stderr.write('phargus sandbox: ignored a malformed request\n');
+    process.stderr.write('pharn-node-diagnostics sandbox: ignored a malformed request\n');
     return;
   }
   const request = message;
@@ -226,17 +226,19 @@ process.on('message', (message: unknown) => {
     try {
       result = await runRule(request);
     } catch (error) {
-      result = failure('PHARGUS_RULE_THREW', messageOf(error));
+      result = failure('PHARN_NODE_DIAGNOSTICS_RULE_THREW', messageOf(error));
     }
     const reply: RunReply = { type: 'result', id: request.id, result };
     if (process.send === undefined) {
-      process.stderr.write('phargus sandbox: no IPC channel to reply on\n');
+      process.stderr.write('pharn-node-diagnostics sandbox: no IPC channel to reply on\n');
       process.exit(1);
       return;
     }
     process.send(reply, (error: Error | null) => {
       if (error !== null) {
-        process.stderr.write(`phargus sandbox: failed to send reply: ${error.message}\n`);
+        process.stderr.write(
+          `pharn-node-diagnostics sandbox: failed to send reply: ${error.message}\n`,
+        );
         process.exit(1);
       }
     });
@@ -256,11 +258,15 @@ process.on('disconnect', () => {
 });
 
 process.on('uncaughtException', (error: Error) => {
-  process.stderr.write(`phargus sandbox: uncaught exception: ${error.stack ?? error.message}\n`);
+  process.stderr.write(
+    `pharn-node-diagnostics sandbox: uncaught exception: ${error.stack ?? error.message}\n`,
+  );
   process.exit(1);
 });
 
 process.on('unhandledRejection', (reason: unknown) => {
-  process.stderr.write(`phargus sandbox: unhandled rejection: ${messageOf(reason)}\n`);
+  process.stderr.write(
+    `pharn-node-diagnostics sandbox: unhandled rejection: ${messageOf(reason)}\n`,
+  );
   process.exit(1);
 });

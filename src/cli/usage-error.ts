@@ -1,4 +1,4 @@
-/** A bad command line: reported as `phargus: <message>` and exit code 2, never with a stack. */
+/** A bad command line: reported as `pharn-node-diagnostics: <message>` and exit code 2, never with a stack. */
 export class UsageError extends Error {
   readonly exitCode = 2;
 

@@ -1,5 +1,5 @@
-import '@pharn-dev/phargus/agent'; // first, so the agent is running
-import { phargusPlugin } from '@pharn-dev/phargus/fastify';
+import 'pharn-node-diagnostics/agent'; // first, so the agent is running
+import { pharnNodeDiagnosticsPlugin } from 'pharn-node-diagnostics/fastify';
 import fastify from 'fastify';
 
 const HOST = '127.0.0.1';
@@ -13,7 +13,7 @@ function log(line) {
 const app = fastify({ forceCloseConnections: true });
 
 // Before the routes: reports the errors they throw, and names each request's route.
-app.register(phargusPlugin);
+app.register(pharnNodeDiagnosticsPlugin);
 
 app.get('/orders/:id', async (request) => {
   throw new Error(`order ${request.params.id} could not be saved`);

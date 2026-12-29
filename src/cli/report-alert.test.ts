@@ -75,11 +75,13 @@ describe('formatAlert', () => {
       ruleAlert({
         ruleId: 'a\nb',
         count: 1,
-        findings: [{ windowStart: 1000, message: 'x\r\nphargus: fake\u001b[31m\u2028y' }],
+        findings: [
+          { windowStart: 1000, message: 'x\r\npharn-node-diagnostics: fake\u001b[31m\u2028y' },
+        ],
       }),
     );
     expect(line).toBe(
-      'alert firing rule "a b": x phargus: fake [31m y in the window starting 1000',
+      'alert firing rule "a b": x pharn-node-diagnostics: fake [31m y in the window starting 1000',
     );
     expect(oneLine('z'.repeat(5000))).toHaveLength(1000);
   });

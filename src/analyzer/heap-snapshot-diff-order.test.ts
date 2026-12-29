@@ -44,7 +44,7 @@ let afterPath: string;
 
 beforeAll(async () => {
   await import('./workers/heap-snapshot.worker.js');
-  dir = await mkdtemp(join(tmpdir(), 'phargus-diff-order-'));
+  dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-diff-order-'));
   beforePath = join(dir, 'before.heapsnapshot');
   afterPath = join(dir, 'after.heapsnapshot');
   // Before: Alpha 1 x 10, Beta 1 x 20, Gamma 3 x 100. After: Alpha 2 x 10, Beta 1 x 20, Delta 1 x 50.

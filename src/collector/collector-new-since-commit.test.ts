@@ -192,7 +192,7 @@ describe('a new-since-commit alert', () => {
   });
 
   it('with persistence, remembers the previous commit across a restart', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'phargus-new-since-commit-'));
+    const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-new-since-commit-'));
     dirs.push(dir);
     const persist = { path: join(dir, 'windows.ndjson'), maxBytes: 1_000_000 };
 
@@ -272,7 +272,7 @@ describe('a new-since-commit alert', () => {
     });
 
     it('an error restored from a window of another commit is not remembered on the window’s', async () => {
-      const dir = await mkdtemp(join(tmpdir(), 'phargus-new-since-commit-'));
+      const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-new-since-commit-'));
       dirs.push(dir);
       const persist = { path: join(dir, 'windows.ndjson'), maxBytes: 1_000_000 };
 
@@ -298,7 +298,7 @@ describe('a new-since-commit alert', () => {
     });
 
     it('an error restored from a process that named no commit is not remembered on the window’s', async () => {
-      const dir = await mkdtemp(join(tmpdir(), 'phargus-new-since-commit-'));
+      const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-new-since-commit-'));
       dirs.push(dir);
       const persist = { path: join(dir, 'windows.ndjson'), maxBytes: 1_000_000 };
 

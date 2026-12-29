@@ -1,10 +1,10 @@
-// Starts two worker threads of its own, which run the same preloads, and says whether Phargus
+// Starts two worker threads of its own, which run the same preloads, and says whether Pharn Node Diagnostics
 // started in them. Ends when stdin does.
 import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 
-const started = ['phargus.observatory', 'phargus.agent'].filter((name) =>
-  Object.hasOwn(globalThis, Symbol.for(name)),
+const started = ['pharn-node-diagnostics.observatory', 'pharn-node-diagnostics.agent'].filter(
+  (name) => Object.hasOwn(globalThis, Symbol.for(name)),
 );
 if (isMainThread) {
   const threads = [1, 2].map(

@@ -26,7 +26,7 @@ const TEST_TIMEOUT_MS = 60_000;
 
 afterAll(cleanup, 60_000);
 
-const dir = tempDir('phargus-suspension-');
+const dir = tempDir('pharn-node-diagnostics-suspension-');
 
 function writeApp(name: string, source: string): string {
   const file = join(dir, name);
@@ -141,7 +141,7 @@ describe('agent — a stopped process is not reported as event-loop delay', () =
   it.skipIf(process.platform === 'win32')(
     'SIGSTOP for 3 s, then SIGCONT: the first sample after the resume has suspendedMs >= 2500 and no event-loop delay above 1 s',
     async () => {
-      const run = start(IDLE, { PHARGUS_INTERVAL_MS: '100' });
+      const run = start(IDLE, { PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '100' });
       await waitFor(
         () => samplesOf(run).length >= 3,
         30_000,
@@ -193,7 +193,7 @@ describe('agent — a stopped process is not reported as event-loop delay', () =
   it(
     'a 1.5 s busy loop at a 100 ms interval passes the 1 s gap bound and is still event-loop delay',
     async () => {
-      await expectBusyLoopIsDelay({ PHARGUS_INTERVAL_MS: '100' });
+      await expectBusyLoopIsDelay({ PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '100' });
     },
     BUSY_TEST_TIMEOUT_MS,
   );

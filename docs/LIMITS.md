@@ -1,6 +1,6 @@
-# Phargus — Limits
+# Pharn Node Diagnostics — Limits
 
-What Phargus does **not** guarantee, stated plainly. Roadmap steps S0 to S7 are
+What Pharn Node Diagnostics does **not** guarantee, stated plainly. Roadmap steps S0 to S7 are
 implemented. These are the design's inherent limits and the known gaps in what is built. For the security design see [`THREAT-MODEL.md`](./THREAT-MODEL.md).
 
 ## 1. Cost and overhead
@@ -30,7 +30,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   writes it on the main thread before returning. There is no rate limit: an app whose own
   `uncaughtException` handler keeps it running through a burst of errors pays one write per error.
   On stdout a full pipe is retried for about 100 ms (100 times, 1 ms apart), then the line is
-  dropped, possibly part-written, with one `[phargus] error not recorded: ...` line on stderr.
+  dropped, possibly part-written, with one `[pharn-node-diagnostics] error not recorded: ...` line on stderr.
   That bound holds where stdout is non-blocking. A Windows stdout pipe is blocking: a write there
   waits for the reader instead of failing, so if the reader has stopped reading when the app
   crashes, the exit waits until it reads again or closes the pipe, as the app's own writes to
@@ -44,7 +44,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   (Express 5.3.0, one route, median of 11 runs of 61 440 requests, no network), it adds about 0.5 µs
   of CPU per request on Node 24.13 and 1.6 µs on Node 22.18. Most of that is Express running one
   more layer: an empty middleware adds about 0.3 and 1.6 µs.
-- **The Fastify integration adds one hook to every request.** The `onRequest` hook of `phargusPlugin`
+- **The Fastify integration adds one hook to every request.** The `onRequest` hook of `pharnNodeDiagnosticsPlugin`
   creates one function and looks up the request, as `requestMiddleware` does, and the agent calls that
   function once, when it writes the span. Measured in process on an Apple M2 laptop with other work
   running (Fastify 5.12.10, one route, no network, median of 11 runs of 5 000 000 calls), the first part
@@ -75,7 +75,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   budgets (first item) cover only `trivial` and `outbound` and catch a regression that multiplies the
   per-request cost, not one of a few percent; run the benchmark on your own workload.
 - **What a request the app sends costs.** Inside a traced request, each HTTP request the app sends
-  opens a small record and writes one span; one to a host in `PHARGUS_TRACEPARENT_HOSTS` also gets a
+  opens a small record and writes one span; one to a host in `PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS` also gets a
   header. Outside a trace the agent looks for one and returns: about 30 ns per request sent, measured
   by calling its handlers directly on Node 24.13.1.
   On `bench/overhead.mjs`'s `outbound` workload (four requests sent per request received, all to an
@@ -94,18 +94,18 @@ implemented. These are the design's inherent limits and the known gaps in what i
   on Node 22.18.0 (`none` 12.9). A profile of the `outbound` target on Node 22.18.0 put 6% of its busy
   CPU in the client span handlers and what they call: about a fifth of that for writing ids as bytes
   and a sixth for parsing the origin of a `fetch`, which happens only with a host list or
-  `PHARGUS_OUTBOUND_TARGETS`. To repeat the `full` against `none` part:
+  `PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS`. To repeat the `full` against `none` part:
   `node bench/overhead.mjs --workloads trivial,outbound --variants none,full`.
 
-- **Tracing can be switched off on its own.** `PHARGUS_SPAN_BUFFER=0` keeps the samplers and the
+- **Tracing can be switched off on its own.** `PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=0` keeps the samplers and the
   backpressure probe and patches nothing for tracing: no `emit` wrap, no `AsyncLocalStorage` context.
   One diagnostics-channel subscriber stays, which adds 1 to a request counter (CORE-1147). Before
   that counter was added, on `bench/overhead.mjs` (Node 24.13, an 8-core Apple M2 laptop shared with
   other work, so rps varied by 30–48% between rounds and only CPU per request is worth reading;
   median of 5 rounds, 2026-11-24), the full agent cost 18% more CPU per
-  request on `trivial` and 30% on `promise`, and the agent with `PHARGUS_SPAN_BUFFER=0` was within
+  request on `trivial` and 30% on `promise`, and the agent with `PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=0` was within
   noise of agent-off (−5% and +4%).
-- **Next to an OpenTelemetry SDK both tracers still cost.** Phargus writes no request spans then, but
+- **Next to an OpenTelemetry SDK both tracers still cost.** Pharn Node Diagnostics writes no request spans then, but
   it still opens its trace context for each request, records the span and drops it at the next tick,
   because a provider can be registered at any time. Only the serializing and writing of the spans is
   saved: 3 KiB of output per benchmark cell instead of 1,356 KiB without an SDK. Measured on `bench/overhead.mjs` with
@@ -113,7 +113,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   laptop shared with other work, rps CV 2–11%, median of 3 rounds, 2026-12-24), the agent cost 10% more
   CPU per request than the SDK alone on `trivial` (19.8 against 18.0 µs) and 18% more on `promise` (21.4
   against 18.2 µs). That is within the budget (first item, 25% on `trivial`), so the spans are still
-  recorded and dropped rather than not created. `PHARGUS_SPAN_BUFFER=0` removes Phargus's own tracing
+  recorded and dropped rather than not created. `PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=0` removes Pharn Node Diagnostics' own tracing
   cost: −5% on `trivial`, within noise, and +8% on `promise`. Errors then still carry the OpenTelemetry
   trace id, but lose `route`, and an error reported twice in one request is written twice. To repeat it:
   `node bench/overhead.mjs --workloads trivial,promise --variants none,full,notrace --node-arg=--require=$PWD/src/agent/fixtures/otel-sdk.cjs`.
@@ -122,7 +122,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   event loop. Measured on the same laptop (Node 24.13, median of 200 drains, draining and
   `JSON.stringify` only, before the write): about 0.1 ms for 64 spans, 2–3 ms for the default
   1024, and 16 ms for 4096, with single ticks up to tens of milliseconds when a GC lands in them.
-  A smaller `PHARGUS_SPAN_BUFFER` shortens that burst in proportion and drops (and counts) the
+  A smaller `PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER` shortens that burst in proportion and drops (and counts) the
   spans above it.
 - **Memory: a few MiB at steady state.** The span buffer preallocates about 330 KiB for its 1024
   spans. With tracing on, heap after GC is unchanged and RSS after a minute of load matches the
@@ -132,15 +132,15 @@ implemented. These are the design's inherent limits and the known gaps in what i
 - **Node 22 makes tracing more expensive.** On Node 22, `AsyncLocalStorage` is built on
   `async_hooks` promise hooks, so once tracing is on every promise in the process pays for it, and
   promise-heavy handlers can lose a large share of their throughput. When tracing stops (a config
-  file turned the agent off, or it disabled itself after an output error) Phargus disables its
-  storage and no longer keeps those hooks on; with `PHARGUS_ENABLED=false` or `PHARGUS_OUTPUT=none`
+  file turned the agent off, or it disabled itself after an output error) Pharn Node Diagnostics disables its
+  storage and no longer keeps those hooks on; with `PHARN_NODE_DIAGNOSTICS_ENABLED=false` or `PHARN_NODE_DIAGNOSTICS_OUTPUT=none`
   it never turns them on. Node 22's `--experimental-async-context-frame` flag switches to the
   implementation Node 24 uses by default. Compare on your workload with
   `node bench/overhead.mjs --workloads promise --node-arg=--experimental-async-context-frame`.
 - **The default output shares your stdout.** With no configuration the agent writes about 450 bytes
   per sample (one per second; V8 heap space statistics are not on the line, call
   `sampleHeapSpaces()` for them) plus one line per traced request to the process's stdout, interleaved
-  with your own output. Set `PHARGUS_OUTPUT` to a file path, or to `none`, if that matters. The
+  with your own output. Set `PHARN_NODE_DIAGNOSTICS_OUTPUT` to a file path, or to `none`, if that matters. The
   collector tolerates that output: `createNdjsonDecoder` and the collector skip and count lines and
   records that are not agent data. What remains: an app line that has the agent's sample keys, or
   `type: "span"` with every field of the agent's span shape, is taken as agent data; a malformed
@@ -165,19 +165,19 @@ implemented. These are the design's inherent limits and the known gaps in what i
   22% more CPU per request than agent-off (median +3% over 15-second cells, each with one send), against
   +2% to +20% for the full agent: within the budget, and not told apart from the full agent there.
   The thread reads a built file or source map of at most 8 MiB (`DEFAULT_MAX_IN_PROCESS_MAP_BYTES`;
-  `phargus serve` reads up to 32 MiB); a larger one leaves its frames unmapped.
+  `pharn-node-diagnostics serve` reads up to 32 MiB); a larger one leaves its frames unmapped.
 
 ## 2. In-process, so shared fate
 
-- **If the host dies, Phargus dies with it,** and so does the in-memory data. The ring buffer is lost
+- **If the host dies, Pharn Node Diagnostics dies with it,** and so does the in-memory data. The ring buffer is lost
   on a crash or restart unless opt-in disk persistence is on, and persistence keeps only recent
   windows, not history: at most `maxBytes`, and about half of it after each compaction.
-  `phargus serve` persists only with `--persist <file>` (or `PHARGUS_PERSIST`), at most 16 MiB;
+  `pharn-node-diagnostics serve` persists only with `--persist <file>` (or `PHARN_NODE_DIAGNOSTICS_PERSIST`), at most 16 MiB;
   without it, a restart forgets the previous commit, so the "new since this commit" alert and the
   runtime regression report have nothing to compare with until a second commit runs under the same
   process.
 - **Older windows on the dashboard go back only as far as the file.** A compaction rewrites the file
-  from the collector's last `capacity` windows (300 in `phargus serve`), so right after one, "Load
+  from the collector's last `capacity` windows (300 in `pharn-node-diagnostics serve`), so right after one, "Load
   older windows" can find nothing older than what the page already shows. They are asked for by start
   time, so after a restart within one window, or a step back of the monitored clock, windows that lie
   earlier in the file but start at or after the oldest one shown are never offered. They stay in the
@@ -191,7 +191,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
 - **Persistence failures are counted and reported, not fatal.** A file that cannot be read,
   appended to or compacted (a missing grant, a full disk) costs persisted windows only: each
   failure is counted in `collector.persistence.failed`, the first of each run of consecutive
-  failures is reported as one `PhargusPersistenceWarning` process warning, and the windows, alerts
+  failures is reported as one `PharnNodeDiagnosticsPersistenceWarning` process warning, and the windows, alerts
   and `consume()` carry on. When compaction keeps failing, nothing more is appended, so the file
   stays within `maxBytes`.
 - **With the observatory entry, how the process ends decides what is still sent.** After an uncaught
@@ -203,25 +203,25 @@ implemented. These are the design's inherent limits and the known gaps in what i
   - An error passed to `captureError` in the same tick as `process.exit()` is lost, without a line.
     Await `close()` first.
   - Requests after the last sample (one a second by default) are not counted.
-  - `[phargus]` lines go to `process.stderr`, like the agent's own. When stderr is a pipe whose reader
+  - `[pharn-node-diagnostics]` lines go to `process.stderr`, like the agent's own. When stderr is a pipe whose reader
     is gone, such a line fails as the app's own writes there do: an uncaught `EPIPE` ends the process.
 - **Data is dropped, not queued without limit.** The agent's sample and span output lanes each
   hold `queueBound` lines (default 1024) and drop the oldest; the span buffer holds `spanBuffer`
-  spans between ticks (`PHARGUS_SPAN_BUFFER`, default 1024; `0` records none). Above that many
+  spans between ticks (`PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER`, default 1024; `0` records none). Above that many
   requests, received and sent, per sampling interval, spans are dropped: at most `spanBuffer` span
   lines are written per interval. Every sample
   line carries cumulative `dropped: { samples, spans }` counters; each collector window keeps those
   of its last sample as `dropped`, the dashboard header shows them when either is above 0, and
-  `phargus serve` prints them on its `counts:` line (`agent.droppedSamples`, `agent.droppedSpans`).
+  `pharn-node-diagnostics serve` prints them on its `counts:` line (`agent.droppedSamples`, `agent.droppedSpans`).
   The collector's persistence queue holds `persist.maxQueueSize` windows
   (default 1024) and drops the oldest when the disk falls behind, counted in
-  `collector.persistence.dropped`; `phargus serve --persist` prints it (and
+  `collector.persistence.dropped`; `pharn-node-diagnostics serve --persist` prints it (and
   `collector.persistence.failed`) on its `counts:` line as `collector.persistDropped` and
   `collector.persistFailed`, and the dashboard does not show it yet.
   `close()` stops accepting windows, then waits for the queued appends with no time limit, so a
   disk that never completes an append stalls it.
 - **The OTLP `metadata` profile is forced only by what the exporter can see.** That is an endpoint on
-  `pharn.dev`, `PHARGUS_PHARN_KEY` or `PHARGUS_PHARN_PREVIEW_KEY` in its process's environment, or a key
+  `pharn.dev`, `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` or `PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY` in its process's environment, or a key
   passed to `createPharnExporter`, `createPharnContentExporter`, `createPharnSender`, `reportNextError`,
   `reportError` or `wrapHandler` in that process. It looks
   when it is created and each time it encodes a batch, and a key once seen counts until the process
@@ -256,34 +256,34 @@ implemented. These are the design's inherent limits and the known gaps in what i
   batch is not counted anywhere. A failed batch or a partial success is reported through
   `onError` (or a process warning) once, with no throttle, so an endpoint that stays down produces
   one report per batch; drops, by contrast, are aggregated into at most one report per second.
-- **OTLP from `phargus serve`** is HTTP with JSON only: a gRPC endpoint (usually port 4317) fails. The
+- **OTLP from `pharn-node-diagnostics serve`** is HTTP with JSON only: a gRPC endpoint (usually port 4317) fails. The
   variables for one signal, `OTEL_EXPORTER_OTLP_PROTOCOL` and `OTEL_EXPORTER_OTLP_TIMEOUT` are not read.
   `OTEL_EXPORTER_OTLP_ENDPOINT` in its environment is enough to turn it on, so one set for the app makes
-  `phargus serve` export too, with request paths, the host name and the pid unless a pharn.dev key is set
+  `pharn-node-diagnostics serve` export too, with request paths, the host name and the pid unless a pharn.dev key is set
   or the endpoint is on pharn.dev. A value there that is not an `http:` or `https:` URL
   (`collector:4317`), or a header list in `OTEL_EXPORTER_OTLP_HEADERS` that cannot be parsed, stops it
   with exit code 2. When the app runs an OpenTelemetry SDK, the agent writes no request spans (section 3),
-  so no traces are exported, only the `phargus.*` metrics, on top of the SDK's. With
-  `PHARGUS_SPANS_WITH_OTEL=1` a request that the SDK traces is in the backend twice, as two server spans,
+  so no traces are exported, only the `pharn_node_diagnostics.*` metrics, on top of the SDK's. With
+  `PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL=1` a request that the SDK traces is in the backend twice, as two server spans,
   under the same `service.name` when `OTEL_SERVICE_NAME` is set for both. They share a trace id only when
   the request came with a `traceparent` header, or when an error was reported, `currentTraceId()` was
   called or the app sent an HTTP request while it ran. An empty `OTEL_EXPORTER_OTLP_ENDPOINT=` for
-  `phargus serve` keeps the export off.
+  `pharn-node-diagnostics serve` keeps the export off.
   The headers go to whichever endpoint is used, also one given with `--otlp-endpoint`.
   A replayed capture is sent with its old timestamps, and again on each replay; one with more windows or
-  spans than the queue holds (2048 of each) can lose the oldest ones. At shutdown `phargus serve` tries
+  spans than the queue holds (2048 of each) can lose the oldest ones. At shutdown `pharn-node-diagnostics serve` tries
   for 2 seconds to send what is left. `otlp.dropped` adds up windows and spans that were not delivered
   and the data points or spans the endpoint rejected in a batch it accepted in part; one window holds
   many data points. The accepted part of such a batch is in neither counter. Only the first failure of a
   streak is printed, per signal; the counter has the rest.
 - **When the stdout reader goes away, the first failed write is absorbed.** With output on stdout
   (the default), the agent needs an `error` listener on `process.stdout` while it runs. When the
-  reader closes (`phargus serve` exits, or `| head` has read enough), the next write fails with
+  reader closes (`pharn-node-diagnostics serve` exits, or `| head` has read enough), the next write fails with
   `EPIPE` and that listener takes it, even when the write is the app's own: the agent prints
-  `[phargus] agent disabled: write EPIPE` once on stderr and stays off until the app restarts, and
+  `[pharn-node-diagnostics] agent disabled: write EPIPE` once on stderr and stays off until the app restarts, and
   the app ends on its next write to stdout, as it does without the agent. Once the agent is off it
   leaves no `error` listener on `process.stdout` and does not end it. An app that never writes to
-  stdout keeps running. Set `PHARGUS_OUTPUT` to a file if the app's stdout reader may go away and
+  stdout keeps running. Set `PHARN_NODE_DIAGNOSTICS_OUTPUT` to a file if the app's stdout reader may go away and
   its first write must not be lost. On Windows with stdout a pipe the agent writes fd 1 through its
   own writer, not `process.stdout`, so it adds no listeners there.
 - **Windows and spans are for one process per stream; errors and request counts are for all.** When
@@ -293,15 +293,15 @@ implemented. These are the design's inherent limits and the known gaps in what i
   and so are the request counts, so errors per request compares the same processes. Samples
   and request spans from every other process are skipped, counted in `collector.ignored` with
   the reason `other-process`, and passed to `onIgnored`. One process warning says how many other
-  processes the run skipped, but only when the run ends: when the input ends or `phargus serve` is
+  processes the run skipped, but only when the run ends: when the input ends or `pharn-node-diagnostics serve` is
   stopped. To choose the process, enable the agent only there: load it in the primary, or set
-  `PHARGUS_ENABLED=false` in the environment of the processes you do not want to see. Then their
+  `PHARN_NODE_DIAGNOSTICS_ENABLED=false` in the environment of the processes you do not want to see. Then their
   errors and requests are not seen either. The runtime figures, the waterfall, the request time per
   route (section 10) and the OTLP metrics and traces show the followed process only. In a
   `node:cluster` app the primary usually writes first and serves no HTTP, so no span is kept. Until the
   warning comes, the sign is a waterfall that stays empty (`No requests yet`) while the app serves
   requests. To see one worker's, enable the agent only there, by starting the app with
-  `PHARGUS_ENABLED=false` and forking that worker with `cluster.fork({ PHARGUS_ENABLED: 'true' })`.
+  `PHARN_NODE_DIAGNOSTICS_ENABLED=false` and forking that worker with `cluster.fork({ PHARN_NODE_DIAGNOSTICS_ENABLED: 'true' })`.
   A process restarted on the same stream (`node --watch`) has a new `pid`, so its samples and spans are skipped too. Samples and
   spans without a `pid` (an older agent) are never skipped for their process. One window series per
   process is not built yet.
@@ -336,8 +336,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   subtracted amount is the fixed 10 ms timer interval, not a measured idle baseline. On Windows, an idle
   loop reads a few milliseconds (about 5 ms on CI runners) rather than close to 0, because Windows
   timers are coarser.
-- **Phargus cannot protect itself from the host.** Code running in the same process can read or alter
-  Phargus's data. It is a diagnostic tool, not a tamper-evident audit log.
+- **Pharn Node Diagnostics cannot protect itself from the host.** Code running in the same process can read or alter
+  Pharn Node Diagnostics' data. It is a diagnostic tool, not a tamper-evident audit log.
 
 ## 3. What the data can and cannot tell you
 
@@ -355,8 +355,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   the request's span takes its trace-id as `traceId` and its parent-id as `parentSpanId` (both
   lowercased), and OTLP export sends that parent. Its trace-flags and any `tracestate` are not kept. A request with no
   valid header starts a fresh trace and its span has no `parentSpanId`. A request the app sends carries a
-  `traceparent` only to the hosts in `PHARGUS_TRACEPARENT_HOSTS` (none by default). Its trace flag is
-  always `01` (sampled), whatever the incoming one said, and no `tracestate` is sent: Phargus keeps
+  `traceparent` only to the hosts in `PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS` (none by default). Its trace flag is
+  always `01` (sampled), whatever the incoming one said, and no `tracestate` is sent: Pharn Node Diagnostics keeps
   every span it has room for, so a service further on that samples by its parent records each of these
   traces, also one the caller had not sampled. The redirects that
   `fetch` follows are requests of their own, each checked against the list.
@@ -376,41 +376,41 @@ implemented. These are the design's inherent limits and the known gaps in what i
     header, and neither does a request answered with `101 Switching Protocols` (a WebSocket), or a
     `CONNECT` sent with `node:http`, get a span.
   - `http.request` with its headers given as an array, or with `expect: 100-continue`, has sent them
-    before Phargus sees the request: it gets a span and no `traceparent`.
+    before Pharn Node Diagnostics sees the request: it gets a span and no `traceparent`.
   - It needs a trace. A call made outside a request and outside `runWithTrace` (at start, on a timer set
-    there) gets neither a span nor a header, and with `PHARGUS_SPAN_BUFFER=0` no call does.
+    there) gets neither a span nor a header, and with `PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=0` no call does.
   - A call inside `runWithTrace`, or the first call of a request made after its response was finished, has
     the trace id and no parent, because no span is left to name. A parent that the span buffer dropped,
     or that was in flight when the process ended, is named and missing.
   - An `undici` pool that is out of connections starts a waiting request when another one finishes, which
     can be in that other request's context: its span and header can then name the wrong trace.
   - These spans share the span buffer with those of the requests received. An app that makes ten calls per
-    request writes eleven spans for each: raise `PHARGUS_SPAN_BUFFER` and `PHARGUS_QUEUE_BOUND` when
+    request writes eleven spans for each: raise `PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER` and `PHARN_NODE_DIAGNOSTICS_QUEUE_BOUND` when
     `dropped.spans` grows.
-  - With `PHARGUS_OUTBOUND_TARGETS=1` the host is recorded as the app named it, an IPv6 address without
+  - With `PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS=1` the host is recorded as the app named it, an IPv6 address without
     brackets. For a request to a forward proxy it is the host in the URL, and no path is recorded.
-  - What Phargus itself sends from inside a request, such as `reportError` to pharn.dev, is one too: one
-    span per send, and a header only when its host is listed. `phargus serve` and the observatory send
+  - What Pharn Node Diagnostics itself sends from inside a request, such as `reportError` to pharn.dev, is one too: one
+    span per send, and a header only when its host is listed. `pharn-node-diagnostics serve` and the observatory send
     from outside any request, so theirs get neither.
 - **An OpenTelemetry SDK is detected by its registered tracer provider, nothing more** (CORE-1133).
-  Phargus looks for the global that `@opentelemetry/api` 1.x sets when a tracer provider is
+  Pharn Node Diagnostics looks for the global that `@opentelemetry/api` 1.x sets when a tracer provider is
   registered. Then it writes no request spans, whatever that provider does with requests, and prints one
-  `[phargus] warning:` line on stderr the first time it skips any. `PHARGUS_SPANS_WITH_OTEL=1` keeps
-  Phargus's spans.
+  `[pharn-node-diagnostics] warning:` line on stderr the first time it skips any. `PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL=1` keeps
+  Pharn Node Diagnostics' spans.
   - A provider does not prove that HTTP is traced. When another tool registered it (an error tracker
     built on OpenTelemetry, for example), when the SDK has only manual spans, and for requests that the
     HTTP instrumentation is told to ignore or the SDK's sampler drops, you get no request span from
-    either side. An error outside any OpenTelemetry span carries Phargus's own trace id.
+    either side. An error outside any OpenTelemetry span carries Pharn Node Diagnostics' own trace id.
   - An SDK that was shut down still counts, because its provider stays registered.
   - The id of a span the SDK did not sample is a valid trace id that your backend does not have.
   - When the SDK registers while the app is serving, the requests in flight, and those that finished
-    since the last tick, get no span from either side. An error of a request in flight keeps Phargus's
+    since the last tick, get no span from either side. An error of a request in flight keeps Pharn Node Diagnostics'
     own trace id.
-  - An error that a framework integration reports from another request's async context keeps Phargus's
+  - An error that a framework integration reports from another request's async context keeps Pharn Node Diagnostics'
     own trace id, because the active span there is the other request's.
   - An error passed to `next(err)` by work that runs outside any request, in an OpenTelemetry span of its
     own (a batch job on a timer, for example), carries that span's trace id. With
-    `PHARGUS_SPANS_WITH_OTEL=1` so does the request's span. Phargus cannot tell the job's span from the
+    `PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL=1` so does the request's span. Pharn Node Diagnostics cannot tell the job's span from the
     request's.
 - **Backpressure hotspots are inferred from `write()` returning `false`.** The probe wraps `write`
   on the `Writable`, `Duplex` and `http.OutgoingMessage` prototypes, which covers `Writable`
@@ -425,15 +425,15 @@ implemented. These are the design's inherent limits and the known gaps in what i
 - **With output on stdout, the app's own stdout stalls are not reported.** The probe ignores the
   agent's export destination, so the agent never reports its own writes. With output on stdout
   (the default) that destination is `process.stdout`, so the app's writes to stdout are ignored
-  too, and a stalled stdout reader never shows up as a hotspot. Set `PHARGUS_OUTPUT` to a file to
+  too, and a stalled stdout reader never shows up as a hotspot. Set `PHARN_NODE_DIAGNOSTICS_OUTPUT` to a file to
   see them.
 - **The commit is what a variable says, not what runs.** The agent records the commit from
-  `PHARGUS_COMMIT`, the revision in `OTEL_RESOURCE_ATTRIBUTES` or a platform variable
+  `PHARN_NODE_DIAGNOSTICS_COMMIT`, the revision in `OTEL_RESOURCE_ATTRIBUTES` or a platform variable
   (`VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`, `RAILWAY_GIT_COMMIT_SHA`, `HEROKU_BUILD_COMMIT`,
   `HEROKU_SLUG_COMMIT`) and checks only that it is 7 to 40 hexadecimal characters. It never runs
-  `git` and never reads `.git`. A wrong variable (a stale `PHARGUS_COMMIT` baked into an image, a
-  value copied from another app) gives a wrong commit, and Phargus cannot tell. Only the first one
-  set is used: a `PHARGUS_COMMIT` or a platform variable that is not a commit is ignored and counted
+  `git` and never reads `.git`. A wrong variable (a stale `PHARN_NODE_DIAGNOSTICS_COMMIT` baked into an image, a
+  value copied from another app) gives a wrong commit, and Pharn Node Diagnostics cannot tell. Only the first one
+  set is used: a `PHARN_NODE_DIAGNOSTICS_COMMIT` or a platform variable that is not a commit is ignored and counted
   (`commitIgnored` in the header line), and nothing is used in its place. A revision in
   `OTEL_RESOURCE_ATTRIBUTES` that is not a commit (`HEAD`, `123`, a 64-character id) is passed over
   without a warning when a platform variable is set, and ignored and counted when none is. The
@@ -464,7 +464,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   first window that does not breach. A metric hovering at its threshold therefore alternates
   `firing` and `resolved`, and each one is a sink delivery (a webhook `POST`). A rule's state lives
   in its collector, so it carries over from one `consume()` run to the next.
-- **Your own rules (`phargus serve --rules`, the collector's `rules`) see the recent past only.**
+- **Your own rules (`pharn-node-diagnostics serve --rules`, the collector's `rules`) see the recent past only.**
   - A rule gets the newest 300 windows closed since the start (five minutes at the default window
     length), or the collector's `capacity` if smaller. Windows restored by `--persist` are left out,
     so a restart does not raise old incidents again.
@@ -484,7 +484,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   - A rule that fails 3 times in a row is off until a restart. If its alert was firing, it is never
     resolved.
   - Closing waits for the rule in flight only, and starts no other: about 2 seconds at most for a run
-    that has started. `phargus serve` cuts a rule whose sandbox is still starting after 3 seconds, and
+    that has started. `pharn-node-diagnostics serve` cuts a rule whose sandbox is still starting after 3 seconds, and
     that run counts as failed; `collector.close()` in your own code waits for it. Windows no rule has
     seen by then are counted as skipped.
 - **"New since this commit" is what one collector saw.** The alert compares the current commit's
@@ -507,9 +507,9 @@ implemented. These are the design's inherent limits and the known gaps in what i
   remembers at most 1000 signatures; one past that is not remembered and never fires.
 - **GC and deoptimization detail depend on Node and V8.** GC data comes from `PerformanceObserver`
   `gc` entries, whose detail varies by Node version. Deoptimization support is a parser for
-  `node --trace-deopt` output: `phargus serve` (or `createNdjsonDecoder({ deopts: true })`) reads the
-  lines when the app runs with that flag; Phargus never sets it. The text format can
-  change between V8 versions. Phargus targets the Node versions in `package.json`'s `engines` field
+  `node --trace-deopt` output: `pharn-node-diagnostics serve` (or `createNdjsonDecoder({ deopts: true })`) reads the
+  lines when the app runs with that flag; Pharn Node Diagnostics never sets it. The text format can
+  change between V8 versions. Pharn Node Diagnostics targets the Node versions in `package.json`'s `engines` field
   and may report less on others. If you call `createDeoptParser` yourself, it keeps the newest
   `maxEvents` events, but `counts()` keeps one entry per distinct function name it has seen, with no
   cap: its memory grows with the number of different functions in the output fed to it (each name at
@@ -521,7 +521,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
     `dropped` above 0 the top 5 may miss a function.
   - Only bailouts count: V8 leaving optimized code while it runs. When V8 discards the optimized
     code of a function that is not running, it prints a `[marking dependent code` line and no
-    bailout. Phargus does not count that line, so such a function can be missing from the list.
+    bailout. Pharn Node Diagnostics does not count that line, so such a function can be missing from the list.
   - The lines carry no time and no pid. A deopt counts in the next window to close, and every
     process and worker thread that writes to the stream is included. Input with no sample or error
     line has no window, so its deopts count only in `decoder.invalid`. A line over `maxLineBytes`
@@ -532,7 +532,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
     from OSR'd inner loop" are normal: V8 switches code in the middle of a long loop. They can
     repeat often enough to fill the top 5 and push other functions out of it.
   - Use the flag to investigate, not all the time. V8 prints each line on the thread that
-    deoptimized, a cost Phargus has not measured, and those lines can destroy agent lines. V8 prints
+    deoptimized, a cost Pharn Node Diagnostics has not measured, and those lines can destroy agent lines. V8 prints
     one headline in several writes, so a worker thread or another process on the same stdout can
     break a line even when the reader is fast: with two worker threads deoptimizing constantly, 18
     to 87 of 3,000 JSON lines were lost (Node 22.18 and 24.13). With one thread it takes a reader
@@ -556,7 +556,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   read as frames. A throw at the top level of an ES module reaches the agent as `rejection`: Node
   evaluates the module as a promise. The line is written before the process exits except in three
   cases: before the config file is read, an error goes to the output the environment names or
-  stdout, and is not recorded at all when a config file exists or `PHARGUS_CONFIG` is set (that
+  stdout, and is not recorded at all when a config file exists or `PHARN_NODE_DIAGNOSTICS_CONFIG` is set (that
   file may name another output); on stdout through `process.stdout` (Linux, macOS, a Windows
   console), when Node still holds queued bytes for it (a slow reader let the pipe fill), the line is
   queued behind them and lost if the process exits first: those bytes, the app's own output among
@@ -599,7 +599,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   their messages or frames. Only the first error of an `AggregateError` is followed. A cause does not
   change an error's signature, and is not sent to pharn.dev.
 - **A frame names its source file and line only when the maps and the layout match.** The agent
-  writes built positions; a collector given a repository root (`phargus serve --repo-root`, or
+  writes built positions; a collector given a repository root (`pharn-node-diagnostics serve --repo-root`, or
   `symbolizeErrorFrames` with `createErrorFrameSymbolizer`) maps each frame on a Worker Thread. For
   a frame to name the right repository path and source line, it needs:
   - **source maps deployed next to the code**: the built file's last `//# sourceMappingURL=`
@@ -626,7 +626,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   restored from disk.
 
 - **Handled errors: what `captureError` can and cannot record.** It records only what the
-  application hands it, from where its framework catches errors; Phargus finds no caught error by
+  application hands it, from where its framework catches errors; Pharn Node Diagnostics finds no caught error by
   itself. A call is not recorded while the agent is not running, which includes the first
   milliseconds after the import, before the agent has read its config and opened its output. Past
   the cap of 10 lines in a one-second window (which opens at the first call after the previous one
@@ -635,10 +635,10 @@ implemented. These are the design's inherent limits and the known gaps in what i
   same drop-oldest queue as samples, so a stalled output can drop it (counted in `dropped.samples`),
   and it is lost if the process exits before the queue is written. Its `traceId` is the request in
   whose async context the call runs: a call outside it (a framework hook that runs after the
-  request's context ended) carries none. `errorMiddleware` of `@pharn-dev/phargus/express` and
-  `phargusPlugin` of `@pharn-dev/phargus/fastify` go by the request they are given instead (see "Route
-  templates" below), and `errorHandler` of `@pharn-dev/phargus/hono` by the request `@hono/node-server`
-  hands to Hono. `exceptionFilter` of `@pharn-dev/phargus/nestjs` goes by the request Nest gives a filter; it does
+  request's context ended) carries none. `errorMiddleware` of `pharn-node-diagnostics/express` and
+  `pharnNodeDiagnosticsPlugin` of `pharn-node-diagnostics/fastify` go by the request they are given instead (see "Route
+  templates" below), and `errorHandler` of `pharn-node-diagnostics/hono` by the request `@hono/node-server`
+  hands to Hono. `exceptionFilter` of `pharn-node-diagnostics/nestjs` goes by the request Nest gives a filter; it does
   not see an error that another of your filters catches, unless you wrap that one too, because Nest runs
   one filter per exception. Outside HTTP (a GraphQL resolver) it uses the trace it runs in. The Fastify
   plugin sees only what Fastify passes to `onError` hooks: not an error your own
@@ -657,18 +657,18 @@ implemented. These are the design's inherent limits and the known gaps in what i
   `runWithTrace` call, so in a long `runWithTrace` later repeats of one error object are neither
   written nor counted. An error object shared between requests is written once for each. These repeats
   still write a line each:
-  - calls outside any trace or with tracing off (`PHARGUS_SPAN_BUFFER=0`);
+  - calls outside any trace or with tracing off (`PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=0`);
   - your own call outside the request's async context (a `data` or `end` listener on `req`, or inside
-    `runWithTrace`) and then `errorMiddleware` or `phargusPlugin`, whose line is the one with the
+    `runWithTrace`) and then `errorMiddleware` or `pharnNodeDiagnosticsPlugin`, whose line is the one with the
     request's `traceId` and `route`;
   - a thrown primitive (`throw 'text'`);
   - an error wrapped in a new one.
 - **Route templates: what `route` can and cannot say.** Only an app that uses a framework integration
-  has them; today those are `@pharn-dev/phargus/express`, `@pharn-dev/phargus/fastify`,
-  `@pharn-dev/phargus/hono` and `@pharn-dev/phargus/nestjs` (`API.md` has the rule for each kind of route:
-  [Express](./API.md#pharn-devphargusexpress), [Fastify](./API.md#pharn-devphargusfastify),
-  [Hono](./API.md#pharn-devphargushono), [NestJS](./API.md#pharn-devphargusnestjs)), and, for Next.js, `reportNextError`
-  ([its rules](./API.md#pharn-devpharguspharn)).
+  has them; today those are `pharn-node-diagnostics/express`, `pharn-node-diagnostics/fastify`,
+  `pharn-node-diagnostics/hono` and `pharn-node-diagnostics/nestjs` (`API.md` has the rule for each kind of route:
+  [Express](./API.md#pharn-node-diagnosticsexpress), [Fastify](./API.md#pharn-node-diagnosticsfastify),
+  [Hono](./API.md#pharn-node-diagnosticshono), [NestJS](./API.md#pharn-node-diagnosticsnestjs)), and, for Next.js, `reportNextError`
+  ([its rules](./API.md#pharn-node-diagnosticspharn)).
   - **In Express, the mount path of a mounted router is left out of `route`.** `router.get('/:id')`
     mounted at `/users` and at `/orders` reads `/:id` in both, so `route` alone does not tell them
     apart; the span's raw `path` does. `req.baseUrl` gives the mount path only as request text, which
@@ -682,7 +682,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   - `app.inject()` in Fastify goes through no HTTP server, so such a request has no span. Its errors
     have no `traceId` and no `route`, unless a handler calls `app.inject()` while serving a request: then
     they carry the `traceId` and the `route` of that outer request, not the injected route's.
-  - It needs tracing: with `PHARGUS_SPAN_BUFFER=0` neither spans nor errors carry it. As with
+  - It needs tracing: with `PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=0` neither spans nor errors carry it. As with
     `captureError`, nothing is recorded in the first milliseconds after the import.
   - The integrations find the request's trace from the request itself, in any async context, until the
     response has finished or was aborted; after that they report an error in the trace they run in,
@@ -691,7 +691,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
     `runWithTrace` it has none. An app that wraps `req` in another object before Express gets no `route`.
   - CI tests Express 5 and Fastify 5 (5.12.10). Express 4 was checked by hand. The Fastify plugin's tests
     were run once by hand on Fastify 4.29.1, 4.10.0 and 4.9.2 (`API.md` says
-    [what differs](./API.md#pharn-devphargusfastify)), so another 4.x release could differ unseen. On
+    [what differs](./API.md#pharn-node-diagnosticsfastify)), so another 4.x release could differ unseen. On
     Fastify 4 the root route of a plugin with the prefix `/v1` reads `/v1/` for a request to `/v1/`.
     Before 4.10 Fastify gives the plugin no route.
   - **With Hono, only failed requests have a `route`.** The integration is an `app.onError` handler,
@@ -702,12 +702,12 @@ implemented. These are the design's inherent limits and the known gaps in what i
     request (middleware on a pattern without `*` counts as one), which need not be the one that would
     have answered. An error of a real wildcard route (`app.get('/files/*')`) has none, unless a route
     registered after it matches the request too: then it has that one's.
-  - The Hono integration works where Phargus runs: Node.js 22.18 or later, with `@hono/node-server`.
+  - The Hono integration works where Pharn Node Diagnostics runs: Node.js 22.18 or later, with `@hono/node-server`.
     Bun, Deno and Cloudflare Workers are not covered. CI tests Hono 5. Hono 4.13.28 and 4.9.9 were
     checked by hand, so a later 4.x release could change it unseen. From 4.8.0 to 4.9.8 an error that
     middleware on `/api/*` throws before the handler runs has no `route`.
   - **With NestJS, the filter gives only failed requests a `route`.** For the others too, add
-    `requestMiddleware` on the Express adapter or `phargusPlugin` on the Fastify one.
+    `requestMiddleware` on the Express adapter or `pharnNodeDiagnosticsPlugin` on the Fastify one.
   - **With NestJS, most errors of a middleware have no `route`.** On the Express adapter, a middleware
     bound to one HTTP method can leave its own pattern, such as `/*path`, also on a 404.
   - CI tests NestJS 12 (12.7.6) on both adapters. The same tests were run by hand on 11.2.15 and
@@ -747,7 +747,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
     caller of a shared helper), when the class name changes, or when the same error is seen once
     with and once without in-app frames: a collector with a repository root and one without, or an
     error whose symbolization failed or was skipped (it keeps the agent's frames, without `inApp`).
-    It also splits once when `PHARGUS_REPO_SUBDIR` (or `--repo-subdir`) is set, changed or removed:
+    It also splits once when `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR` (or `--repo-subdir`) is set, changed or removed:
     the paths the signature is built from change.
     A frame left `unmapped` names the built file and its function as built, so a minifier's names
     change with every build (flag `unmapped`); a plain JavaScript app with no source maps gets the
@@ -762,13 +762,13 @@ implemented. These are the design's inherent limits and the known gaps in what i
   reverse proxy. The token gate stops casual access, not a network attacker. The session cookie is
   never marked `Secure`, because the dashboard itself always serves plain HTTP; a TLS-terminating
   proxy in front of it does not change that.
-- **What is recorded is not redacted.** Phargus records method, the first 256 characters of the path
+- **What is recorded is not redacted.** Pharn Node Diagnostics records method, the first 256 characters of the path
   as requested (no query string), status and timing, and nothing else from a request. Of a request the
   app sends it records method, status and timing, and the host and path only with
-  `PHARGUS_OUTBOUND_TARGETS=1`. A secret in a
+  `PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS=1`. A secret in a
   path segment is recorded as is. The OTLP exporters' `metadata` profile sends no path.
 - **Error messages are off by default, frames are not.** An `error` line never carries the error's
-  message unless `PHARGUS_ERROR_MESSAGES=1`, since a message can hold user data; with it on, the
+  message unless `PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES=1`, since a message can hold user data; with it on, the
   message (cut to 1024 characters) reaches the output, the collector's windows and the dashboard, as
   it is. It is redacted only on its way to a content endpoint, off by default (section 6).
   The class name, the `code` (only letters, digits and `_`) and the frames' file paths and function
@@ -781,7 +781,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   heap-snapshot worker also rejects JSON nested more than 64 levels deep.
 - **The symbolizer's confinement is only as narrow as the working directory.** `symbolizeStackFrames`
   reads only files inside the working directory unless `roots` names other directories. `roots: null`
-  turns confinement off. A broad working directory (`/`, `$HOME`) confines little, and Phargus does
+  turns confinement off. A broad working directory (`/`, `$HOME`) confines little, and Pharn Node Diagnostics does
   not detect or refuse one.
 - **A source map the worker heap cannot decode is reported as malformed.** Any file a frame names
   inside the roots, `node_modules` included, can carry a source map. The symbolizer refuses one
@@ -803,24 +803,24 @@ implemented. These are the design's inherent limits and the known gaps in what i
   process, the primary too, has its own worker thread and sends its own errors and counts. Do not
   bundle the entry: its worker is a file of its own, found next to the installed module.
 - **ESM and CJS can both be loaded.** The package ships both formats. If an application loads
-  `@pharn-dev/phargus/agent` once through `import` and once through `require`, it gets two copies of the module
+  `pharn-node-diagnostics/agent` once through `import` and once through `require`, it gets two copies of the module
   (the "dual package hazard"). The agent itself starts only once per process, and only the copy
   that started it patches `write` and `emit`, once. The patches are never removed and are inert
   when disabled: they pass every call straight through, so `write` and `emit` keep working. Each
   copy still keeps its own trace context. `captureError`, the Express middlewares, the Fastify plugin,
   the Hono handler and the NestJS filter reach the running agent from either copy, so the two formats can be mixed
   there. Pick one format per process otherwise.
-- **Platform.** Phargus is developed on Linux and macOS. The required CI checks run on Linux; a
+- **Platform.** Pharn Node Diagnostics is developed on Linux and macOS. The required CI checks run on Linux; a
   non-required smoke job runs the build, the exports check and the test suite on Windows and macOS.
   The packed-package install check runs on Linux only, the release-workflow check is skipped only on
-  Windows (it also runs in the macOS smoke job), and releases are packed on Linux: a tarball packed on Windows has no execute bit on the `phargus` bin.
+  Windows (it also runs in the macOS smoke job), and releases are packed on Linux: a tarball packed on Windows has no execute bit on the `pharn-node-diagnostics` bin.
 - **No graceful shutdown from a signal on Windows.** On Windows, `process.kill()` with `SIGTERM` or
-  `SIGINT` ends the process without running its signal handlers. So `phargus serve` and
+  `SIGINT` ends the process without running its signal handlers. So `pharn-node-diagnostics serve` and
   `examples/express-app` stop without closing the dashboard, flushing the collector or printing the
   `counts:` line. Ctrl+C in a console window still delivers `SIGINT` and shuts down gracefully. The
   tests for signal-driven shutdown are skipped on Windows.
-- **A stuck stdout reader blocks `phargus serve` on Windows.** Node writes to a stdout pipe
-  synchronously on Windows, so when the reader of `phargus serve`'s stdout stops reading, the
+- **A stuck stdout reader blocks `pharn-node-diagnostics serve` on Windows.** Node writes to a stdout pipe
+  synchronously on Windows, so when the reader of `pharn-node-diagnostics serve`'s stdout stops reading, the
   passthrough of the app's lines blocks the whole process, dashboard included, instead of dropping
   lines past 1 MiB waiting as it does on Linux and macOS. A terminal is not affected. Pass
   `--no-passthrough` when stdout goes to a reader that may stall. The test for the 1 MiB bound is
@@ -847,14 +847,14 @@ implemented. These are the design's inherent limits and the known gaps in what i
 
 ## 6. The pharn.dev link
 
-The link to pharn.dev (`@pharn-dev/phargus/pharn`, or `phargus serve` or
-`@pharn-dev/phargus/observatory` with `PHARGUS_PHARN_KEY`) is
+The link to pharn.dev (`pharn-node-diagnostics/pharn`, or `pharn-node-diagnostics serve` or
+`pharn-node-diagnostics/observatory` with `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`) is
 decided in [`decisions/0001-PHARN-DEV-LINK.md`](./decisions/0001-PHARN-DEV-LINK.md). It is off
 until a key is set, and it sends error locations and request counts only. Redacted error messages go
-apart from it, only with `PHARGUS_PHARN_MESSAGES` on under `phargus serve`, or from a
+apart from it, only with `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` on under `pharn-node-diagnostics serve`, or from a
 `createPharnContentExporter` of your own (the last item of this section). Metrics and traces go to
-pharn.dev only over OTLP (section 2): with `phargus serve --otlp-observatory` or
-`PHARGUS_OBSERVATORY=1`, or when an OTLP endpoint names pharn.dev. The address the first two send to is
+pharn.dev only over OTLP (section 2): with `pharn-node-diagnostics serve --otlp-observatory` or
+`PHARN_NODE_DIAGNOSTICS_OBSERVATORY=1`, or when an OTLP endpoint names pharn.dev. The address the first two send to is
 provisional until pharn.dev's OTLP intake exists
 ([`decisions/0003-OBSERVATORY-CLIENT.md`](./decisions/0003-OBSERVATORY-CLIENT.md)). So by design the link
 cannot tell some things:
@@ -880,8 +880,8 @@ cannot tell some things:
   sent at all, and counts in `pharn.dropped`. The signature is still a hash over those names.
 - **The environment comes from the key.** No environment name is sent; one key used in two
   environments merges their errors.
-- **In version 1 the runtime version is the sender's.** Under `phargus serve` that is the Node.js
-  running `phargus serve`, not necessarily the app's. Version 2 sends the version in the app's header
+- **In version 1 the runtime version is the sender's.** Under `pharn-node-diagnostics serve` that is the Node.js
+  running `pharn-node-diagnostics serve`, not necessarily the app's. Version 2 sends the version in the app's header
   line and none when it has not seen one. With several processes on one stream, that is the followed
   process's version (section 2), also for the errors of the others. An exporter knows only the last header line: a collector of
   your own that reads several processes into one exporter at the same time, or a process that wrote no
@@ -890,7 +890,7 @@ cannot tell some things:
   into the same stream with the same pid on another Node.js version, for an error whose frames were
   still being symbolized.
 - **Frames come from a group's first error.** Errors are grouped by signature, origin, code and
-  commit within one interval (10 s under `phargus serve`); the frames sent are the first error's,
+  commit within one interval (10 s under `pharn-node-diagnostics serve`); the frames sent are the first error's,
   so another error of the group that differs only in a line number inside the same functions is
   counted, not shown.
 - **A request count is what the agent's counter saw.** The per-commit `traffic` counts the HTTP/1
@@ -919,41 +919,41 @@ cannot tell some things:
     in `wrapHandler`, instead (section 7).
 - **Without `--repo-root`, no frame has a location.** A frame is sent with a path only when the
   collector marked it in-app; without a repository root every frame is sent with its function name
-  alone, and the signature falls back to file basenames (section 3). `phargus serve` warns about it
+  alone, and the signature falls back to file basenames (section 3). `pharn-node-diagnostics serve` warns about it
   once at start. The dashboard counts the accepted requests whose errors had no in-app frame, with or
   without a root; an error raised wholly in a dependency or in Node's own code also has none, so the
-  count alone does not prove the root is wrong. Requests sent while `phargus serve` shuts down are
+  count alone does not prove the root is wrong. Requests sent while `pharn-node-diagnostics serve` shuts down are
   not shown: the dashboard has closed by then.
 - **Do not combine the observatory entry with `countRequest`, `reportError` or `wrapHandler`.** Each sends
   on its own, so the same requests would be counted twice, and an error passed to `captureError` too.
-  Unlike them, the observatory reads only `PHARGUS_PHARN_KEY`: on a Vercel preview it uses that key as well.
+  Unlike them, the observatory reads only `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`: on a Vercel preview it uses that key as well.
 - **`reportNextError` leaves the send to the observatory while its agent takes errors.** The error is then
   sent once, within the agent's limit of 10 handled errors a second (section 3). Before the agent has read its
   config, after `close()`, after the worker thread failed, or when a config file turns the agent off,
   `reportNextError` sends the error itself, by its own rules: paths are relative to its `root` option, not to
-  `PHARGUS_REPO_ROOT`, and a Vercel preview needs the preview key. Neither `close()` nor `process.exit()`
+  `PHARN_NODE_DIAGNOSTICS_REPO_ROOT`, and a Vercel preview needs the preview key. Neither `close()` nor `process.exit()`
   waits for that send. Errors the worker thread had not sent when it failed are lost.
 - **One key in two places counts a Next.js error twice.** `reportNextError` sends from the app when
-  `PHARGUS_PHARN_KEY` is set there, and so does a `phargus serve` that has a key and reads the output of the
-  app's agent. Set the key for one of them. `phargus serve` also sends the request counts.
+  `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` is set there, and so does a `pharn-node-diagnostics serve` that has a key and reads the output of the
+  app's agent. Set the key for one of them. `pharn-node-diagnostics serve` also sends the request counts.
 - **A failed background revalidation counts twice when `reportNextError` sends it.** Next.js 16.4.6 was seen
-  to call `onRequestError` twice for that one error. The agent records it once, so `phargus serve` and the
+  to call `onRequestError` twice for that one error. The agent records it once, so `pharn-node-diagnostics serve` and the
   observatory count it once. `reportNextError`'s own send takes each call, so it counts 2 there. That count
   follows from the code and was not seen at an intake.
-- **The observatory entry has no dashboard.** It writes nothing to stdout, so a `phargus serve` at the
+- **The observatory entry has no dashboard.** It writes nothing to stdout, so a `pharn-node-diagnostics serve` at the
   end of a pipe gets no agent lines.
 - **Delivery is best-effort and bounded.** The exporter keeps at most 100 groups per interval and
   10 requests; past that, errors are dropped and counted in `pharn.dropped`, as are errors still
-  failing after 3 retries, refused by the intake, or waiting when `phargus serve` stops (it tries
+  failing after 3 retries, refused by the intake, or waiting when `pharn-node-diagnostics serve` stops (it tries
   for 2 seconds at shutdown). A process killed without a signal loses what it had queued. After a
   401 or 403 nothing is sent for 5 minutes.
 - **Per-commit request counts are counts, not traces** (from phase 3). Requests an older agent
   dropped the spans of are sent as their own count, so an error rate per commit is a bound, not an
   exact figure, whenever that count is above 0.
 - **Redaction of error messages is best effort.** It is off by default, and there are two ways to turn
-  it on: `PHARGUS_PHARN_MESSAGES` for `phargus serve`, and `createPharnContentExporter` in code, which
+  it on: `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` for `pharn-node-diagnostics serve`, and `createPharnContentExporter` in code, which
   does not read that switch. Redaction works on the shape of words, and knows no names. The rules are in
-  [`API.md`](./API.md#pharn-devpharguspharn).
+  [`API.md`](./API.md#pharn-node-diagnosticspharn).
   - Sent as they are:
     - names of people and places;
     - a user name, host name or secret of letters only, also joined by `_` or `-`, with no label or
@@ -996,7 +996,7 @@ Only the frame mapping in section 8 was checked on Vercel itself.
   `NEXT_RUNTIME === 'nodejs'`), samples, and traces requests like any `node:http` server.
 - **On a serverless function (Vercel, AWS Lambda and the like) only errors, and request counts where
   the code calls `countRequest` or wraps its handler with `wrapHandler`, are supported.** There is
-  no pipe into `phargus serve`: sample and span lines go to the function's log. A suspended instance
+  no pipe into `pharn-node-diagnostics serve`: sample and span lines go to the function's log. A suspended instance
   runs no timer; the first sample after it resumes reports the suspension as `suspendedMs`, not as
   event-loop delay, when it lasted longer than the bound in section 9 (5 s at the default
   interval), and a shorter one still shows as delay. Lines still queued when the platform stops an
@@ -1004,7 +1004,7 @@ Only the frame mapping in section 8 was checked on Vercel itself.
 - **Errors need the send to finish before the instance is suspended.** Next.js awaits
   `onRequestError` before a route handler's response, so a slow send delays the 500, and does not
   await it for a Server Component error, so the send outlives the response. `reportNextError`
-  (`@pharn-dev/phargus/pharn`, CORE-548) therefore never makes the hook wait: it hands its
+  (`pharn-node-diagnostics/pharn`, CORE-548) therefore never makes the hook wait: it hands its
   requests to the platform's `waitUntil` (`@vercel/request-context`). Where a platform offers no
   `waitUntil`, a request runs on its own for at most 5 s and an instance frozen first loses it.
   It maps its frames in-process through the `.map` next to each chunk, which the function has only when
@@ -1031,9 +1031,9 @@ Only the frame mapping in section 8 was checked on Vercel itself.
   - **A request that timed out can be counted twice.** The instance cannot tell whether the intake
     took it first, so its errors and counts are sent again, in a new body.
 - **Which deploys have an error rate.** One whose request counts are sent: a server that loads
-  `@pharn-dev/phargus/observatory`, or is piped into `phargus serve`, with a key (section 6), a Next.js
+  `pharn-node-diagnostics/observatory`, or is piped into `pharn-node-diagnostics serve`, with a key (section 6), a Next.js
   app on a function whose code calls
-  `countRequest` (`@pharn-dev/phargus/pharn`, CORE-1140), and a function without Next.js whose handler
+  `countRequest` (`pharn-node-diagnostics/pharn`, CORE-1140), and a function without Next.js whose handler
   is in `wrapHandler` (CORE-1152). With `reportNextError` or `reportError` alone, or in the Edge
   runtime, no count is sent and there is no error rate. On a
   function the rate is approximate:
@@ -1090,11 +1090,11 @@ a Vercel preview deployment; the evidence is in
 [`reviews/SPIKE-SERVERLESS-NEXTJS-2026-11-29.md`](./reviews/SPIKE-SERVERLESS-NEXTJS-2026-11-29.md).
 
 - **The supported path: the maps ship with the function and the frames are mapped there.** Add
-  `addNextServerSourceMapsToTraces` (from `@pharn-dev/phargus/analyzer`) to `next.config` as
+  `addNextServerSourceMapsToTraces` (from `pharn-node-diagnostics/analyzer`) to `next.config` as
   `compiler.runAfterProductionCompile` (the snippet is in [`API.md`](./API.md), "Error frames on a
   serverless function"). `reportNextError` (section 7) then maps each error's frames with
   `mapErrorFramesInProcess`, which reads the `.map` next to each chunk in the function's own
-  process (no worker pool, no `phargus serve`) and returns the repository path and line; it runs
+  process (no worker pool, no `pharn-node-diagnostics serve`) and returns the repository path and line; it runs
   after the hook has returned, inside the promise handed to `waitUntil`. Sending
   unmapped frames for a receiver to map from uploaded maps is not supported: it would need a
   receiver that holds every build's maps.
@@ -1124,9 +1124,9 @@ a Vercel preview deployment; the evidence is in
   to the chunk) resolve inside it to the repository path. A server started from another directory
   needs `repoRoot` set.
 - **In a monorepo, name the app's folder.** Paths are relative to the root, so for an app in
-  `apps/web` they lack that folder. `PHARGUS_REPO_SUBDIR=apps/web` puts it before every in-app path
+  `apps/web` they lack that folder. `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR=apps/web` puts it before every in-app path
   that `reportNextError`, `reportError`, `wrapHandler` and the observatory entry send, and that
-  `phargus serve` keeps and sends (there also `--repo-subdir`). Phargus does not check that the folder exists or that it is the right one.
+  `pharn-node-diagnostics serve` keeps and sends (there also `--repo-subdir`). Pharn Node Diagnostics does not check that the folder exists or that it is the right one.
   - The folder is always added, also when a path already starts with it. When the root is already
     the root of the repository, leave the setting unset, or the folder appears twice.
   - A path that is over 512 characters with the folder is left out: its frame is kept and sent as
@@ -1161,7 +1161,7 @@ a Vercel preview deployment; the evidence is in
 - **A resume shows as a suspension, not as event-loop delay.** The event-loop histogram's own timer
   is late by the whole stop, so the first sample after a resume would report the stop as a stall (a
   10 s stop read as a 10 s p99). The agent compares the monotonic time since its previous tick with
-  the interval instead. When the gap is longer than `max(5 × PHARGUS_INTERVAL_MS, 1 s)` (5 s at the
+  the interval instead. When the gap is longer than `max(5 × PHARN_NODE_DIAGNOSTICS_INTERVAL_MS, 1 s)` (5 s at the
   default interval), the event loop spent more than half of it idle and the process used less CPU
   time than half of it, that sample carries
   `suspendedMs` (the gap minus the interval, integer milliseconds) and its `eventLoop` figures are
@@ -1178,7 +1178,7 @@ a Vercel preview deployment; the evidence is in
   though, libuv's idle time counted a busy callback as idle, so the CPU check is what keeps a busy
   loop there from reading as a suspension, unless that loop was also starved of CPU.
 - **What it misses.** A stop shorter than the bound (under 5 s at the default interval; lower
-  `PHARGUS_INTERVAL_MS` to lower it, down to 1 s) still shows as event-loop delay. So does a process
+  `PHARN_NODE_DIAGNOSTICS_INTERVAL_MS` to lower it, down to 1 s) still shows as event-loop delay. So does a process
   stopped while a callback runs (a debugger paused at a breakpoint, or a stop that lands in the
   middle of a request): its loop was busy when it stopped. The other way round, a process the host
   does not schedule for longer than the bound while its loop waits for I/O shows as a suspension:
@@ -1212,7 +1212,7 @@ a Vercel preview deployment; the evidence is in
   time of every `route` template its spans carry, and the report compares those medians per template
   by the same rule: at least 20 windows with a request of that template on each commit, and a median
   at least 25 % and at least 5 ms higher. Event-loop p99 and heap after GC stay process-wide.
-  - **Requests without a template are not compared.** The raw request path holds ids and Phargus does
+  - **Requests without a template are not compared.** The raw request path holds ids and Pharn Node Diagnostics does
     not guess a template from it, so without a framework integration (section 3) there is no route in
     the report.
   - **A fast route can double unseen.** With a median of a few ms, twice as slow is still under the
@@ -1233,6 +1233,6 @@ a Vercel preview deployment; the evidence is in
 - **Only what the collector still holds.** Both commits must still be in the collector's window
   buffer (`capacity` windows, restored from `persist` after a restart). Once the running commit has
   filled the buffer, the previous commit's windows are gone and there is nothing to compare.
-  `phargus serve` reads one process, so it has a previous commit only when `--persist <file>` (or
-  `PHARGUS_PERSIST`) kept that commit's windows across the restart. A rollback to an earlier commit
+  `pharn-node-diagnostics serve` reads one process, so it has a previous commit only when `--persist <file>` (or
+  `PHARN_NODE_DIAGNOSTICS_PERSIST`) kept that commit's windows across the restart. A rollback to an earlier commit
   compares it with the commit it replaced, and its windows from before include its earlier run.

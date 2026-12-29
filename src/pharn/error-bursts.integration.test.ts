@@ -22,7 +22,7 @@ const OTHER_KEY = ['test', 'key', 'burst', 'other'].join('-');
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
 const ROOT = '/var/task';
 const REQUEST_CONTEXT = Symbol.for('@vercel/request-context');
-const SHARED_STATE = Symbol.for('phargus.pharn.inProcess');
+const SHARED_STATE = Symbol.for('pharn-node-diagnostics.pharn.inProcess');
 
 type TestGlobal = {
   [REQUEST_CONTEXT]?: unknown;
@@ -115,13 +115,17 @@ beforeEach(async () => {
   (globalThis as TestGlobal)[REQUEST_CONTEXT] = {
     get: () => ({ waitUntil: (promise: Promise<unknown>) => handed.push(promise) }),
   };
-  for (const name of ['PHARGUS_COMMIT', 'PHARGUS_PHARN_PREVIEW_KEY', 'NEXT_PHASE']) {
+  for (const name of [
+    'PHARN_NODE_DIAGNOSTICS_COMMIT',
+    'PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY',
+    'NEXT_PHASE',
+  ]) {
     vi.stubEnv(name, undefined);
   }
-  vi.stubEnv('PHARGUS_PHARN_SCHEMA_VERSION', undefined);
-  vi.stubEnv('PHARGUS_REPO_SUBDIR', undefined);
-  vi.stubEnv('PHARGUS_PHARN_KEY', KEY);
-  vi.stubEnv('PHARGUS_PHARN_URL', intake.url);
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION', undefined);
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR', undefined);
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', KEY);
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_URL', intake.url);
   vi.stubEnv('VERCEL_ENV', 'production');
   vi.stubEnv('VERCEL_GIT_COMMIT_SHA', COMMIT);
   const now = performance.now.bind(performance);
@@ -211,7 +215,7 @@ describe('repeats of an error', () => {
   });
 
   it('a version 2 body carries the count too', async () => {
-    vi.stubEnv('PHARGUS_PHARN_SCHEMA_VERSION', '2');
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION', '2');
     times(4, () => fail('GET'));
     await settled();
     expect(bodies().map((body) => countsOf(body.groups))).toEqual([{ GET: 1 }, { GET: 3 }]);

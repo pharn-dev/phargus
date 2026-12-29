@@ -10,7 +10,7 @@ function rulesOf(argv: readonly string[]): readonly string[] {
   return parsed.options.rules;
 }
 
-describe('phargus serve: --rules parsing', () => {
+describe('pharn-node-diagnostics serve: --rules parsing', () => {
   it('is empty by default', () => {
     expect(rulesOf(['serve'])).toEqual([]);
   });

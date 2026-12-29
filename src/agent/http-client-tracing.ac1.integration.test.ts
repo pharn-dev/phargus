@@ -17,7 +17,7 @@ import {
 // clients of Node.js, and one trace covers both processes when B's host is allowed.
 
 const SERVICE = `
-import '@pharn-dev/phargus/agent';
+import 'pharn-node-diagnostics/agent';
 import { createServer, get } from 'node:http';
 const { CALLS } = process.env;
 const clients = {
@@ -36,7 +36,7 @@ server.listen(0, '127.0.0.1', () => console.log('port=' + server.address().port)
 const INBOUND_TRACE = '0af7651916cd43dd8448eb211c80319c';
 const INBOUND_PARENT = 'b7ad6b7169203331';
 
-const dir = tempDir('phargus-outbound-ac1-');
+const dir = tempDir('pharn-node-diagnostics-outbound-ac1-');
 
 type Span = Record<string, unknown>;
 type Service = { port: number; run: Proc; spans(): Span[] };
@@ -45,7 +45,11 @@ async function startService(name: string, env: Record<string, string>): Promise<
   const output = join(dir, `${name}.ndjson`);
   const run = startNode(
     ['--input-type=module', '-e', SERVICE],
-    cliEnv({ PHARGUS_OUTPUT: output, PHARGUS_INTERVAL_MS: '50', ...env }),
+    cliEnv({
+      PHARN_NODE_DIAGNOSTICS_OUTPUT: output,
+      PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '50',
+      ...env,
+    }),
   );
   await waitFor(
     () => /port=\d+\n/.test(run.stdout()),
@@ -72,7 +76,10 @@ let byDefault: Service;
 beforeAll(async () => {
   b = await startService('b', {});
   const calls = { CALLS: `http://127.0.0.1:${String(b.port)}` };
-  allowed = await startService('a-allowed', { ...calls, PHARGUS_TRACEPARENT_HOSTS: '127.0.0.1' });
+  allowed = await startService('a-allowed', {
+    ...calls,
+    PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS: '127.0.0.1',
+  });
   byDefault = await startService('a-default', calls);
 }, 90_000);
 

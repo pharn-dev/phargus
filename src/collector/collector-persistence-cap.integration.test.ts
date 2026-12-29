@@ -37,7 +37,7 @@ describe('window store byte cap (CORE-246)', () => {
     // The case the cap must handle: the ring alone holds more than maxBytes of lines.
     expect(CAPACITY * lineBytes).toBeGreaterThan(MAX_BYTES);
 
-    const dir = await mkdtemp(join(tmpdir(), 'phargus-persist-cap-'));
+    const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-persist-cap-'));
     try {
       const path = join(dir, 'windows.ndjson');
       const store = createWindowStore({ path, maxBytes: MAX_BYTES, capacity: CAPACITY });
@@ -79,7 +79,7 @@ describe('window store byte cap (CORE-246)', () => {
   }, 60_000);
 
   it('keeps at least the newest window when one line is larger than half of maxBytes', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'phargus-persist-cap-one-'));
+    const dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-persist-cap-one-'));
     try {
       const path = join(dir, 'windows.ndjson');
       const maxBytes = Buffer.byteLength(serializeWindow(makeWindow(0))) + 10;

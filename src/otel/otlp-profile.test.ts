@@ -53,7 +53,7 @@ const WINDOW: AggregatedWindow = {
 } as unknown as AggregatedWindow;
 
 /** Where the process is marked as having a key (`src/shared/pharn-key.ts`): cleared after each test. */
-const KEY_MARK = Symbol.for('phargus.pharnKey');
+const KEY_MARK = Symbol.for('pharn-node-diagnostics.pharnKey');
 
 const intakes: Intake[] = [];
 afterEach(async () => {
@@ -213,7 +213,7 @@ describe('the metadata profile', () => {
     expect(JSON.stringify(forged)).not.toContain('/users/42');
   });
 
-  // The templates Express 4 and 5 accept, as `@pharn-dev/phargus/express` records them.
+  // The templates Express 4 and 5 accept, as `pharn-node-diagnostics/express` records them.
   it.each([
     '/',
     '/users/:id',
@@ -361,7 +361,8 @@ describe('the metadata profile', () => {
     ],
     [
       'reportNextError with env',
-      (url) => reportNext({ env: { [PHARN_KEY_VARIABLE]: KEY, PHARGUS_PHARN_URL: url } }),
+      (url) =>
+        reportNext({ env: { [PHARN_KEY_VARIABLE]: KEY, PHARN_NODE_DIAGNOSTICS_PHARN_URL: url } }),
     ],
   ])('is forced from the next batch on by %s', async (_name, giveKey) => {
     noKeyInEnvironment();

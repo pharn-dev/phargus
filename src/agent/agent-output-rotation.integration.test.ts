@@ -22,7 +22,7 @@ const tscPath = join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
 
 const INTERVAL_MS = 20;
 const MAX_BYTES = 1024;
-const DISABLED_PREFIX = '[phargus] agent disabled:';
+const DISABLED_PREFIX = '[pharn-node-diagnostics] agent disabled:';
 
 function agentSources(): string[] {
   return readdirSync(agentDir)
@@ -30,7 +30,7 @@ function agentSources(): string[] {
     .map((f) => join(agentDir, f));
 }
 
-/** Compiles src/agent to CommonJS — what `--require phargus/agent` loads. */
+/** Compiles src/agent to CommonJS — what `--require pharn-node-diagnostics/agent` loads. */
 function compileCjs(sources: string[], outDir: string): void {
   const result = spawnSync(
     process.execPath,
@@ -71,9 +71,9 @@ function compileCjs(sources: string[], outDir: string): void {
   writeFileSync(join(outDir, '..', 'package.json'), JSON.stringify({ type: 'commonjs' }));
 }
 
-/** A private copy of the package named "phargus" (real `exports`), under a realpath'd temp root. */
+/** A private copy of the package named "pharn-node-diagnostics" (real `exports`), under a realpath'd temp root. */
 function buildTempPackage(): string {
-  const pkgDir = realpathSync(mkdtempSync(join(tmpdir(), 'phargus-rotation-')));
+  const pkgDir = realpathSync(mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-rotation-')));
   const cjsDir = join(pkgDir, 'dist', 'cjs', 'agent');
   mkdirSync(cjsDir, { recursive: true });
   compileCjs(agentSources(), cjsDir);
@@ -83,7 +83,7 @@ function buildTempPackage(): string {
   writeFileSync(
     join(pkgDir, 'package.json'),
     JSON.stringify({
-      name: 'phargus',
+      name: 'pharn-node-diagnostics',
       version: '0.0.0',
       private: true,
       type: 'module',
@@ -106,11 +106,15 @@ afterAll(() => {
   }
 });
 
-/** The child's env: the parent's minus every PHARGUS_* name and NODE_OPTIONS. */
+/** The child's env: the parent's minus every PHARN_NODE_DIAGNOSTICS_* name and NODE_OPTIONS. */
 function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (value === undefined || name.startsWith('PHARGUS_') || name === 'NODE_OPTIONS') {
+    if (
+      value === undefined ||
+      name.startsWith('PHARN_NODE_DIAGNOSTICS_') ||
+      name === 'NODE_OPTIONS'
+    ) {
       continue;
     }
     env[name] = value;
@@ -126,13 +130,13 @@ function runChild(
   const root = tempPackage();
   const child = spawnSync(
     process.execPath,
-    [...flags, '--require', 'phargus/agent', join(root, 'app.cjs')],
+    [...flags, '--require', 'pharn-node-diagnostics/agent', join(root, 'app.cjs')],
     {
       cwd: root,
       env: childEnv({
-        PHARGUS_OUTPUT: output,
-        PHARGUS_INTERVAL_MS: String(INTERVAL_MS),
-        PHARGUS_OUTPUT_MAX_BYTES: maxBytes,
+        PHARN_NODE_DIAGNOSTICS_OUTPUT: output,
+        PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: String(INTERVAL_MS),
+        PHARN_NODE_DIAGNOSTICS_OUTPUT_MAX_BYTES: maxBytes,
       }),
       encoding: 'utf8',
       timeout: 30_000,
@@ -162,7 +166,7 @@ function jsonLines(file: string): unknown[] {
     .map((l) => JSON.parse(l) as unknown);
 }
 
-describe('phargus/agent output file size bound in a real process', () => {
+describe('pharn-node-diagnostics/agent output file size bound in a real process', () => {
   it('under --permission with read and write grants, the agent rotates <file> to <file>.1 and stays enabled; the new file has mode 0600', () => {
     const root = tempPackage();
     const dir = outDir('granted');
@@ -198,7 +202,7 @@ describe('phargus/agent output file size bound in a real process', () => {
     expect(existsSync(file)).toBe(false);
   }, 300_000);
 
-  it('a failed rename disables the agent with one "[phargus] agent disabled:" line', () => {
+  it('a failed rename disables the agent with one "[pharn-node-diagnostics] agent disabled:" line', () => {
     const dir = outDir('rename-fails');
     const file = join(dir, 'out.ndjson');
     mkdirSync(join(`${file}.1`, 'keep'), { recursive: true });
@@ -208,13 +212,13 @@ describe('phargus/agent output file size bound in a real process', () => {
     expect(child.disabled[0]).toContain(`cannot rotate ${file} to ${file}.1`);
   }, 300_000);
 
-  it('an invalid PHARGUS_OUTPUT_MAX_BYTES disables the agent with one line naming the variable', () => {
+  it('an invalid PHARN_NODE_DIAGNOSTICS_OUTPUT_MAX_BYTES disables the agent with one line naming the variable', () => {
     const dir = outDir('invalid');
     const file = join(dir, 'out.ndjson');
     const child = runChild([], file, 'lots');
 
     expect(child.disabled, `stderr:\n${child.stderr}`).toHaveLength(1);
-    expect(child.disabled[0]).toContain('PHARGUS_OUTPUT_MAX_BYTES');
+    expect(child.disabled[0]).toContain('PHARN_NODE_DIAGNOSTICS_OUTPUT_MAX_BYTES');
     expect(existsSync(file)).toBe(false);
   }, 300_000);
 });

@@ -18,7 +18,7 @@ const TEST_TIMEOUT_MS = 60_000;
 afterAll(cleanup, 60_000);
 
 // Real path: the frames name the file as Node resolved it (macOS's /var is /private/var).
-const dir = realpathSync(tempDir('phargus-uncaught-'));
+const dir = realpathSync(tempDir('pharn-node-diagnostics-uncaught-'));
 
 function writeApp(name: string, source: string): string {
   const file = join(dir, name);
@@ -32,7 +32,7 @@ function run(
 ): SpawnSyncReturns<string> {
   const result = spawnSync(process.execPath, args, {
     cwd: dir,
-    env: cliEnv({ PHARGUS_INTERVAL_MS: '50', ...extraEnv }),
+    env: cliEnv({ PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '50', ...extraEnv }),
     encoding: 'utf8',
     timeout: RUN_TIMEOUT_MS,
   });
@@ -123,9 +123,11 @@ describe('agent — uncaught errors', () => {
   );
 
   it(
-    'the CommonJS entry records it too, and PHARGUS_ERROR_MESSAGES=1 adds the message',
+    'the CommonJS entry records it too, and PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES=1 adds the message',
     () => {
-      const withAgent = run(['--require', CJS_ENTRY, THROWS], { PHARGUS_ERROR_MESSAGES: '1' });
+      const withAgent = run(['--require', CJS_ENTRY, THROWS], {
+        PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES: '1',
+      });
       expect(withAgent.status).toBe(1);
       expect(errorLines(withAgent.stdout)[0]).toMatchObject({
         class: 'TypeError',
@@ -160,17 +162,17 @@ describe('agent — uncaught errors', () => {
         'throws-after-header.mjs',
         `import { readFileSync } from 'node:fs';
 for (let i = 0; i < 400; i += 1) {
-  if (readFileSync(process.env.PHARGUS_OUTPUT, { encoding: 'utf8', flag: 'a+' }).includes('"header"')) break;
+  if (readFileSync(process.env.PHARN_NODE_DIAGNOSTICS_OUTPUT, { encoding: 'utf8', flag: 'a+' }).includes('"header"')) break;
   await new Promise((r) => setTimeout(r, 25));
 }
 throw new TypeError('early');
 `,
       );
-      const noSample = { PHARGUS_INTERVAL_MS: '60000' };
+      const noSample = { PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '60000' };
       const named = run(['--import', ESM_ENTRY, app], {
         ...noSample,
-        PHARGUS_OUTPUT: output,
-        PHARGUS_COMMIT: 'abcdef1',
+        PHARN_NODE_DIAGNOSTICS_OUTPUT: output,
+        PHARN_NODE_DIAGNOSTICS_COMMIT: 'abcdef1',
       });
       expect(named.status).toBe(1);
       expect(linesOf(readFileSync(output, 'utf8'))).toMatchObject([
@@ -188,7 +190,9 @@ throw new TypeError('early');
     'a file output receives the error line',
     () => {
       const output = join(dir, 'agent.ndjson');
-      const withAgent = run(['--import', ESM_ENTRY, THROWS], { PHARGUS_OUTPUT: output });
+      const withAgent = run(['--import', ESM_ENTRY, THROWS], {
+        PHARN_NODE_DIAGNOSTICS_OUTPUT: output,
+      });
       expect(withAgent.status).toBe(1);
       expect(withAgent.stdout).toBe('');
       expect(errorLines(readFileSync(output, 'utf8'))).toMatchObject([{ class: 'TypeError' }]);

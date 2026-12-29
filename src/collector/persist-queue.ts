@@ -76,7 +76,7 @@ export function createPersistQueue(options: PersistQueueOptions): PersistQueue {
       failing = true;
       process.emitWarning(
         `window persistence failed: ${error.message}; later failures are counted in persistence.failed until an append succeeds`,
-        'PhargusPersistenceWarning',
+        'PharnNodeDiagnosticsPersistenceWarning',
       );
     }
   }

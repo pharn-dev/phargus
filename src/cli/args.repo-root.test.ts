@@ -10,7 +10,7 @@ function serveOptions(argv: readonly string[], env: NodeJS.ProcessEnv = {}): Ser
   return parsed.options;
 }
 
-describe('phargus serve: --repo-root parsing', () => {
+describe('pharn-node-diagnostics serve: --repo-root parsing', () => {
   it('is off by default', () => {
     expect(serveOptions(['serve']).repoRoot).toBeUndefined();
   });
@@ -19,13 +19,17 @@ describe('phargus serve: --repo-root parsing', () => {
     expect(serveOptions(['serve', '--repo-root', 'app']).repoRoot).toBe(resolve('app'));
   });
 
-  it('falls back to a non-empty PHARGUS_REPO_ROOT, and the flag wins over it', () => {
-    expect(serveOptions(['serve'], { PHARGUS_REPO_ROOT: '/srv/app' }).repoRoot).toBe(
+  it('falls back to a non-empty PHARN_NODE_DIAGNOSTICS_REPO_ROOT, and the flag wins over it', () => {
+    expect(serveOptions(['serve'], { PHARN_NODE_DIAGNOSTICS_REPO_ROOT: '/srv/app' }).repoRoot).toBe(
       resolve('/srv/app'),
     );
-    expect(serveOptions(['serve'], { PHARGUS_REPO_ROOT: '' }).repoRoot).toBeUndefined();
     expect(
-      serveOptions(['serve', '--repo-root=/srv/flag'], { PHARGUS_REPO_ROOT: '/srv/env' }).repoRoot,
+      serveOptions(['serve'], { PHARN_NODE_DIAGNOSTICS_REPO_ROOT: '' }).repoRoot,
+    ).toBeUndefined();
+    expect(
+      serveOptions(['serve', '--repo-root=/srv/flag'], {
+        PHARN_NODE_DIAGNOSTICS_REPO_ROOT: '/srv/env',
+      }).repoRoot,
     ).toBe(resolve('/srv/flag'));
   });
 

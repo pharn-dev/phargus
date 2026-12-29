@@ -17,7 +17,7 @@ import type { PharnPayload, PharnPayloadV2 } from './payload.js';
 const KEY = ['test', 'key', 'version'].join('-');
 const COMMIT = '0123456789abcdef0123456789abcdef01234567';
 const T0 = Math.floor(Date.now() / 1000) * 1000 - 3_600_000;
-/** Versions no test process runs: Phargus needs Node.js 22.18 or later. */
+/** Versions no test process runs: Pharn Node Diagnostics needs Node.js 22.18 or later. */
 const APP_NODE = '18.19.1';
 const NEXT_APP_NODE = '20.11.0';
 
@@ -82,9 +82,9 @@ describe('both schema versions reach a local server from every sender', () => {
         sample(T0),
         errorLine(),
       ]);
-      vi.stubEnv('PHARGUS_PHARN_KEY', KEY);
-      vi.stubEnv('PHARGUS_PHARN_URL', intake.url);
-      vi.stubEnv('PHARGUS_PHARN_SCHEMA_VERSION', n === 1 ? undefined : '2');
+      vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', KEY);
+      vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_URL', intake.url);
+      vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION', n === 1 ? undefined : '2');
       vi.stubEnv('VERCEL_ENV', undefined);
       vi.stubEnv('NEXT_PHASE', undefined);
       reportNextError(new RangeError('x'), undefined, undefined, { root: repoRoot });
@@ -221,9 +221,9 @@ describe('the setting', () => {
     const told: string[] = [];
     reportNextError(new Error('x'), undefined, undefined, {
       env: {
-        PHARGUS_PHARN_KEY: KEY,
-        PHARGUS_PHARN_URL: intake.url,
-        PHARGUS_PHARN_SCHEMA_VERSION: 'v2',
+        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+        PHARN_NODE_DIAGNOSTICS_PHARN_URL: intake.url,
+        PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION: 'v2',
       },
       onError: (error) => told.push(error.message),
     });

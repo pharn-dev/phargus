@@ -20,9 +20,9 @@ export type Counts = {
   /** Rule runs that failed and windows no run saw; present only with `--rules`. */
   ruleFailed?: number;
   ruleSkippedWindows?: number;
-  /** Errors the pharn.dev link did not deliver; present only with `PHARGUS_PHARN_KEY`. */
+  /** Errors the pharn.dev link did not deliver; present only with `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`. */
   pharnDropped?: number;
-  /** Redacted error messages sent, and lost; present only with `PHARGUS_PHARN_MESSAGES` on. */
+  /** Redacted error messages sent, and lost; present only with `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` on. */
   messagesSent?: number;
   messagesDropped?: number;
   /** Windows and spans sent over OTLP, and lost (see `OpenedOtlp`); present only with OTLP on. */
@@ -30,15 +30,15 @@ export type Counts = {
   otlpDropped?: number;
 };
 
-/** True when `PHARGUS_DEBUG` is set to anything non-empty. */
+/** True when `PHARN_NODE_DIAGNOSTICS_DEBUG` is set to anything non-empty. */
 export function isDebug(env: NodeJS.ProcessEnv): boolean {
-  const value = env['PHARGUS_DEBUG'];
+  const value = env['PHARN_NODE_DIAGNOSTICS_DEBUG'];
   return value !== undefined && value !== '';
 }
 
-/** One `phargus: ...` diagnostic line on stderr. */
+/** One `pharn-node-diagnostics: ...` diagnostic line on stderr. */
 export function writeLine(text: string): void {
-  process.stderr.write(`phargus: ${text}\n`);
+  process.stderr.write(`pharn-node-diagnostics: ${text}\n`);
 }
 
 /** The `counts:` line; integers only, names fixed so a script can parse it. */

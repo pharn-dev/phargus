@@ -9,7 +9,7 @@ function serveOptions(argv: readonly string[], env: NodeJS.ProcessEnv = {}): Ser
   return parsed.options;
 }
 
-describe('phargus serve: --allowed-host parsing', () => {
+describe('pharn-node-diagnostics serve: --allowed-host parsing', () => {
   it('defaults to no extra hosts', () => {
     expect(serveOptions(['serve']).allowedHosts).toEqual([]);
   });
@@ -25,14 +25,14 @@ describe('phargus serve: --allowed-host parsing', () => {
           '--allowed-host',
           'proxy.example:8443',
         ],
-        { PHARGUS_TOKEN: 'a'.repeat(16) },
+        { PHARN_NODE_DIAGNOSTICS_TOKEN: 'a'.repeat(16) },
       ).allowedHosts,
     ).toEqual(['dash.example', '192.0.2.10', 'proxy.example:8443']);
   });
 
   it('works with a non-loopback --host and a token', () => {
     const options = serveOptions(['serve', '--host', '0.0.0.0', '--allowed-host', 'box.lan'], {
-      PHARGUS_TOKEN: 'a'.repeat(16),
+      PHARN_NODE_DIAGNOSTICS_TOKEN: 'a'.repeat(16),
     });
     expect(options.host).toBe('0.0.0.0');
     expect(options.allowedHosts).toEqual(['box.lan']);

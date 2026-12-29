@@ -1,4 +1,4 @@
-# Phargus QA Test Cases — 2026-10-18
+# Pharn Node Diagnostics QA Test Cases — 2026-10-18
 
 Scope: validate the repository's documented product behavior and CI/release gates at the current `HEAD` (`b038223`). Existing unit and integration tests are the primary executable cases; package-consumer, example, and long-running checks add system-level coverage.
 
@@ -15,7 +15,7 @@ Scope: validate the repository's documented product behavior and CI/release gate
 | QA-09 | Collector                 | Decoder bounds malformed/oversized input; valid records aggregate with integer counters; alerts, sinks, bounded queues, persistence and shutdown behave correctly.                    | Collector decoder/window/alert/sink/persistence tests              |
 | QA-10 | Analyzer                  | Heap analysis/diff and symbolization stay in bounded workers; timeouts, queue bounds, worker crashes/replacement and path confinement are handled.                                    | Analyzer worker-pool, timeout, containment and symbolization tests |
 | QA-11 | Dashboard/security        | Loopback and token-gated access, host/origin checks, login/session behavior, SSE replay/client bounds, trace waterfall and UI rendering work.                                         | Dashboard security, auth, SSE, UI and waterfall tests              |
-| QA-12 | CLI/end-to-end            | `phargus serve` handles stdin/file input, flags, token/host policy, useful errors and graceful termination.                                                                           | CLI integration tests plus example smoke runs                      |
+| QA-12 | CLI/end-to-end            | `pharn-node-diagnostics serve` handles stdin/file input, flags, token/host policy, useful errors and graceful termination.                                                            | CLI integration tests plus example smoke runs                      |
 | QA-13 | Plugin runner             | Rules execute in the isolated child with timeout/memory/result caps and bundled rules return expected findings.                                                                       | Plugin sandbox/rule library tests                                  |
 | QA-14 | OpenTelemetry             | Window metrics and spans serialize to OTLP JSON; batching, bounded loss, timeout, redirect handling and close are correct.                                                            | OTel unit/integration tests                                        |
 | QA-15 | Examples                  | Express and worker-pool examples run against the built package and exit cleanly with expected output.                                                                                 | Example smoke executions                                           |

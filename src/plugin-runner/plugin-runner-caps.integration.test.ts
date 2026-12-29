@@ -36,7 +36,7 @@ function failureOf(result: RuleRunResult): { code: string; message: string } {
 let dir: string;
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'phargus-plugin-caps-'));
+  dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-plugin-caps-'));
 });
 
 afterAll(async () => {
@@ -46,7 +46,7 @@ afterAll(async () => {
 // Default for the cases that spawn a child without their own timeout: a loaded machine can pass
 // vitest's 5 s default on process start-up alone.
 describe('plugin rule result caps (F-07)', { timeout: 30_000 }, () => {
-  it('rejects a rule returning 1M findings with PHARGUS_RULE_INVALID_RESULT and bounded host memory', async () => {
+  it('rejects a rule returning 1M findings with PHARN_NODE_DIAGNOSTICS_RULE_INVALID_RESULT and bounded host memory', async () => {
     const runner = createPluginRunner({ memoryLimitMb: 256, timeoutMs: 20_000 });
     try {
       // Warm the sandbox so the child's own start-up is not counted.

@@ -15,7 +15,7 @@ import { cleanup, cliEnv, repoRoot, tempDir } from '../../test/support.js';
 // red, naming each drifted name with its subpath and format, on a copy whose runtime exports drifted.
 
 /** The extra runtime export appended to the copy's ESM dashboard entry. */
-const EXTRA_NAME = 'phargusDriftExtra';
+const EXTRA_NAME = 'pharnNodeDiagnosticsDriftExtra';
 /** The runtime export the copy's CommonJS otel entry stops exporting. */
 const DROPPED_NAME = 'toOtlpTraces';
 
@@ -66,7 +66,7 @@ afterAll(cleanup);
  * gains EXTRA_NAME and the CommonJS otel entry stops exporting DROPPED_NAME.
  */
 function driftedCopy(): string {
-  const root = tempDir('phargus-check-exports-');
+  const root = tempDir('pharn-node-diagnostics-check-exports-');
   copyFileSync(join(repoRoot, 'package.json'), join(root, 'package.json'));
   mkdirSync(join(root, 'scripts'));
   copyFileSync(
@@ -110,21 +110,21 @@ describe('npm run check:exports', () => {
       const lines = driftLines(drifted.stderr);
 
       const addedLine = lines.find(
-        (l) => l.format === 'import' && l.specifier === '@pharn-dev/phargus/dashboard',
+        (l) => l.format === 'import' && l.specifier === 'pharn-node-diagnostics/dashboard',
       );
       expect(
         addedLine,
-        `no drift line for import @pharn-dev/phargus/dashboard in:\n${drifted.stderr}`,
+        `no drift line for import pharn-node-diagnostics/dashboard in:\n${drifted.stderr}`,
       ).toBeDefined();
       expect(addedLine?.added).toContain(EXTRA_NAME);
       expect(addedLine?.missing).toEqual([]);
 
       const missingLine = lines.find(
-        (l) => l.format === 'require' && l.specifier === '@pharn-dev/phargus/otel',
+        (l) => l.format === 'require' && l.specifier === 'pharn-node-diagnostics/otel',
       );
       expect(
         missingLine,
-        `no drift line for require @pharn-dev/phargus/otel in:\n${drifted.stderr}`,
+        `no drift line for require pharn-node-diagnostics/otel in:\n${drifted.stderr}`,
       ).toBeDefined();
       expect(missingLine?.missing).toContain(DROPPED_NAME);
       expect(missingLine?.added).toEqual([]);

@@ -94,7 +94,7 @@ async function deoptsShownFor(port: number, sseBody: string): Promise<string> {
 
 afterAll(cleanup, 60_000);
 
-describe('phargus serve with node --trace-deopt', () => {
+describe('pharn-node-diagnostics serve with node --trace-deopt', () => {
   it(
     'shows a deoptimized function in the windows and on the dashboard, and passes the lines through',
     async () => {
@@ -104,7 +104,7 @@ describe('phargus serve with node --trace-deopt', () => {
           process.execPath,
           ['--trace-deopt', '--import', pathToFileURL(AGENT_ENTRY).href, '-e', APP_SOURCE],
           {
-            cwd: tempDir('phargus-trace-deopt-app-'),
+            cwd: tempDir('pharn-node-diagnostics-trace-deopt-app-'),
             env: cliEnv(),
             stdio: ['pipe', 'pipe', 'pipe'],
           },

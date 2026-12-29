@@ -29,7 +29,7 @@ let dir = '';
 let counter = 0;
 
 beforeAll(() => {
-  dir = mkdtempSync(join(tmpdir(), 'phargus-release-consistency-'));
+  dir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-release-consistency-'));
 });
 
 afterAll(() => {

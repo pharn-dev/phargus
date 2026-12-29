@@ -20,8 +20,10 @@ type SymbolizeModule = {
 
 describe('symbolizer default roots: a source map outside the working directory is not read', () => {
   it('AC-2: leaves a frame unchanged when its built file is inside the working directory but its sourceMappingURL names a map outside, with no roots option', async () => {
-    const outside = await realpath(await mkdtemp(join(tmpdir(), 'phargus-default-roots-ac2-')));
-    const inside = await mkdtemp(join(process.cwd(), '.phargus-default-roots-ac2-'));
+    const outside = await realpath(
+      await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-default-roots-ac2-')),
+    );
+    const inside = await mkdtemp(join(process.cwd(), '.pharn-node-diagnostics-default-roots-ac2-'));
     try {
       const mapFile = join(outside, 'outside.js.map');
       // Two mapped lines, each with a segment at column 0, so the frame would resolve

@@ -37,30 +37,30 @@ const window: AggregatedWindow = {
 
 // [name, unit, asInt]
 const GAUGES: [string, string, string][] = [
-  ['phargus.event_loop.lag.max', 'ns', '5000000'],
-  ['phargus.event_loop.lag.p99', 'ns', '4000000'],
-  ['phargus.event_loop.lag.mean', 'ns', '2000000'],
-  ['phargus.event_loop.lag.min', 'ns', '1000000'],
-  ['phargus.event_loop.lag.p50', 'ns', '1500000'],
-  ['phargus.memory.heap_used.last', 'By', '1000'],
-  ['phargus.memory.heap_used.max', 'By', '2000'],
-  ['phargus.memory.rss.last', 'By', '3000'],
-  ['phargus.memory.rss.max', 'By', '4000'],
-  ['phargus.gc.pause.max', 'ns', '2000000'],
-  ['phargus.backpressure.stall.max', 'ns', '3000000'],
+  ['pharn_node_diagnostics.event_loop.lag.max', 'ns', '5000000'],
+  ['pharn_node_diagnostics.event_loop.lag.p99', 'ns', '4000000'],
+  ['pharn_node_diagnostics.event_loop.lag.mean', 'ns', '2000000'],
+  ['pharn_node_diagnostics.event_loop.lag.min', 'ns', '1000000'],
+  ['pharn_node_diagnostics.event_loop.lag.p50', 'ns', '1500000'],
+  ['pharn_node_diagnostics.memory.heap_used.last', 'By', '1000'],
+  ['pharn_node_diagnostics.memory.heap_used.max', 'By', '2000'],
+  ['pharn_node_diagnostics.memory.rss.last', 'By', '3000'],
+  ['pharn_node_diagnostics.memory.rss.max', 'By', '4000'],
+  ['pharn_node_diagnostics.gc.pause.max', 'ns', '2000000'],
+  ['pharn_node_diagnostics.backpressure.stall.max', 'ns', '3000000'],
 ];
 
 const SUMS: [string, string, string][] = [
-  ['phargus.gc.count', '{collection}', '3'],
-  ['phargus.gc.kinds.minor', '{collection}', '2'],
-  ['phargus.gc.kinds.major', '{collection}', '1'],
-  ['phargus.gc.kinds.incremental', '{collection}', '0'],
-  ['phargus.gc.kinds.weakcb', '{collection}', '0'],
-  ['phargus.gc.pause.total', 'ns', '4500000'],
-  ['phargus.backpressure.events', '{event}', '5'],
-  ['phargus.backpressure.stall.total', 'ns', '7000000'],
-  ['phargus.window.samples', '{sample}', '10'],
-  ['phargus.window.late_samples', '{sample}', '2'],
+  ['pharn_node_diagnostics.gc.count', '{collection}', '3'],
+  ['pharn_node_diagnostics.gc.kinds.minor', '{collection}', '2'],
+  ['pharn_node_diagnostics.gc.kinds.major', '{collection}', '1'],
+  ['pharn_node_diagnostics.gc.kinds.incremental', '{collection}', '0'],
+  ['pharn_node_diagnostics.gc.kinds.weakcb', '{collection}', '0'],
+  ['pharn_node_diagnostics.gc.pause.total', 'ns', '4500000'],
+  ['pharn_node_diagnostics.backpressure.events', '{event}', '5'],
+  ['pharn_node_diagnostics.backpressure.stall.total', 'ns', '7000000'],
+  ['pharn_node_diagnostics.window.samples', '{sample}', '10'],
+  ['pharn_node_diagnostics.window.late_samples', '{sample}', '2'],
 ];
 
 describe('otel missing metrics — AC-1', () => {

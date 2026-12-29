@@ -31,7 +31,7 @@ function mapBody(source: string): string {
 
 /** A `.next` directory shaped like a Turbopack build: one page trace and the instrumentation's. */
 function nextBuild(): string {
-  const dist = join(tempDir('phargus-next-maps-'), '.next');
+  const dist = join(tempDir('pharn-node-diagnostics-next-maps-'), '.next');
   const server = join(dist, 'server');
   write(join(server, 'app', 'boom', 'page.js'), '//# sourceMappingURL=page.js.map\n');
   write(join(server, 'app', 'boom', 'page.js.map'), mapBody('../../../../app/boom/page.tsx'));
@@ -153,7 +153,7 @@ describe('addNextServerSourceMapsToTraces', () => {
   });
 
   it('fails the build on a directory that is not a Next.js build or a file that is not a trace', async () => {
-    const empty = tempDir('phargus-next-maps-empty-');
+    const empty = tempDir('pharn-node-diagnostics-next-maps-empty-');
     await expect(addNextServerSourceMapsToTraces(empty)).rejects.toThrow(/server/);
 
     const dist = nextBuild();

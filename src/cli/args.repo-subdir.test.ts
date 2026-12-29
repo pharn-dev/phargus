@@ -10,14 +10,14 @@ function serveOptions(argv: readonly string[], env: NodeJS.ProcessEnv = {}): Ser
   return parsed.options;
 }
 
-describe('phargus serve: --repo-subdir parsing (CORE-1148)', () => {
-  const env = { PHARGUS_REPO_SUBDIR: 'apps/env' };
+describe('pharn-node-diagnostics serve: --repo-subdir parsing (CORE-1148)', () => {
+  const env = { PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR: 'apps/env' };
 
   it('is off by default', () => {
     expect(serveOptions(['serve']).repoSubdir).toBeUndefined();
   });
 
-  it('falls back to PHARGUS_REPO_SUBDIR, and the flag wins over it', () => {
+  it('falls back to PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR, and the flag wins over it', () => {
     expect(serveOptions(['serve'], env).repoSubdir).toBe('apps/env');
     expect(serveOptions(['serve', '--repo-subdir', 'apps/web'], env).repoSubdir).toBe('apps/web');
   });
@@ -32,6 +32,6 @@ describe('phargus serve: --repo-subdir parsing (CORE-1148)', () => {
 
   it('is in the usage text, flag and variable', () => {
     expect(USAGE).toMatch(/^ {2}--repo-subdir <dir> /m);
-    expect(USAGE).toMatch(/^ {2}PHARGUS_REPO_SUBDIR /m);
+    expect(USAGE).toMatch(/^ {2}PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR$/m);
   });
 });

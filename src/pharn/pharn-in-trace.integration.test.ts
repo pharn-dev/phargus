@@ -14,7 +14,7 @@ let intake: Intake;
 
 beforeEach(async () => {
   // The marks a key and a reporter leave on the process (`pharn-key.ts`, `in-process.ts`).
-  Reflect.deleteProperty(globalThis, Symbol.for('phargus.pharn.inProcess'));
+  Reflect.deleteProperty(globalThis, Symbol.for('pharn-node-diagnostics.pharn.inProcess'));
   intake = await startIntake();
   enable();
   drainSpans();
@@ -24,8 +24,8 @@ afterEach(async () => {
   disable();
   drainSpans();
   await intake.close();
-  Reflect.deleteProperty(globalThis, Symbol.for('phargus.pharn.inProcess'));
-  Reflect.deleteProperty(globalThis, Symbol.for('phargus.pharnKey'));
+  Reflect.deleteProperty(globalThis, Symbol.for('pharn-node-diagnostics.pharn.inProcess'));
+  Reflect.deleteProperty(globalThis, Symbol.for('pharn-node-diagnostics.pharnKey'));
 });
 
 describe('a pharn.dev send inside a trace', () => {

@@ -122,7 +122,7 @@ export function portableExecArgv(argv: readonly string[]): string[] {
 }
 
 /**
- * The `execArgv` for a thread of Phargus's own that lives as long as the process
+ * The `execArgv` for a thread of Pharn Node Diagnostics' own that lives as long as the process
  * (`src/observatory`): the portable flags without the preloads, which would run the app's setup code
  * a second time there. The permission flags stay, because an explicit list without them would drop
  * the permission model in the thread.

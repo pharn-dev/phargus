@@ -1,20 +1,20 @@
 # fastify-app example
 
-A Fastify app with `phargusPlugin` from `@pharn-dev/phargus/fastify`: a route that throws is recorded
+A Fastify app with `pharnNodeDiagnosticsPlugin` from `pharn-node-diagnostics/fastify`: a route that throws is recorded
 as an `error` line with origin `handled` and the trace id of its request, next to the 500 span, and
 both carry the route's template.
 
 ```js
-import '@pharn-dev/phargus/agent'; // first, so the agent is running
-import { phargusPlugin } from '@pharn-dev/phargus/fastify';
+import 'pharn-node-diagnostics/agent'; // first, so the agent is running
+import { pharnNodeDiagnosticsPlugin } from 'pharn-node-diagnostics/fastify';
 import fastify from 'fastify';
 
 const app = fastify();
-app.register(phargusPlugin); // before your hooks, routes and other plugins
+app.register(pharnNodeDiagnosticsPlugin); // before your hooks, routes and other plugins
 ```
 
 The example has no `package.json` of its own: Fastify is a dev dependency of this repository. What the
-plugin records is in [`docs/API.md`](../../docs/API.md#pharn-devphargusfastify).
+plugin records is in [`docs/API.md`](../../docs/API.md#pharn-node-diagnosticsfastify).
 
 ## Run it
 

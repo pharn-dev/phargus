@@ -42,7 +42,7 @@ const GOOD = { version: 3, sources: ['src/app.ts'], names: [], mappings: 'AAAA' 
 let dir: string;
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'phargus-symbolize-worker-'));
+  dir = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-symbolize-worker-'));
   await import('./workers/symbolize.worker.js');
 });
 

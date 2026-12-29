@@ -1,22 +1,22 @@
 // Soak target: the analysis side. Started by bench/soak.mjs with --expose-gc; reads the agent's
 // NDJSON on stdin into a collector and, for the whole run, keeps every other module busy:
-//   - @pharn-dev/phargus/dashboard serves the collector; the harness churns SSE clients against it;
-//   - @pharn-dev/phargus/otel exporters flood a dead endpoint (bounded queues must drop, not grow);
-//   - @pharn-dev/phargus/analyzer symbolizes on a persistent pool and on a fresh pool per call (worker churn);
-//   - @pharn-dev/phargus/plugin-runner runs the built-in rules, plus a rule that times out (sandbox respawn).
+//   - pharn-node-diagnostics/dashboard serves the collector; the harness churns SSE clients against it;
+//   - pharn-node-diagnostics/otel exporters flood a dead endpoint (bounded queues must drop, not grow);
+//   - pharn-node-diagnostics/analyzer symbolizes on a persistent pool and on a fresh pool per call (worker churn);
+//   - pharn-node-diagnostics/plugin-runner runs the built-in rules, plus a rule that times out (sandbox respawn).
 import { once } from 'node:events';
 import http from 'node:http';
-import { createSymbolizationPool, symbolizeStackFrames } from '@pharn-dev/phargus/analyzer';
-import { createCollector } from '@pharn-dev/phargus/collector';
-import { createDashboardServer } from '@pharn-dev/phargus/dashboard';
-import { createOtlpMetricsExporter, createOtlpTraceExporter } from '@pharn-dev/phargus/otel';
+import { createSymbolizationPool, symbolizeStackFrames } from 'pharn-node-diagnostics/analyzer';
+import { createCollector } from 'pharn-node-diagnostics/collector';
+import { createDashboardServer } from 'pharn-node-diagnostics/dashboard';
+import { createOtlpMetricsExporter, createOtlpTraceExporter } from 'pharn-node-diagnostics/otel';
 import {
   createPluginRunner,
   eventLoopLagRule,
   gcPauseShareRule,
   heapGrowthRule,
   runRules,
-} from '@pharn-dev/phargus/plugin-runner';
+} from 'pharn-node-diagnostics/plugin-runner';
 import { describe, sleep } from './common.mjs';
 import { die, send, serve } from './ipc.mjs';
 import { heapAfterGc, resourceSnapshot, trackWorkers } from './resources.mjs';
@@ -151,7 +151,7 @@ async function main() {
     }
   }, FLOOD_EVERY_MS);
 
-  const frames = [{ url: import.meta.resolve('@pharn-dev/phargus/agent'), line: 1, column: 1 }];
+  const frames = [{ url: import.meta.resolve('pharn-node-diagnostics/agent'), line: 1, column: 1 }];
   const pool = createSymbolizationPool({ size: 2 });
   const symbolizer = repeat(SYMBOLIZE_EVERY_MS, async (tick) => {
     try {

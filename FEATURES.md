@@ -1,4 +1,4 @@
-# Phargus — Feature List
+# Pharn Node Diagnostics — Feature List
 
 **Everything in this document is in scope.** We build the full version; nothing is deferred to
 "later". The markers record what the code on `main` does today, so a reader can tell a built
@@ -14,28 +14,28 @@ Status legend:
 
 ## 1. Installation & integration
 
-- ✅ One-line injection: `require('@pharn-dev/phargus/agent')` / `import '@pharn-dev/phargus/agent'`.
-- ✅ Preload via `node --require @pharn-dev/phargus/agent app.js` or `node --import @pharn-dev/phargus/agent app.mjs` (no
+- ✅ One-line injection: `require('pharn-node-diagnostics/agent')` / `import 'pharn-node-diagnostics/agent'`.
+- ✅ Preload via `node --require pharn-node-diagnostics/agent app.js` or `node --import pharn-node-diagnostics/agent app.mjs` (no
   source edit needed).
 - ✅ Zero external dependencies in the agent (Node core only; enforced by ESLint).
 - ✅ Dual package: ESM + CJS, twelve subpath exports.
-- ✅ Config via env vars (`PHARGUS_OUTPUT`, `PHARGUS_OUTPUT_MAX_BYTES`, `PHARGUS_INTERVAL_MS`,
-  `PHARGUS_QUEUE_BOUND`, `PHARGUS_SPAN_BUFFER`, `PHARGUS_ERROR_MESSAGES`, `PHARGUS_SPANS_WITH_OTEL`, `PHARGUS_TRACEPARENT_HOSTS`, `PHARGUS_OUTBOUND_TARGETS`, `PHARGUS_ENABLED`) + `phargus.config.json`, or one explicit `.json` file pinned with `PHARGUS_CONFIG`. A config file is parsed, never executed: a `phargus.config.js` is not read and gets one warning. Unknown `PHARGUS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARGUS_TOKEN`, `PHARGUS_REPO_ROOT`, `PHARGUS_REPO_SUBDIR`, `PHARGUS_OBSERVATORY`, `PHARGUS_OBSERVATORY_URL`, `PHARGUS_DEBUG`, `PHARGUS_PHARN_KEY`, `PHARGUS_PHARN_URL`, `PHARGUS_PHARN_SCHEMA_VERSION`, `PHARGUS_PHARN_MESSAGES` and `PHARGUS_PHARN_CONTENT_URL` are ignored silently; `PHARGUS_PHARN_PREVIEW_KEY` is not).
-- ✅ A file output has a size bound (`PHARGUS_OUTPUT_MAX_BYTES`, default 64 MiB, `0` = none): at
+- ✅ Config via env vars (`PHARN_NODE_DIAGNOSTICS_OUTPUT`, `PHARN_NODE_DIAGNOSTICS_OUTPUT_MAX_BYTES`, `PHARN_NODE_DIAGNOSTICS_INTERVAL_MS`,
+  `PHARN_NODE_DIAGNOSTICS_QUEUE_BOUND`, `PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER`, `PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES`, `PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL`, `PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS`, `PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS`, `PHARN_NODE_DIAGNOSTICS_ENABLED`) + `pharn-node-diagnostics.config.json`, or one explicit `.json` file pinned with `PHARN_NODE_DIAGNOSTICS_CONFIG`. A config file is parsed, never executed: a `pharn-node-diagnostics.config.js` is not read and gets one warning. Unknown `PHARN_NODE_DIAGNOSTICS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARN_NODE_DIAGNOSTICS_TOKEN`, `PHARN_NODE_DIAGNOSTICS_REPO_ROOT`, `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR`, `PHARN_NODE_DIAGNOSTICS_OBSERVATORY`, `PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL`, `PHARN_NODE_DIAGNOSTICS_DEBUG`, `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`, `PHARN_NODE_DIAGNOSTICS_PHARN_URL`, `PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION`, `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` and `PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL` are ignored silently; `PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY` is not).
+- ✅ A file output has a size bound (`PHARN_NODE_DIAGNOSTICS_OUTPUT_MAX_BYTES`, default 64 MiB, `0` = none): at
   the bound it is renamed to `<file>.1` and a new `0600` file is started, so at most twice the
   bound is on disk.
 - ✅ Tracing can be reduced or switched off without switching the samplers off:
-  `PHARGUS_SPAN_BUFFER` (config key `spanBuffer`, 0 to 65536, default 1024) is the number of spans
-  kept per sampling interval, and `PHARGUS_SPAN_BUFFER=0` turns HTTP tracing off (no `emit` wrap,
+  `PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER` (config key `spanBuffer`, 0 to 65536, default 1024) is the number of spans
+  kept per sampling interval, and `PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=0` turns HTTP tracing off (no `emit` wrap,
   no `AsyncLocalStorage`; `currentTraceId()` is `undefined` unless an OpenTelemetry span is active;
   only the request counter stays subscribed).
   The variable is read before anything is patched; `spanBuffer: 0` in a config file switches
   tracing off once the file is read. Measured costs: `docs/LIMITS.md` §1.
 - ✅ Runs next to an OpenTelemetry SDK in the same process (CORE-1133), detected through the global of
   `@opentelemetry/api`, with no import: errors and `currentTraceId()` use the active OpenTelemetry
-  span's trace id, and Phargus writes no request spans while a tracer provider is registered, which one
-  warning on stderr says. `PHARGUS_SPANS_WITH_OTEL=1` (config key `spansWithOtel`) writes them anyway.
-- ✅ Each process names the commit it runs: the agent reads `PHARGUS_COMMIT` once at start, or
+  span's trace id, and Pharn Node Diagnostics writes no request spans while a tracer provider is registered, which one
+  warning on stderr says. `PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL=1` (config key `spansWithOtel`) writes them anyway.
+- ✅ Each process names the commit it runs: the agent reads `PHARN_NODE_DIAGNOSTICS_COMMIT` once at start, or
   else the revision in `OTEL_RESOURCE_ATTRIBUTES` (`vcs.ref.head.revision`) when it is a commit, or
   else the first of `VERCEL_GIT_COMMIT_SHA`, `RENDER_GIT_COMMIT`, `RAILWAY_GIT_COMMIT_SHA`,
   `HEROKU_BUILD_COMMIT` and `HEROKU_SLUG_COMMIT` that is set. A value must be 7 to 40 hexadecimal
@@ -47,14 +47,14 @@ Status legend:
   The collector attaches the commit to every window, span and error of that process, the dashboard header
   shows the short sha (or that the commit is unknown), and the OTLP resource carries it as
   `vcs.ref.head.revision`.
-- ✅ CLI: `phargus serve` reads the agent's NDJSON from stdin or a file and serves the dashboard,
-  so `node --import @pharn-dev/phargus/agent app.mjs | npx phargus serve` is the whole setup.
+- ✅ CLI: `pharn-node-diagnostics serve` reads the agent's NDJSON from stdin or a file and serves the dashboard,
+  so `node --import pharn-node-diagnostics/agent app.mjs | npx pharn-node-diagnostics serve` is the whole setup.
   Loopback by default; a non-loopback `--host` requires a token. ESM-only, not an `exports` subpath.
 - 🟡 Works the same locally and in production. The agent does; the dashboard needs a collector
-  process (`phargus serve`, or one you wire yourself as in `examples/express-app`), and the
+  process (`pharn-node-diagnostics serve`, or one you wire yourself as in `examples/express-app`), and the
   default output is the app's stdout. Sending errors to pharn.dev needs neither: see
-  `@pharn-dev/phargus/observatory` in §4.
-- ✅ Published to npm: `@pharn-dev/phargus` (first release 0.1.0 on 2026-10-12; `CHANGELOG.md` lists every release). Changes on `main` since the latest release are under `Unreleased` in `CHANGELOG.md`; build from source to get them before the next release.
+  `pharn-node-diagnostics/observatory` in §4.
+- ✅ Published to npm: `pharn-node-diagnostics` (under this name from 0.9.0; the first release, 0.1.0 on 2026-10-12, had another name; `CHANGELOG.md` lists every version). Changes on `main` since the latest release are under `Unreleased` in `CHANGELOG.md`; build from source to get them before the next release.
 
 ## 2. Runtime metrics (the headline diagnostics)
 
@@ -88,14 +88,14 @@ Status legend:
 - ✅ Outgoing HTTP requests (CORE-1134): each one the app sends with `node:http`, `node:https`, `fetch` or
   `undici` while it serves a request gets a client span under that request's span, with method, status
   and the time to the response headers. The host and the path (no query) are recorded only with
-  `PHARGUS_OUTBOUND_TARGETS=1`. `PHARGUS_TRACEPARENT_HOSTS` names the hosts whose requests carry a W3C
+  `PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS=1`. `PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS` names the hosts whose requests carry a W3C
   `traceparent`, so that one trace covers both services; by default none does. Not covered: HTTP/2,
   gRPC and upgrades (`docs/LIMITS.md` §3).
-- 🟡 Route templates: with the middlewares of `@pharn-dev/phargus/express` or the plugin of
-  `@pharn-dev/phargus/fastify`, a request's span and error lines carry `route` when a route had
+- 🟡 Route templates: with the middlewares of `pharn-node-diagnostics/express` or the plugin of
+  `pharn-node-diagnostics/fastify`, a request's span and error lines carry `route` when a route had
   matched by the time the line is written: its pattern as the app declares it (`/users/:id`), not the
   path of the request. The commit comparison (§4), the dashboard and the OTLP `metadata` profile use
-  it. With `@pharn-dev/phargus/hono` and `@pharn-dev/phargus/nestjs`, and on Next.js with `reportNextError` (`/blog/[slug]`,
+  it. With `pharn-node-diagnostics/hono` and `pharn-node-diagnostics/nestjs`, and on Next.js with `reportNextError` (`/blog/[slug]`,
   CORE-1151), only failed requests carry it. Missing: the mount path of a mounted Express router, the
   successful requests of Hono and Next.js, and other frameworks.
 - ✅ Request counter: every sample line carries `requests`, the HTTP requests received since the
@@ -108,7 +108,7 @@ Status legend:
   progress, a timestamp), synchronously, before the process exits. The agent listens on
   `uncaughtExceptionMonitor` only, so whether the process dies, its exit code and its stderr are
   what they are without the agent. An error that ends a worker thread is written the same way, by the
-  main thread, through an `events.errorMonitor` listener on the worker (CORE-1127). No message unless `PHARGUS_ERROR_MESSAGES=1`. Collector windows
+  main thread, through an `events.errorMonitor` listener on the worker (CORE-1127). No message unless `PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES=1`. Collector windows
   count the error lines they receive and list the first 10; the dashboard lists them.
 - ✅ Error signatures that survive a deploy: each error a window lists, uncaught or handled, carries a versioned
   `signature` (`v1:` + SHA-256) of its class and the source file and function of its 3 innermost
@@ -117,24 +117,24 @@ Status legend:
   in-app frames it falls back to file basenames. `errorSignature` and `groupErrors` (count,
   first and last seen per signature) are collector exports. The dashboard does not show it yet.
 - ✅ Error frames name the source file and line: a collector with a repository root
-  (`phargus serve --repo-root`, or `symbolizeErrorFrames` with the analyzer's
+  (`pharn-node-diagnostics serve --repo-root`, or `symbolizeErrorFrames` with the analyzer's
   `createErrorFrameSymbolizer`) maps every frame through source maps on a Worker Thread, off its
   stream pipeline, and marks it `inApp` with a repository-relative `path`, or `unmapped` at its
   built position. Not done in the agent, so it stays cheap. On a serverless function the analyzer's
   `mapErrorFramesInProcess` maps them in the function's own process; for Next.js,
   `addNextServerSourceMapsToTraces` in `next.config` ships the server chunk maps (without
   `sourcesContent`) with the function, checked on a Vercel preview (`docs/LIMITS.md` section 8).
-  For an app in a folder of a monorepo, `PHARGUS_REPO_SUBDIR` (or `phargus serve --repo-subdir`)
-  puts that folder before every in-app `path`, in `phargus serve`, in the observatory entry and in
+  For an app in a folder of a monorepo, `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR` (or `pharn-node-diagnostics serve --repo-subdir`)
+  puts that folder before every in-app `path`, in `pharn-node-diagnostics serve`, in the observatory entry and in
   `reportNextError`, `reportError` and `wrapHandler`.
-- ✅ Handled errors: `captureError(error)`, exported from `@pharn-dev/phargus/agent`, writes the same
+- ✅ Handled errors: `captureError(error)`, exported from `pharn-node-diagnostics/agent`, writes the same
   `error` line with origin `handled` and the trace id of the request in progress. It accepts any
   value, never throws, is a no-op while the agent is not running, queues the line without waiting on
   the output, writes the same error object once per request or `runWithTrace` call, and
   writes at most 10 lines a second (the rest counted in `dropped.errors`). For Express,
-  `@pharn-dev/phargus/express` ships the error middleware; for Fastify, `@pharn-dev/phargus/fastify`
-  ships a plugin; for Hono on Node.js, `@pharn-dev/phargus/hono` ships a handler for `app.onError`;
-  for NestJS, `@pharn-dev/phargus/nestjs` wraps an exception filter;
+  `pharn-node-diagnostics/express` ships the error middleware; for Fastify, `pharn-node-diagnostics/fastify`
+  ships a plugin; for Hono on Node.js, `pharn-node-diagnostics/hono` ships a handler for `app.onError`;
+  for NestJS, `pharn-node-diagnostics/nestjs` wraps an exception filter;
   `docs/API.md` has a recipe for a Next.js `onRequestError` (with `reportNextError`). Each but Hono and NestJS has an example under
   `examples/`. The Express, Fastify, Hono and NestJS integrations leave out an error whose `statusCode` or
   `status` is 400 to 499; `reportNextError` does not. The dashboard lists handled errors with their origin.
@@ -147,8 +147,8 @@ Status legend:
 - ✅ Heap-snapshot summaries and diffing in the analyzer worker pool, with an input size cap; the
   task timeout scales with the snapshot size unless the caller sets one.
 - ✅ Allocation sampling profiler capture (`sampleAllocations`, library API).
-- ✅ Deoptimization detection: `phargus serve` reads the bailout lines V8 prints when the app runs with
-  `node --trace-deopt` (you add the flag; Phargus never sets it). Each window's `deopts` holds the
+- ✅ Deoptimization detection: `pharn-node-diagnostics serve` reads the bailout lines V8 prints when the app runs with
+  `node --trace-deopt` (you add the flag; Pharn Node Diagnostics never sets it). Each window's `deopts` holds the
   number of bailouts and the top 5 functions with a count and the latest reason, of at most 64
   tracked; `dropped` counts the bailouts credited to no function. Library users turn it on with
   `createNdjsonDecoder({ deopts: true })` or feed the parser (`createDeoptParser`) themselves. It is
@@ -172,17 +172,17 @@ Status legend:
   windows the collector keeps, and says `regression`, `no-regression` or `not-enough-data` (under 20
   windows per commit), advisory. It compares request time the same way for each route template the
   spans carry (§2), from the medians each window keeps in `routes` (at most 64 templates per window);
-  requests without a template are not compared. `phargus serve` needs `--persist` (or
-  `PHARGUS_PERSIST`) to still have the previous commit's windows after a restart.
+  requests without a template are not compared. `pharn-node-diagnostics serve` needs `--persist` (or
+  `PHARN_NODE_DIAGNOSTICS_PERSIST`) to still have the previous commit's windows after a restart.
 - ✅ Shared-stdout tolerance: `createNdjsonDecoder` (bounded line memory) and the collector's record
   guard skip, and count, lines and records that are not agent data instead of failing.
 - ✅ OpenTelemetry export of windows (metrics) and spans (traces) as OTLP/HTTP JSON, in
-  `@pharn-dev/phargus/otel`, outside the agent core. Batched sends, a bounded drop-oldest queue with
+  `pharn-node-diagnostics/otel`, outside the agent core. Batched sends, a bounded drop-oldest queue with
   counted and reported loss, timeouts, no redirects, bounded `close()`. Bodies are gzipped for
   pharn.dev by default, and elsewhere with `compression: 'gzip'` or `OTEL_EXPORTER_OTLP_COMPRESSION`.
-- ✅ OTLP from the command line (CORE-1128): `phargus serve --otlp-endpoint <url>` (or
+- ✅ OTLP from the command line (CORE-1128): `pharn-node-diagnostics serve --otlp-endpoint <url>` (or
   `OTEL_EXPORTER_OTLP_ENDPOINT`, with `OTEL_EXPORTER_OTLP_HEADERS`) sends windows and spans to a backend,
-  and `--otlp-observatory` (or `PHARGUS_OBSERVATORY=1`) with `PHARGUS_PHARN_KEY` sends them to pharn.dev in
+  and `--otlp-observatory` (or `PHARN_NODE_DIAGNOSTICS_OBSERVATORY=1`) with `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` sends them to pharn.dev in
   the `metadata` profile; the key alone does not. The pharn.dev address is provisional until its OTLP
   intake exists. `--otlp-endpoint` next to the opt-in is a usage error.
   `otlp.sent` and `otlp.dropped` are on the `counts:` line.
@@ -201,24 +201,24 @@ Status legend:
   Forced, whatever the endpoint, once the process has a pharn.dev key, in the environment or passed in
   code. A test plants secrets, emails, tokens and paths in requests, a declared route and errors and
   finds none in any OTLP or pharn.dev body.
-- ✅ The pharn.dev link inside a server's process: `node --import @pharn-dev/phargus/observatory` with
-  `PHARGUS_PHARN_KEY` runs the agent, and the collector and exporter in one worker thread, with no pipe,
+- ✅ The pharn.dev link inside a server's process: `node --import pharn-node-diagnostics/observatory` with
+  `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` runs the agent, and the collector and exporter in one worker thread, with no pipe,
   no second process and nothing on stdout. Error frames are mapped with the source maps next to the
   built files, and the last errors are sent before the process exits, for at most 2 seconds. Without a
   key it starts nothing.
-- ✅ Optional link to pharn.dev, in `@pharn-dev/phargus/pharn`, outside the agent core: off until a
-  key is set (`phargus serve` reads `PHARGUS_PHARN_KEY`), it groups each 10 s interval's errors by
+- ✅ Optional link to pharn.dev, in `pharn-node-diagnostics/pharn`, outside the agent core: off until a
+  key is set (`pharn-node-diagnostics serve` reads `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`), it groups each 10 s interval's errors by
   signature and sends one request with, per group, class, code, origin, frames (repository-relative
   path, line, column, function; function name only for a frame that is not in-app), commit, count,
   first and last seen, and the Node.js version, built from an allow-list and checked against
   `docs/schema/production-errors.v1.json` (or, when set, version 2, which adds a batch id and the
-  Phargus version and names the app's own Node.js version). Each request also says, per commit, how many requests
+  Pharn Node Diagnostics version and names the app's own Node.js version). Each request also says, per commit, how many requests
   the commit served, from the agent's request counter (CORE-1147; from an older agent, its spans, a
   lower bound when it dropped any), so a commit with requests and no errors is reported too
   (CORE-527). Never messages, stack text, request paths or absolute
   paths. HTTPS only, no redirects, a bounded queue with retries and backoff, a 5-minute pause after
   a 401, and `pharn.dropped` on the `counts:` line. A key with neither `--repo-root` nor
-  `PHARGUS_REPO_ROOT` gives one warning at start, and `noInAppFrames` counts the accepted requests
+  `PHARN_NODE_DIAGNOSTICS_REPO_ROOT` gives one warning at start, and `noInAppFrames` counts the accepted requests
   that carried errors but no in-app frame. The payload builder and a one-request sender are
   exported for an in-process reporter, and `reportNextError` is that reporter for Next.js
   `onRequestError` on a serverless function: an error leaves at once and its repeats within a
@@ -237,8 +237,8 @@ Status legend:
   reports the error it throws, and `reportError(error)` reports one the handler caught; the request is
   waited for before the handler returns, by the wrapper where there is one, since the instance is
   frozen then (CORE-1152). It was tested against a local intake, not on AWS.
-- ✅ Redacted error messages, off by default: with `PHARGUS_PHARN_MESSAGES=1`, a key and
-  `PHARGUS_PHARN_CONTENT_URL`, and the app run with `PHARGUS_ERROR_MESSAGES=1`, `phargus serve` sends
+- ✅ Redacted error messages, off by default: with `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES=1`, a key and
+  `PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL`, and the app run with `PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES=1`, `pharn-node-diagnostics serve` sends
   the first message of each error group in each 10 s window to that address, as OTLP log records with
   the group's signature and commit. Known secrets, labelled values and long numbers are masked, and most
   other identifiers become HMAC ids. Some stay readable, such as a user name of plain letters:
@@ -247,7 +247,7 @@ Status legend:
 ## 5. Dashboard
 
 - ✅ Lightweight UI: vanilla JS, no framework, no bundler. Started from the command line with
-  `phargus serve`, or from code with `createDashboardServer`.
+  `pharn-node-diagnostics serve`, or from code with `createDashboardServer`.
 - ✅ Live updates over SSE (Server-Sent Events), bounded per client.
 - ✅ Views for event loop lag, memory, GC, backpressure, uncaught errors, alerts, deoptimizations and traces. The Backpressure view
   shows the latest window's stall count, total and maximum stall, and its top 5 call sites.
@@ -274,7 +274,7 @@ Status legend:
 ## 6. Custom diagnostic rules (plugin runner)
 
 - ✅ User-supplied rules, e.g. "flag an event loop lag over 50 ms for 3 windows in a row".
-  `phargus serve --rules <file>` (repeatable; a `.js` rule, or a `.json` file that sets up bundled
+  `pharn-node-diagnostics serve --rules <file>` (repeatable; a `.js` rule, or a `.json` file that sets up bundled
   rules) runs them each time a window closes, over the newest 300 windows, and raises new findings
   as `kind: 'rule'` alerts on stderr, on the dashboard and, through the collector's `rules` option,
   in every sink. Rules never hold back the windows; one that fails 3 times in a row is turned off.
@@ -286,7 +286,7 @@ Status legend:
 - 🟡 Node Permission Model. The agent runs under `--permission` with file system grants only, except
   `sampleAllocations`, which uses `node:inspector` and is refused unless your Node release offers
   `--allow-inspector` and you pass it (no Node 22 release does). The sandbox child inherits the
-  host's permission flags. Phargus does not turn the permission model
+  host's permission flags. Pharn Node Diagnostics does not turn the permission model
   on for you; you start Node with it. See `docs/PERMISSIONS.md`.
 
 ## 7. Analysis (Worker Threads)
@@ -301,13 +301,13 @@ Status legend:
 - ✅ Window-based alerts emitted from the pipeline.
 - ✅ Alert thresholds configurable per metric (`>` or `>=`, optionally for N consecutive,
   adjacent windows; no hysteresis, see `docs/LIMITS.md` §3).
-- ✅ Alerts from the command line: `phargus serve --alert '<metric><op><threshold>[:<windows>]'`
+- ✅ Alerts from the command line: `pharn-node-diagnostics serve --alert '<metric><op><threshold>[:<windows>]'`
   (repeatable; the rule id is the flag text) prints one stderr line when a rule fires and one when
   it resolves, and the dashboard's Alerts panel shows them. The threshold takes `ms` or `s` for
   time metrics and `MiB` or `GiB` for memory metrics. For example
   `--alert 'eventLoop.p99>50ms:3'` or `--alert 'memory.rssLast>=512MiB'`. No sink flags: use the
   collector API for stdout, file or webhook sinks.
-- ✅ Alerts from your own rules: `phargus serve --rules <file>` (§6).
+- ✅ Alerts from your own rules: `pharn-node-diagnostics serve --rules <file>` (§6).
 - ✅ Alert sinks: stdout / file / webhook. Webhook uses Node core `fetch` only, never follows
   redirects, and has a bounded `close()`. Its optional `headers` (for example
   `{ authorization: 'Bearer …' }`) go on every request; they are checked when the sink is created,
@@ -331,7 +331,7 @@ Status legend:
 ## 10. Examples (ship with the repo)
 
 - ✅ `examples/express-app` — agent in the app, collector and dashboard in a second process.
-- ✅ `examples/fastify-app` — a Fastify app with the plugin of `@pharn-dev/phargus/fastify`.
+- ✅ `examples/fastify-app` — a Fastify app with the plugin of `pharn-node-diagnostics/fastify`.
 - ✅ `examples/nextjs-app` — a Next.js `onRequestError` hook with `reportNextError`, on a server and, in
   `serverless/`, on a serverless function.
 - ✅ `examples/worker-pool` — Worker Threads, a heap snapshot and analysis on the analyzer pool.
@@ -346,11 +346,11 @@ Status legend:
 
 ## Out of scope — by identity, not by timeline
 
-These stay out even in the full build, because they contradict what Phargus _is_
+These stay out even in the full build, because they contradict what Pharn Node Diagnostics _is_
 (lightweight, dependency-free, local-first). Cutting them is not deferral:
 
 - A hosted/SaaS backend or a required external collector service. The optional link to pharn.dev,
-  off without a key, is not one: Phargus is the Node.js client of pharn-observatory
+  off without a key, is not one: Pharn Node Diagnostics is the Node.js client of pharn-observatory
   ([`docs/decisions/0003-OBSERVATORY-CLIENT.md`](./docs/decisions/0003-OBSERVATORY-CLIENT.md)).
 - A heavy framework-based dashboard or a build step for the UI.
 - Pulling any third-party APM/agent SDK into the agent (`src/agent`).

@@ -61,9 +61,9 @@ function compile(sources: string[], outDir: string, moduleArgs: string[], type: 
   writeFileSync(join(outDir, '..', 'package.json'), JSON.stringify({ type }));
 }
 
-/** A private copy of the package: both builds of src/agent and the real `exports`, named "phargus". */
+/** A private copy of the package: both builds of src/agent and the real `exports`, named "pharn-node-diagnostics". */
 function buildTempPackage(): string {
-  const pkgDir = mkdtempSync(join(tmpdir(), 'phargus-entry-off-'));
+  const pkgDir = mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-entry-off-'));
   const sources = agentSources();
   const esmDir = join(pkgDir, 'dist', 'esm', 'agent');
   const cjsDir = join(pkgDir, 'dist', 'cjs', 'agent');
@@ -82,7 +82,7 @@ function buildTempPackage(): string {
   writeFileSync(
     join(pkgDir, 'package.json'),
     JSON.stringify({
-      name: 'phargus',
+      name: 'pharn-node-diagnostics',
       version: '0.0.0',
       private: true,
       type: 'module',
@@ -104,11 +104,15 @@ afterAll(() => {
   }
 });
 
-/** The child's env: the parent's minus every PHARGUS_* name (an unknown one warns on stderr). */
+/** The child's env: the parent's minus every PHARN_NODE_DIAGNOSTICS_* name (an unknown one warns on stderr). */
 function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (value === undefined || name.startsWith('PHARGUS_') || name === 'NODE_OPTIONS') {
+    if (
+      value === undefined ||
+      name.startsWith('PHARN_NODE_DIAGNOSTICS_') ||
+      name === 'NODE_OPTIONS'
+    ) {
       continue;
     }
     env[name] = value;
@@ -120,7 +124,7 @@ const PRELOADS = ['--require', '--import'] as const;
 const TRACE_ID = /^[0-9a-f]{32}$/;
 
 let caseCount = 0;
-/** A fresh working directory inside the temp package, so `phargus/agent` still self-resolves. */
+/** A fresh working directory inside the temp package, so `pharn-node-diagnostics/agent` still self-resolves. */
 function caseDir(): string {
   caseCount += 1;
   const dir = join(tempPackage(), `case-${String(caseCount)}`);
@@ -131,13 +135,13 @@ function caseDir(): string {
 const MARKER = 'config-loaded.txt';
 
 /**
- * A phargus.config.js that leaves a marker file next to itself when it is executed. The agent never
+ * A pharn-node-diagnostics.config.js that leaves a marker file next to itself when it is executed. The agent never
  * executes it; it warns about it when it looks in the working directory, so an empty stderr shows
  * that no config lookup ran.
  */
 function writeMarkerConfig(dir: string): void {
   writeFileSync(
-    join(dir, 'phargus.config.js'),
+    join(dir, 'pharn-node-diagnostics.config.js'),
     [
       "import { writeFileSync } from 'node:fs';",
       `writeFileSync(new URL('./${MARKER}', import.meta.url), 'loaded');`,
@@ -160,7 +164,7 @@ function runPatchApp(
 ): SpawnSyncReturns<string> {
   const app = join(dir, 'patch-app.mjs');
   writeFileSync(app, PATCH_APP);
-  return spawnSync(process.execPath, [preload, 'phargus/agent', app], {
+  return spawnSync(process.execPath, [preload, 'pharn-node-diagnostics/agent', app], {
     cwd: dir,
     env: childEnv(env),
     encoding: 'utf8',
@@ -175,36 +179,45 @@ function expectCleanRun(child: SpawnSyncReturns<string>): void {
 }
 
 const OFF_ENVS: Record<string, string>[] = [
-  { PHARGUS_ENABLED: 'false' },
-  { PHARGUS_ENABLED: '0' },
-  { PHARGUS_OUTPUT: 'none' },
+  { PHARN_NODE_DIAGNOSTICS_ENABLED: 'false' },
+  { PHARN_NODE_DIAGNOSTICS_ENABLED: '0' },
+  { PHARN_NODE_DIAGNOSTICS_OUTPUT: 'none' },
 ];
 
-describe('phargus/agent entry — off in the environment means off', () => {
+describe('pharn-node-diagnostics/agent entry — off in the environment means off', () => {
   for (const preload of PRELOADS) {
     for (const env of OFF_ENVS) {
       const label = Object.entries(env)
         .map(([name, value]) => `${name}=${value}`)
         .join(' ');
-      it(`${preload} phargus/agent with ${label} leaves http.Server.prototype.emit unpatched and does not look for a config file`, () => {
+      it(`${preload} pharn-node-diagnostics/agent with ${label} leaves http.Server.prototype.emit unpatched and does not look for a config file`, () => {
         const dir = caseDir();
         writeMarkerConfig(dir);
         const child = runPatchApp(dir, preload, env);
         expectCleanRun(child);
         expect(child.stderr).toBe('');
         expect(child.stdout).toBe('own emit false\n');
-        expect(existsSync(join(dir, MARKER)), 'phargus.config.js was executed').toBe(false);
+        expect(existsSync(join(dir, MARKER)), 'pharn-node-diagnostics.config.js was executed').toBe(
+          false,
+        );
       }, 300_000);
     }
 
-    it(`${preload} phargus/agent with the agent on does not execute phargus.config.js and warns once naming phargus.config.json (control)`, () => {
+    it(`${preload} pharn-node-diagnostics/agent with the agent on does not execute pharn-node-diagnostics.config.js and warns once naming pharn-node-diagnostics.config.json (control)`, () => {
       const dir = caseDir();
       writeMarkerConfig(dir);
       const child = runPatchApp(dir, preload, {});
       expectCleanRun(child);
-      expect(existsSync(join(dir, MARKER)), 'phargus.config.js was executed').toBe(false);
-      expect(child.stderr).toContain('[phargus] warning: phargus.config.js is no longer read');
-      expect(child.stderr.match(/phargus\.config\.json/g), child.stderr).toHaveLength(1);
+      expect(existsSync(join(dir, MARKER)), 'pharn-node-diagnostics.config.js was executed').toBe(
+        false,
+      );
+      expect(child.stderr).toContain(
+        '[pharn-node-diagnostics] warning: pharn-node-diagnostics.config.js is no longer read',
+      );
+      expect(
+        child.stderr.match(/pharn-node-diagnostics\.config\.json/g),
+        child.stderr,
+      ).toHaveLength(1);
     }, 300_000);
   }
 });
@@ -255,18 +268,18 @@ const IN_FLIGHT_APP_HEADERS = {
   '--require': [
     "const http = require('node:http');",
     "const { writeFileSync } = require('node:fs');",
-    "const { currentTraceId } = require('phargus/agent');",
+    "const { currentTraceId } = require('pharn-node-diagnostics/agent');",
   ],
   '--import': [
     "import http from 'node:http';",
     "import { writeFileSync } from 'node:fs';",
-    "import { currentTraceId } from 'phargus/agent';",
+    "import { currentTraceId } from 'pharn-node-diagnostics/agent';",
   ],
 } as const;
 
-describe('phargus/agent entry — an agent that disables itself switches the trace context off', () => {
+describe('pharn-node-diagnostics/agent entry — an agent that disables itself switches the trace context off', () => {
   for (const preload of PRELOADS) {
-    it(`${preload} phargus/agent: after a destination error currentTraceId() is undefined everywhere, including in the request already in flight`, () => {
+    it(`${preload} pharn-node-diagnostics/agent: after a destination error currentTraceId() is undefined everywhere, including in the request already in flight`, () => {
       const dir = caseDir();
       const app = join(dir, preload === '--require' ? 'in-flight-app.cjs' : 'in-flight-app.mjs');
       writeFileSync(app, [...IN_FLIGHT_APP_HEADERS[preload], IN_FLIGHT_APP_BODY].join('\n'));
@@ -278,20 +291,27 @@ describe('phargus/agent entry — an agent that disables itself switches the tra
         process.platform === 'win32' ? openSync(join(dir, 'stdout.txt'), 'w') : 'pipe';
       let child: SpawnSyncReturns<string>;
       try {
-        child = spawnSync(process.execPath, [preload, 'phargus/agent', app, resultFile], {
-          cwd: dir,
-          env: childEnv({ PHARGUS_OUTPUT: 'stdout', PHARGUS_INTERVAL_MS: '60000' }),
-          encoding: 'utf8',
-          stdio: ['ignore', stdoutFd, 'pipe'],
-          timeout: 30_000,
-        });
+        child = spawnSync(
+          process.execPath,
+          [preload, 'pharn-node-diagnostics/agent', app, resultFile],
+          {
+            cwd: dir,
+            env: childEnv({
+              PHARN_NODE_DIAGNOSTICS_OUTPUT: 'stdout',
+              PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '60000',
+            }),
+            encoding: 'utf8',
+            stdio: ['ignore', stdoutFd, 'pipe'],
+            timeout: 30_000,
+          },
+        );
       } finally {
         if (typeof stdoutFd === 'number') closeSync(stdoutFd);
       }
       expectCleanRun(child);
       const stderrLines = child.stderr.split('\n').filter((l) => l.length > 0);
       expect(stderrLines, `stderr:\n${child.stderr}`).toEqual([
-        '[phargus] agent disabled: destination closed',
+        '[pharn-node-diagnostics] agent disabled: destination closed',
       ]);
       const results = JSON.parse(readFileSync(resultFile, 'utf8')) as Record<string, unknown>;
       expect(results['before'], 'traced before the error').toMatch(TRACE_ID);

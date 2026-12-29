@@ -2,13 +2,13 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const PACKAGE_NAME = '@pharn-dev/phargus';
+const PACKAGE_NAME = 'pharn-node-diagnostics';
 /** How many directories above this file to look; dist/esm/cli and src/cli both sit well inside it. */
 const MAX_LEVELS = 6;
 
 /**
  * The version in the package's own `package.json`: the first one walking up from this file whose
- * `name` is `@pharn-dev/phargus`. It skips the name-less `dist/esm/package.json` the build writes.
+ * `name` is `pharn-node-diagnostics`. It skips the name-less `dist/esm/package.json` the build writes.
  */
 export function readPackageVersion(): string {
   let directory = dirname(fileURLToPath(import.meta.url));

@@ -23,9 +23,9 @@ vi.mock('node:worker_threads', async (importOriginal) => {
   };
 });
 
-const AGENT_KEY = Symbol.for('phargus.agent');
-const OBSERVATORY_KEY = Symbol.for('phargus.observatory');
-const MARK_KEY = Symbol.for('phargus.observatory.runs');
+const AGENT_KEY = Symbol.for('pharn-node-diagnostics.agent');
+const OBSERVATORY_KEY = Symbol.for('pharn-node-diagnostics.observatory');
+const MARK_KEY = Symbol.for('pharn-node-diagnostics.observatory.runs');
 const globals = globalThis as Record<symbol, unknown>;
 
 let stderr: string[] = [];
@@ -42,8 +42,8 @@ beforeEach(() => {
   });
   vi.spyOn(process.stdout, 'write');
   vi.spyOn(globalThis, 'fetch');
-  vi.stubEnv('PHARGUS_PHARN_KEY', '');
-  vi.stubEnv('PHARGUS_PHARN_URL', 'http://127.0.0.1:9/');
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', '');
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_URL', 'http://127.0.0.1:9/');
 });
 
 afterEach(() => {
@@ -69,7 +69,7 @@ describe('startObservatory', () => {
     startObservatory();
     expect(FakeWorker.created).toEqual([]);
     expect(stderr).toEqual([
-      '[phargus] PHARGUS_PHARN_KEY is not set: the observatory is off and nothing is sent\n',
+      '[pharn-node-diagnostics] PHARN_NODE_DIAGNOSTICS_PHARN_KEY is not set: the observatory is off and nothing is sent\n',
     ]);
     expect(claimAgent()).toBe(false);
     // `reportNextError` still sends: nothing here does (CORE-1151).
@@ -78,7 +78,7 @@ describe('startObservatory', () => {
   });
 
   it('with a key starts one worker, also when it is loaded twice, and close() ends it', async () => {
-    vi.stubEnv('PHARGUS_PHARN_KEY', 'test-key');
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', 'test-key');
     startObservatory();
     startObservatory();
     expect(FakeWorker.created).toHaveLength(1);
@@ -94,18 +94,18 @@ describe('startObservatory', () => {
   });
 
   it('a worker that fails turns the agent off with one line, and close() still resolves', async () => {
-    vi.stubEnv('PHARGUS_PHARN_KEY', 'test-key');
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', 'test-key');
     startObservatory();
     FakeWorker.created[0]?.emit('error', new Error('no memory'));
     await vi.waitFor(() => expect(stderr).toHaveLength(1), 5000);
     expect(stderr).toEqual([
-      "[phargus] agent disabled: the observatory's worker thread failed: no memory\n",
+      "[pharn-node-diagnostics] agent disabled: the observatory's worker thread failed: no memory\n",
     ]);
     await expect(close()).resolves.toBeUndefined();
   });
 
   it('once its worker has failed, reportNextError sends the error itself (CORE-1151)', async () => {
-    vi.stubEnv('PHARGUS_PHARN_KEY', 'test-key');
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', 'test-key');
     const fetched = vi.mocked(globalThis.fetch);
     fetched.mockResolvedValue(new Response(null, { status: 202 }));
     startObservatory();
@@ -126,18 +126,20 @@ describe('startObservatory', () => {
   });
 
   it('does nothing but warn when the agent entry was loaded first', () => {
-    vi.stubEnv('PHARGUS_PHARN_KEY', 'test-key');
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', 'test-key');
     claimAgent();
     startObservatory();
     expect(FakeWorker.created).toEqual([]);
     expect(stderr).toHaveLength(1);
-    expect(stderr[0]).toMatch(/^\[phargus\] warning: @pharn-dev\/phargus\/agent was loaded first/);
+    expect(stderr[0]).toMatch(
+      /^\[pharn-node-diagnostics\] warning: pharn-node-diagnostics\/agent was loaded first/,
+    );
     expect(observatoryRuns()).toBe(false);
   });
 
   it('starts nothing when the agent is off in the environment', async () => {
-    vi.stubEnv('PHARGUS_PHARN_KEY', 'test-key');
-    vi.stubEnv('PHARGUS_ENABLED', '0');
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', 'test-key');
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_ENABLED', '0');
     startObservatory();
     expect(FakeWorker.created).toEqual([]);
     expect(observatoryRuns()).toBe(false);
@@ -145,7 +147,7 @@ describe('startObservatory', () => {
   });
 
   it('does nothing in a worker thread of the app', async () => {
-    vi.stubEnv('PHARGUS_PHARN_KEY', 'test-key');
+    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', 'test-key');
     thread.main = false;
     startObservatory();
     expect(FakeWorker.created).toEqual([]);

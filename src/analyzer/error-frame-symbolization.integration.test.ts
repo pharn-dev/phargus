@@ -76,7 +76,7 @@ function buildApp(prefix: string, sourceMap: boolean): string {
 function runApp(root: string): ErrorRecord {
   const result = spawnSync(process.execPath, ['--require', CJS_AGENT, join('dist', 'server.js')], {
     cwd: root,
-    env: cliEnv({ PHARGUS_INTERVAL_MS: '50' }),
+    env: cliEnv({ PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '50' }),
     encoding: 'utf8',
     timeout: 30_000,
   });
@@ -161,7 +161,7 @@ describe('error frame symbolization (CORE-523)', () => {
   it(
     'AC-1: a TypeScript app built with source maps reports the .ts file and its line, repo-relative and in-app',
     async () => {
-      const root = buildApp('phargus-symbolize-ts-maps-', true);
+      const root = buildApp('pharn-node-diagnostics-symbolize-ts-maps-', true);
       const record = runApp(root);
       const builtTop = record.frames[0];
       expect(builtTop?.file).toBe(join(root, 'dist', 'server.js'));
@@ -189,7 +189,7 @@ describe('error frame symbolization (CORE-523)', () => {
   it(
     'AC-2: the same app built without source maps reports unmapped frames at the built position, never a source line',
     async () => {
-      const root = buildApp('phargus-symbolize-ts-nomaps-', false);
+      const root = buildApp('pharn-node-diagnostics-symbolize-ts-nomaps-', false);
       const builtText = readFileSync(join(root, 'dist', 'server.js'), 'utf8');
       const record = runApp(root);
 
@@ -213,8 +213,8 @@ describe('error frame symbolization (CORE-523)', () => {
   it(
     'AC-3: a map naming a source outside the root is refused, a malformed map costs that frame only, and outside, node_modules and internal frames are not in-app',
     async () => {
-      const root = realpathSync(tempDir('phargus-symbolize-roots-'));
-      const outside = realpathSync(tempDir('phargus-symbolize-outside-'));
+      const root = realpathSync(tempDir('pharn-node-diagnostics-symbolize-roots-'));
+      const outside = realpathSync(tempDir('pharn-node-diagnostics-symbolize-outside-'));
       const dist = join(root, 'dist');
       mkdirSync(dist);
       mkdirSync(join(root, 'node_modules', 'lib'), { recursive: true });
@@ -295,7 +295,7 @@ describe('error frame symbolization (CORE-523)', () => {
   it(
     'AC-4: a 50 MiB source map is refused by the default cap and the error is still reported',
     async () => {
-      const root = realpathSync(tempDir('phargus-symbolize-big-'));
+      const root = realpathSync(tempDir('pharn-node-diagnostics-symbolize-big-'));
       const dist = join(root, 'dist');
       mkdirSync(dist);
       writeBuilt(join(dist, 'big.js'), 'big.js.map');

@@ -26,33 +26,33 @@ export type ServeOptions = {
   /** Absolute paths of the rule files from `--rules`, in flag order; empty without the flag. */
   rules: readonly string[];
   /**
-   * Absolute repository root from `--repo-root`, else a non-empty `PHARGUS_REPO_ROOT`: error frames
+   * Absolute repository root from `--repo-root`, else a non-empty `PHARN_NODE_DIAGNOSTICS_REPO_ROOT`: error frames
    * are symbolized relative to it. Undefined (symbolization off) without either.
    */
   repoRoot: string | undefined;
   /**
-   * The app's folder in the repository from `--repo-subdir`, else `PHARGUS_REPO_SUBDIR`, as given:
+   * The app's folder in the repository from `--repo-subdir`, else `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR`, as given:
    * put before every in-app frame path. An empty flag names no folder and overrides the variable.
    * Checked in `runServe`, where a bad value is a warning, never a usage error.
    */
   repoSubdir: string | undefined;
   /**
-   * Absolute path of the window file from `--persist`, else a non-empty `PHARGUS_PERSIST`: closed
+   * Absolute path of the window file from `--persist`, else a non-empty `PHARN_NODE_DIAGNOSTICS_PERSIST`: closed
    * windows are appended to it and restored on start. Undefined (in memory only) without either.
    */
   persist: string | undefined;
   /**
-   * The pharn.dev link (opt-in): a non-empty `PHARGUS_PHARN_KEY` turns it on, and a non-empty
-   * `PHARGUS_PHARN_URL` overrides the intake address. Environment only: a key on the command line
+   * The pharn.dev link (opt-in): a non-empty `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` turns it on, and a non-empty
+   * `PHARN_NODE_DIAGNOSTICS_PHARN_URL` overrides the intake address. Environment only: a key on the command line
    * would show in the process list.
    */
   pharnKey: string | undefined;
   pharnUrl: string | undefined;
-  /** A non-empty `PHARGUS_PHARN_SCHEMA_VERSION`, as given; `createPharnExporter` checks it. */
+  /** A non-empty `PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION`, as given; `createPharnExporter` checks it. */
   pharnSchemaVersion: string | undefined;
   /**
-   * Where redacted error messages go (opt-in), from `PHARGUS_PHARN_CONTENT_URL`. Undefined (no message
-   * leaves the process) unless `PHARGUS_PHARN_MESSAGES` is on. Environment only, like the key.
+   * Where redacted error messages go (opt-in), from `PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL`. Undefined (no message
+   * leaves the process) unless `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` is on. Environment only, like the key.
    */
   pharnContentUrl: string | undefined;
   /**
@@ -207,12 +207,12 @@ function parseAlertFlag(value: string): AlertRule {
 
 /**
  * Parses `argv` (without the node and script entries). `--help` and `--version` win over
- * everything else. The token comes from `--token`, else a non-empty `PHARGUS_TOKEN`, the
- * repository root from `--repo-root`, else a non-empty `PHARGUS_REPO_ROOT`, and the window file
- * from `--persist`, else a non-empty `PHARGUS_PERSIST`; the pharn.dev key, address and schema
- * version from a non-empty `PHARGUS_PHARN_KEY`, `PHARGUS_PHARN_URL` and
- * `PHARGUS_PHARN_SCHEMA_VERSION`; the address for redacted error messages from
- * `PHARGUS_PHARN_MESSAGES` and `PHARGUS_PHARN_CONTENT_URL` (`resolveContentUrl`); the OTLP destination from `--otlp-endpoint`, `--otlp-observatory`
+ * everything else. The token comes from `--token`, else a non-empty `PHARN_NODE_DIAGNOSTICS_TOKEN`, the
+ * repository root from `--repo-root`, else a non-empty `PHARN_NODE_DIAGNOSTICS_REPO_ROOT`, and the window file
+ * from `--persist`, else a non-empty `PHARN_NODE_DIAGNOSTICS_PERSIST`; the pharn.dev key, address and schema
+ * version from a non-empty `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`, `PHARN_NODE_DIAGNOSTICS_PHARN_URL` and
+ * `PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION`; the address for redacted error messages from
+ * `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` and `PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL` (`resolveContentUrl`); the OTLP destination from `--otlp-endpoint`, `--otlp-observatory`
  * and their variables (`resolveOtlpDestination`); a host or an `--allowed-host` that is not loopback
  * without a token is refused here, before anything binds.
  */
@@ -296,7 +296,7 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
   if (values.token !== undefined && values.token.length === 0) {
     throw new UsageError('--token must not be empty');
   }
-  const envToken = env['PHARGUS_TOKEN'];
+  const envToken = env['PHARN_NODE_DIAGNOSTICS_TOKEN'];
   const token = values.token ?? (envToken === undefined || envToken === '' ? undefined : envToken);
   const allowedHosts = (values['allowed-host'] ?? []).map(parseAllowedHost);
   // One rule: a --host or --allowed-host that is not loopback needs a token of 16+ characters.
@@ -312,11 +312,11 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
           : `for --allowed-host "${exposedName}"`;
       throw new UsageError(
         `a token is required ${what} because it is not a loopback address; ` +
-          'pass --token or set PHARGUS_TOKEN',
+          'pass --token or set PHARN_NODE_DIAGNOSTICS_TOKEN',
       );
     }
     if (token.length < 16) {
-      const source = values.token === undefined ? 'PHARGUS_TOKEN' : '--token';
+      const source = values.token === undefined ? 'PHARN_NODE_DIAGNOSTICS_TOKEN' : '--token';
       throw new UsageError(`${source} must be at least 16 characters for a non-loopback host`);
     }
   }
@@ -325,7 +325,7 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
   if (repoRootFlag !== undefined && repoRootFlag.length === 0) {
     throw new UsageError('--repo-root must not be empty');
   }
-  const envRepoRoot = env['PHARGUS_REPO_ROOT'];
+  const envRepoRoot = env['PHARN_NODE_DIAGNOSTICS_REPO_ROOT'];
   const repoRootValue =
     repoRootFlag ?? (envRepoRoot === undefined || envRepoRoot === '' ? undefined : envRepoRoot);
 
@@ -337,7 +337,7 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
   if (values.persist !== undefined && values.persist.length === 0) {
     throw new UsageError('--persist must not be empty');
   }
-  const persistValue = values.persist ?? nonEmpty('PHARGUS_PERSIST');
+  const persistValue = values.persist ?? nonEmpty('PHARN_NODE_DIAGNOSTICS_PERSIST');
 
   const alertValues = values.alert ?? [];
   const repeated = alertValues.find((value, index) => alertValues.indexOf(value) !== index);
@@ -376,9 +376,9 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
       repoRoot: repoRootValue === undefined ? undefined : resolve(repoRootValue),
       repoSubdir: values['repo-subdir'] ?? env[REPO_SUBDIR_VARIABLE],
       persist: persistValue === undefined ? undefined : resolve(persistValue),
-      pharnKey: nonEmpty('PHARGUS_PHARN_KEY'),
-      pharnUrl: nonEmpty('PHARGUS_PHARN_URL'),
-      pharnSchemaVersion: nonEmpty('PHARGUS_PHARN_SCHEMA_VERSION'),
+      pharnKey: nonEmpty('PHARN_NODE_DIAGNOSTICS_PHARN_KEY'),
+      pharnUrl: nonEmpty('PHARN_NODE_DIAGNOSTICS_PHARN_URL'),
+      pharnSchemaVersion: nonEmpty('PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION'),
       pharnContentUrl: resolveContentUrl(env),
       otlp,
     },

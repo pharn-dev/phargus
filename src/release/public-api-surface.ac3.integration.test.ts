@@ -44,6 +44,7 @@ const REMOVED_NAMES = [
   'HttpTracingOptions',
   'SpanDrain',
   'WindowAggregatorOptions',
+  // Its name when 0.2.0 removed it, as that CHANGELOG entry has it.
   'PhargusAgentPlaceholder',
   'CollectorPlaceholder',
   'DashboardPlaceholder',
@@ -59,7 +60,7 @@ const REMOVED_AGENT_NAMES = [
   'createBackpressureProbe',
   'loadAgentConfig',
   'defaultAgentConfig',
-  'PhargusConfigError',
+  'PharnNodeDiagnosticsConfigError',
   'assertPermission',
   'checkPermission',
   'isPermissionModelEnabled',
@@ -104,18 +105,18 @@ function conditionTarget(pkg: PackageJson, sub: Subpath, format: Format): Condit
   return entry[format];
 }
 
-/** The test's environment without any PHARGUS_* variable, with the agent's output turned off. */
+/** The test's environment without any PHARN_NODE_DIAGNOSTICS_* variable, with the agent's output turned off. */
 function probeEnv(format: Format): NodeJS.ProcessEnv {
   return cliEnv({
-    PHARGUS_OUTPUT: 'none',
+    PHARN_NODE_DIAGNOSTICS_OUTPUT: 'none',
     PROBE_FORMAT: format,
     PROBE_SUBPATHS: JSON.stringify(SUBPATHS),
   });
 }
 
-const RESULT_MARK = 'PHARGUS_API_PROBE_RESULT ';
+const RESULT_MARK = 'PHARN_NODE_DIAGNOSTICS_API_PROBE_RESULT ';
 
-// Runs at the repo root so `@pharn-dev/phargus/<subpath>` resolves by package self-reference.
+// Runs at the repo root so `pharn-node-diagnostics/<subpath>` resolves by package self-reference.
 const PROBE_SOURCE = `
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -124,7 +125,7 @@ const subpaths = JSON.parse(process.env.PROBE_SUBPATHS);
 const requireFromRoot = createRequire(join(process.cwd(), 'package.json'));
 const result = {};
 for (const sub of subpaths) {
-  const specifier = '@pharn-dev/phargus/' + sub;
+  const specifier = 'pharn-node-diagnostics/' + sub;
   const mod = format === 'import' ? await import(specifier) : requireFromRoot(specifier);
   result[sub] = Object.keys(mod).sort();
 }
@@ -197,10 +198,10 @@ async function supportedNames(): Promise<Map<Subpath, string[]>> {
   return bySub;
 }
 
-/** The lines from the heading that names `@pharn-dev/phargus/<sub>` up to the next `## ` heading. */
+/** The lines from the heading that names `pharn-node-diagnostics/<sub>` up to the next `## ` heading. */
 function apiSection(doc: string, sub: Subpath): string | undefined {
   const lines = doc.split('\n');
-  const specifier = `@pharn-dev/phargus/${sub}`;
+  const specifier = `pharn-node-diagnostics/${sub}`;
   const start = lines.findIndex(
     (line) => /^#{1,6}\s/.test(line) && line.includes(specifier) && !line.includes(`${specifier}-`),
   );
@@ -229,9 +230,14 @@ describe('the public API documentation', () => {
       expect(doc).toMatch(/not listed[^.]*internal/i);
       for (const sub of SUBPATHS) {
         const section = apiSection(doc, sub);
-        expect(section, `docs/API.md has no heading for @pharn-dev/phargus/${sub}`).toBeDefined();
+        expect(
+          section,
+          `docs/API.md has no heading for pharn-node-diagnostics/${sub}`,
+        ).toBeDefined();
         const unnamed = (names.get(sub) ?? []).filter((name) => !section?.includes(`\`${name}\``));
-        expect(unnamed, `the @pharn-dev/phargus/${sub} section of docs/API.md misses`).toEqual([]);
+        expect(unnamed, `the pharn-node-diagnostics/${sub} section of docs/API.md misses`).toEqual(
+          [],
+        );
       }
     },
     TEST_TIMEOUT_MS,
@@ -241,7 +247,9 @@ describe('the public API documentation', () => {
     const doc = readFileSync(join(repoRoot, 'docs', 'API.md'), 'utf8');
     const section = apiSection(doc, 'agent') ?? '';
     const named = REMOVED_AGENT_NAMES.filter((name) => section.includes(`\`${name}\``));
-    expect(named, 'the @pharn-dev/phargus/agent section of docs/API.md still names').toEqual([]);
+    expect(named, 'the pharn-node-diagnostics/agent section of docs/API.md still names').toEqual(
+      [],
+    );
     expect(section).toContain('32768');
     expect(section).toContain('1000 ms');
     expect(section).toContain('20 sites');

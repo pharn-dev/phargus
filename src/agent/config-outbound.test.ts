@@ -2,20 +2,20 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { defaultAgentConfig, loadAgentConfig, PhargusConfigError } from './config.js';
+import { defaultAgentConfig, loadAgentConfig, PharnNodeDiagnosticsConfigError } from './config.js';
 
 const dirs: string[] = [];
 
 async function makeTempDir(): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), 'phargus-config-outbound-'));
+  const dir = await mkdtemp(path.join(tmpdir(), 'pharn-node-diagnostics-config-outbound-'));
   dirs.push(dir);
   return dir;
 }
 
-/** A directory whose phargus.config.json holds `config`. */
+/** A directory whose pharn-node-diagnostics.config.json holds `config`. */
 async function withFile(config: Record<string, unknown>): Promise<string> {
   const cwd = await makeTempDir();
-  await writeFile(path.join(cwd, 'phargus.config.json'), JSON.stringify(config));
+  await writeFile(path.join(cwd, 'pharn-node-diagnostics.config.json'), JSON.stringify(config));
   return cwd;
 }
 
@@ -29,7 +29,7 @@ describe('agent config: traceparentHosts (CORE-1134)', () => {
     expect((await loadAgentConfig(await makeTempDir(), {})).traceparentHosts).toBe('');
     const cwd = await withFile({ traceparentHosts: 'api.internal' });
     expect((await loadAgentConfig(cwd, {})).traceparentHosts).toBe('api.internal');
-    const env = { PHARGUS_TRACEPARENT_HOSTS: '' };
+    const env = { PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS: '' };
     expect((await loadAgentConfig(cwd, env)).traceparentHosts).toBe('');
   });
 
@@ -43,7 +43,9 @@ describe('agent config: traceparentHosts (CORE-1134)', () => {
       '[::1]',
       '[2001:DB8::7], api.internal',
     ]) {
-      const config = await loadAgentConfig(cwd, { PHARGUS_TRACEPARENT_HOSTS: value });
+      const config = await loadAgentConfig(cwd, {
+        PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS: value,
+      });
       expect(config.traceparentHosts).toBe(value);
     }
   });
@@ -63,8 +65,8 @@ describe('agent config: traceparentHosts (CORE-1134)', () => {
       '[x]@evil.test',
       '[0:0:0:0:0:0:0:1]',
     ]) {
-      const failed = loadAgentConfig(cwd, { PHARGUS_TRACEPARENT_HOSTS: value });
-      await expect(failed, value).rejects.toThrow(PhargusConfigError);
+      const failed = loadAgentConfig(cwd, { PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS: value });
+      await expect(failed, value).rejects.toThrow(PharnNodeDiagnosticsConfigError);
       await expect(failed, value).rejects.toThrow(reason);
       await expect(failed, value).rejects.not.toThrow(value);
     }
@@ -76,17 +78,19 @@ describe('agent config: traceparentHosts (CORE-1134)', () => {
 });
 
 describe('agent config: outboundTargets (CORE-1134)', () => {
-  it('is off by default, and PHARGUS_OUTBOUND_TARGETS or the config file turns it on', async () => {
+  it('is off by default, and PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS or the config file turns it on', async () => {
     expect(defaultAgentConfig.outboundTargets).toBe(false);
     const cwd = await withFile({ outboundTargets: true });
     expect((await loadAgentConfig(cwd, {})).outboundTargets).toBe(true);
-    const env = { PHARGUS_OUTBOUND_TARGETS: '0' };
+    const env = { PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS: '0' };
     expect((await loadAgentConfig(cwd, env)).outboundTargets).toBe(false);
   });
 
   it('rejects a value that is not a boolean', async () => {
-    const env = { PHARGUS_OUTBOUND_TARGETS: 'yes' };
-    await expect(loadAgentConfig(await makeTempDir(), env)).rejects.toThrow(PhargusConfigError);
+    const env = { PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS: 'yes' };
+    await expect(loadAgentConfig(await makeTempDir(), env)).rejects.toThrow(
+      PharnNodeDiagnosticsConfigError,
+    );
     await expect(loadAgentConfig(await withFile({ outboundTargets: 'yes' }), {})).rejects.toThrow(
       /outboundTargets: expected a boolean/,
     );

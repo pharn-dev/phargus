@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { cleanup, cliEnv, repoRoot, tempDir } from '../../test/support.js';
 
-// `@pharn-dev/phargus/fastify` from the built package: it reaches an agent loaded through the other
+// `pharn-node-diagnostics/fastify` from the built package: it reaches an agent loaded through the other
 // module format, and on its own starts nothing.
 
 afterAll(cleanup, 60_000);
 
-const dir = tempDir('phargus-fastify-');
+const dir = tempDir('pharn-node-diagnostics-fastify-');
 
 /** Runs `script` at the repo root, where `fastify` and the package's own name both resolve. */
 function run(args: string[], script: string, env: Record<string, string> = {}): string {
@@ -34,11 +34,11 @@ const { setTimeout: delay } = await import('node:timers/promises');
 const fastify = (await import('fastify')).default;
 const require = createRequire(process.cwd() + '/');
 const load = (format, name) => (format === 'import' ? import(name) : require(name));
-await load(process.env.AGENT_FORMAT, '@pharn-dev/phargus/agent');
-const { phargusPlugin } =
-  await load(process.env.FASTIFY_FORMAT, '@pharn-dev/phargus/fastify');
+await load(process.env.AGENT_FORMAT, 'pharn-node-diagnostics/agent');
+const { pharnNodeDiagnosticsPlugin } =
+  await load(process.env.FASTIFY_FORMAT, 'pharn-node-diagnostics/fastify');
 const lines = () => {
-  try { return readFileSync(process.env.PHARGUS_OUTPUT, 'utf8'); } catch { return ''; }
+  try { return readFileSync(process.env.PHARN_NODE_DIAGNOSTICS_OUTPUT, 'utf8'); } catch { return ''; }
 };
 const until = async (text) => {
   for (let i = 0; i < 400; i += 1) {
@@ -49,7 +49,7 @@ const until = async (text) => {
 };
 await until('"eventLoop"');
 const app = fastify();
-app.register(phargusPlugin);
+app.register(pharnNodeDiagnosticsPlugin);
 app.get('/users/:id', async () => { throw new TypeError('failed'); });
 await app.listen({ host: '127.0.0.1', port: 0 });
 const { port } = app.server.address();
@@ -74,8 +74,8 @@ describe('the built fastify subpath', () => {
       const status = run(['--input-type=module'], APP, {
         AGENT_FORMAT: agent,
         FASTIFY_FORMAT: integration,
-        PHARGUS_OUTPUT: output,
-        PHARGUS_INTERVAL_MS: '50',
+        PHARN_NODE_DIAGNOSTICS_OUTPUT: output,
+        PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '50',
       });
       expect(status).toBe('500');
       const lines = readFileSync(output, 'utf8')
@@ -102,15 +102,15 @@ const http = require('node:http');
 const events = require('node:events');
 process.stdout.write(JSON.stringify({
   symbols: Object.getOwnPropertySymbols(globalThis).map((s) => Symbol.keyFor(s) ?? '')
-    .filter((key) => key.startsWith('phargus.')),
+    .filter((key) => key.startsWith('pharn-node-diagnostics.')),
   patched: http.Server.prototype.emit !== events.EventEmitter.prototype.emit,
   timers: process.getActiveResourcesInfo().filter((r) => r === 'Timeout' || r === 'Immediate'),
 }));`;
     const scripts: [string[], string][] = [
-      [['--input-type=commonjs'], `require('@pharn-dev/phargus/fastify');${probe}`],
+      [['--input-type=commonjs'], `require('pharn-node-diagnostics/fastify');${probe}`],
       [
         ['--input-type=module'],
-        `import '@pharn-dev/phargus/fastify';
+        `import 'pharn-node-diagnostics/fastify';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);${probe}`,
       ],

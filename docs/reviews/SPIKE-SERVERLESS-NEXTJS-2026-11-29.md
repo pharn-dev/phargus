@@ -1,4 +1,4 @@
-# Spike: Phargus on serverless and in a Next.js application on Vercel (2026-11-29)
+# Spike: Pharn Node Diagnostics on serverless and in a Next.js application on Vercel (2026-11-29)
 
 Linear: CORE-525 (LP2.7), epic CORE-488. Time-boxed spike: it produces this result, no feature.
 
@@ -15,10 +15,10 @@ as a long-lived server (`next start`, or `output: 'standalone'` on a host you ru
 process and is fully supported.
 
 **Where the exporter (CORE-524) must live on serverless: in-process.** There is no pipe and no
-`phargus serve` next to a function, and no timer is guaranteed to run again after the response. The
+`pharn-node-diagnostics serve` next to a function, and no timer is guaranteed to run again after the response. The
 payload builder decided in CORE-519 must be callable from `onRequestError`, send one request for
 that error, and hand the promise to the platform's `waitUntil`. The collector listener stays the
-path for `phargus serve`.
+path for `pharn-node-diagnostics serve`.
 
 ## What was run
 
@@ -26,14 +26,14 @@ Everything ran locally. Nothing was deployed to Vercel or any hosted service. An
 platform itself are marked **from docs, not run on platform**. (The CORE-550 follow-up at the end
 of this document was deployed to a Vercel preview, and answers Q3's open platform question.)
 
-| Item       | Version                                                                 |
-| ---------- | ----------------------------------------------------------------------- |
-| OS         | macOS 27.0.1, arm64, 8 cores                                            |
-| Node.js    | 24.13.1                                                                 |
-| Next.js    | 16.4.6 (`latest` on 2026-11-29), Turbopack build, App Router            |
-| React      | 19.3.1                                                                  |
-| Phargus    | 0.3.0 at `08070b2`, `npm run build` then `npm pack`, tarball installed  |
-| Load tools | autocannon 8, `node --cpu-prof`; `@vercel/functions` 3.12.0 (read only) |
+| Item                   | Version                                                                 |
+| ---------------------- | ----------------------------------------------------------------------- |
+| OS                     | macOS 27.0.1, arm64, 8 cores                                            |
+| Node.js                | 24.13.1                                                                 |
+| Next.js                | 16.4.6 (`latest` on 2026-11-29), Turbopack build, App Router            |
+| React                  | 19.3.1                                                                  |
+| Pharn Node Diagnostics | 0.3.0 at `08070b2`, `npm run build` then `npm pack`, tarball installed  |
+| Load tools             | autocannon 8, `node --cpu-prof`; `@vercel/functions` 3.12.0 (read only) |
 
 The throwaway app lived in the session scratch directory, outside the repository. It had:
 
@@ -42,14 +42,14 @@ The throwaway app lived in the session scratch directory, outside the repository
 - `app/boom/page.tsx` (Server Component) and `app/api/boom/route.ts` (route handler), both calling
   `explode()` in `lib/thrower.ts`, which creates `new Error(...)` on line 10, stores the object in a
   global map keyed by path, and throws it.
-- `instrumentation.ts`: `register()` does `await import('@pharn-dev/phargus/agent')` when
+- `instrumentation.ts`: `register()` does `await import('pharn-node-diagnostics/agent')` when
   `NEXT_RUNTIME === 'nodejs'`. `onRequestError` compares the error it gets with the stored object,
   parses `error.stack`, maps the first frame twice (Node's `findSourceMap`, and the `.map` file next
   to the chunk read with `new SourceMap()` from `node:module`), then `await fetch()`es a JSON report
   to a local receiver on `127.0.0.1:3199` that answers after a set delay.
 
-Reproduce: create a Next 16 app as above, `npm i <phargus tarball>`, `next build`, then
-`SPIKE_AGENT=1 PHARGUS_OUTPUT=samples.ndjson next start` (or `node .next/standalone/server.js` for
+Reproduce: create a Next 16 app as above, `npm i <pharn-node-diagnostics tarball>`, `next build`, then
+`SPIKE_AGENT=1 PHARN_NODE_DIAGNOSTICS_OUTPUT=samples.ndjson next start` (or `node .next/standalone/server.js` for
 the standalone build), and stop and resume the server process with `kill -STOP` / `kill -CONT`.
 
 **The machine was heavily loaded by other jobs during the run** (load average 33 to 147 on 8 cores).
@@ -58,7 +58,7 @@ Functional results are unaffected; the cost numbers in Q5 are noisy and are repo
 ## Q1. Does the agent load under a Next.js server, and what does the sampler report?
 
 **Yes, under `next start` and under the standalone `server.js`.** `register()` imported the agent in
-8.5 to 17.4 ms. Sample lines arrived every second (`PHARGUS_INTERVAL_MS` default) and every request
+8.5 to 17.4 ms. Sample lines arrived every second (`PHARN_NODE_DIAGNOSTICS_INTERVAL_MS` default) and every request
 produced a span (`GET /api/ok`, `GET /boom` with `statusCode: 500`), because the agent patches
 `http.Server.prototype.emit` and Next's server is a `node:http` server. `next start` runs the server
 in a child process (`next-server`); the agent starts there, where `register()` runs.
@@ -87,7 +87,7 @@ sample 1795944563862 gap 999 ms    el max    30.7 p99    14.0 mean    3.0 ms
 On Vercel (**from docs, not run on platform**): Fluid compute reuses an instance for several
 invocations and suspends it when idle ("idle pool clients are properly released before functions
 suspend", `@vercel/functions` docs). Output goes to stdout, which is the function's runtime log, not
-a pipe into `phargus serve`: one JSON line per second per instance becomes log volume, and what is
+a pipe into `pharn-node-diagnostics serve`: one JSON line per second per instance becomes log volume, and what is
 still queued when an instance is stopped is lost.
 
 ## Q2. Can the error path alone run there?
@@ -141,7 +141,7 @@ the lifetime of the given Promise"; such promises "have the same timeout as the 
 and are cancelled if it times out. For Next.js 15.1 and later Vercel recommends Next's `after()`.
 The `@vercel/functions` 3.12.0 implementation is three lines:
 `globalThis[Symbol.for('@vercel/request-context')]?.get?.()?.waitUntil?.(promise)`, a no-op off
-Vercel. Phargus can call that global itself and keep zero dependencies; off Vercel it falls back to
+Vercel. Pharn Node Diagnostics can call that global itself and keep zero dependencies; off Vercel it falls back to
 a bounded fire-and-forget send.
 
 Measured cost of the hook's own work: parsing the stack and mapping one frame took 0 to 3 ms; the
@@ -234,7 +234,7 @@ every cold start. RSS at start was 62 to 94 MB in both modes.
 These are consistent with `docs/LIMITS.md` §1 (a few µs per traced request), which a request costing
 1 to 4 ms in Next.js cannot resolve. For the errors-only use on serverless the cost per request can
 be nothing, provided the error reporter does not start the sampler and tracing (importing
-`@pharn-dev/phargus/agent` starts both): the hook's work then happens only when a request fails.
+`pharn-node-diagnostics/agent` starts both): the hook's work then happens only when a request fails.
 
 ## What this means for the open tickets
 
@@ -248,7 +248,7 @@ be nothing, provided the error reporter does not start the sampler and tracing (
 
 ## Follow-ups filed
 
-Team Core, project phargus, parent CORE-488, label Feature, state Backlog:
+Team Core, project pharn-node-diagnostics, parent CORE-488, label Feature, state Backlog:
 
 - CORE-548: Report a Next.js error from `onRequestError` on serverless, sent inside `waitUntil`
 - CORE-549: A frozen and resumed process must not report the freeze as event-loop delay
@@ -264,7 +264,7 @@ uploaded maps? **Answer: they can. Supported path: ship the maps with the functi
 scratch directory: `lib/thrower.ts` creates the `Error` on line 10 and throws it; `app/boom/page.tsx`
 is a dynamic Server Component and `app/api/probe/route.ts` a route handler, both calling it (the
 route catches the error and answers with the mapped frames). `instrumentation.ts`'s `onRequestError`
-logs the mapped frames of the error it gets. Phargus was this branch, `npm pack`ed and installed from
+logs the mapped frames of the error it gets. Pharn Node Diagnostics was this branch, `npm pack`ed and installed from
 the tarball; the frames were parsed from `error.stack` and passed to `mapErrorFramesInProcess`.
 Vercel project `phargus-core-550-maps` (team pharn), created for this and left in place; preview
 deployments only, made with `vercel deploy` from the scratch directory, no Git, no environment
@@ -283,26 +283,26 @@ not reach the standalone folder (5 maps, the route entries', of 39 in `.next/ser
 compilation, before the standalone copy and before Vercel's adapter reads the traces):
 
 ```js
-import { addNextServerSourceMapsToTraces } from '@pharn-dev/phargus/analyzer';
+import { addNextServerSourceMapsToTraces } from 'pharn-node-diagnostics/analyzer';
 
 const nextConfig = {
   compiler: {
     runAfterProductionCompile: async ({ distDir }) => {
       const { traces, maps } = await addNextServerSourceMapsToTraces(distDir);
-      console.log(`phargus: added ${maps} server source maps to ${traces} traces`);
+      console.log(`pharn-node-diagnostics: added ${maps} server source maps to ${traces} traces`);
     },
   },
 };
 export default nextConfig;
 ```
 
-It logged `phargus: added 66 server source maps to 6 traces` in the Vercel build. It strips
+It logged `pharn-node-diagnostics: added 66 server source maps to 6 traces` in the Vercel build. It strips
 `sourcesContent` from each map it adds; the deployed map read back had none.
 
 **Observed output.**
 
 - **Default config, no step:** `https://phargus-core-550-maps-q1atyo0z2-pharn.vercel.app`
-  (`dpl_AfQ9aDQeJMG6zM25t4NNiyQzyWLZ`, probed with a hand-written mapper before Phargus was
+  (`dpl_AfQ9aDQeJMG6zM25t4NNiyQzyWLZ`, probed with a hand-written mapper before Pharn Node Diagnostics was
   installed). The route handler's function held 12 `.js` files under `.next/server` and **no
   `.map`**, not even the route entry's. Frame `/var/task/.next/server/chunks/[root-of-the-server]__1hzi2uml0ozlk._.js:1:377`:
   map file missing.
@@ -334,7 +334,7 @@ and a `fetch` stand-in logged the body sent there and answered 202, so the real 
 (payload, `waitUntil`, send) with no receiver reachable from Vercel. No commit is in the payloads:
 a CLI deployment without Git has no `VERCEL_GIT_COMMIT_SHA`.
 
-- With the step (`phargus: added 50 server source maps to 5 traces`):
+- With the step (`pharn-node-diagnostics: added 50 server source maps to 5 traces`):
   `https://phargus-core-550-maps-8wbdckajr-pharn.vercel.app`
   (`dpl_498YMbUuQxbmTkidm2dE62hYG6UR`). `/boom` sent
   `{ inApp: true, path: 'lib/thrower.ts', line: 3, column: 9, function: 'b' }`, `/api/boom`

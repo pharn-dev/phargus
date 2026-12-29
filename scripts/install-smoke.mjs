@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 const [format, phase] = process.argv.slice(2);
 assert.ok(format === 'import' || format === 'require');
 assert.ok(phase === 'core' || phase === 'plugins');
-const pkg = JSON.parse(await readFile('node_modules/@pharn-dev/phargus/package.json', 'utf8'));
+const pkg = JSON.parse(await readFile('node_modules/pharn-node-diagnostics/package.json', 'utf8'));
 const load = (subpath) => {
   const name = `${pkg.name}/${subpath}`;
   return format === 'import' ? import(name) : Promise.resolve(require(name));
@@ -76,7 +76,7 @@ async function checkAnalyzer() {
 const internal = (file) => {
   const path = join(
     process.cwd(),
-    'node_modules/@pharn-dev/phargus/dist',
+    'node_modules/pharn-node-diagnostics/dist',
     format === 'import' ? 'esm' : 'cjs',
     'agent',
     file,

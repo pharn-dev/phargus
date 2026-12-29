@@ -240,9 +240,9 @@ function warnOtherProcesses(followed: number | undefined, others: number): void 
       ? `${String(MAX_COUNTED_OTHER_PIDS)} or more other processes`
       : `${String(others)} other process${others === 1 ? '' : 'es'}`;
   process.emitWarning(
-    `phargus collector: skipped samples and spans from ${count} on this stream; windows follow pid ` +
+    `pharn-node-diagnostics collector: skipped samples and spans from ${count} on this stream; windows follow pid ` +
       `${String(followed)} only (counted in collector.ignored as other-process; see docs/LIMITS.md)`,
-    'PhargusCollectorWarning',
+    'PharnNodeDiagnosticsCollectorWarning',
   );
 }
 

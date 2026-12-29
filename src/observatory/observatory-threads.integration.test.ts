@@ -16,7 +16,7 @@ import {
   fixture,
   IMPORT_OBSERVATORY,
   observedEnv,
-  phargusLines,
+  pharnNodeDiagnosticsLines,
   TEST_TIMEOUT_MS,
   waitForSending,
 } from './fixtures/observed.js';
@@ -39,10 +39,10 @@ describe('threads', () => {
         const exit = await waitForExit(run, RUN_TIMEOUT_MS);
         expect(exit.code, diagnostics(run)).toBe(0);
         expect(JSON.parse(started ?? '')).toEqual({
-          main: ['phargus.observatory', 'phargus.agent'],
+          main: ['pharn-node-diagnostics.observatory', 'pharn-node-diagnostics.agent'],
           threads: [[], []],
         });
-        expect(phargusLines(run)).toHaveLength(1);
+        expect(pharnNodeDiagnosticsLines(run)).toHaveLength(1);
         expect(run.stdout()).toBe('');
       } finally {
         await intake.close();
@@ -55,7 +55,7 @@ describe('threads', () => {
     "keeps the app's preloads, flags and NODE_OPTIONS, out of the observatory's own thread",
     async () => {
       const intake = await startIntake();
-      const dir = tempDir('phargus-observatory-preload-');
+      const dir = tempDir('pharn-node-diagnostics-observatory-preload-');
       const preload = (name: string): string => {
         const file = join(dir, `${name}.cjs`);
         writeFileSync(file, `require('node:fs').writeSync(2, 'preload ${name}\\n');`);

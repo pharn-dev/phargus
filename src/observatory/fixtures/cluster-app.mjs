@@ -3,7 +3,7 @@
 import cluster from 'node:cluster';
 import { fstatSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { captureError } from '@pharn-dev/phargus/agent';
+import { captureError } from 'pharn-node-diagnostics/agent';
 
 if (cluster.isPrimary) {
   // No stdin for the workers: they would inherit the primary's, and on Windows a read pending on it

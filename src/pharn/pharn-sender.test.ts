@@ -20,7 +20,7 @@ const PAYLOAD = buildPharnPayload([
 ]) as PharnPayload;
 
 /** Where the process is marked as having a key (`src/shared/pharn-key.ts`). */
-const KEY_MARK = Symbol.for('phargus.pharnKey');
+const KEY_MARK = Symbol.for('pharn-node-diagnostics.pharnKey');
 
 let intake: Intake;
 beforeEach(async () => {
@@ -90,7 +90,7 @@ describe('createPharnSender', () => {
     expect(JSON.parse(request?.body ?? '')).toEqual(PAYLOAD);
   });
 
-  it('names the Phargus and Node.js versions as its user agent, and sends the body uncompressed', async () => {
+  it('names the Pharn Node Diagnostics and Node.js versions as its user agent, and sends the body uncompressed', async () => {
     await createPharnSender({ key: KEY, url: intake.url }).send(PAYLOAD);
     const [request] = intake.requests;
     expect(request?.headers['user-agent']).toBe(USER_AGENT);

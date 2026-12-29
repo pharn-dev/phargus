@@ -9,7 +9,7 @@ import { schemaErrors, startIntake, type Intake } from '../pharn/fixtures/intake
 import type { PharnPayload } from '../pharn/index.js';
 import { main, type MainIo } from './main.js';
 
-// CORE-1136: `phargus serve` sends redacted error messages only with PHARGUS_PHARN_MESSAGES on, a key
+// CORE-1136: `pharn-node-diagnostics serve` sends redacted error messages only with PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES on, a key
 // and an address, and the error groups it sends to pharn.dev are the same bytes with and without it.
 
 /** Test values, not credentials: built so no secret scanner reads them as one. */
@@ -27,16 +27,16 @@ async function intake(): Promise<Intake> {
 afterAll(cleanup, 60_000);
 afterEach(async () => {
   vi.unstubAllGlobals();
-  Reflect.deleteProperty(globalThis, Symbol.for('phargus.pharnKey'));
+  Reflect.deleteProperty(globalThis, Symbol.for('pharn-node-diagnostics.pharnKey'));
   await Promise.all(intakes.splice(0).map((started) => started.close()));
 });
 
 /**
- * What an app run with PHARGUS_ERROR_MESSAGES=1 writes: 3 errors in 2 groups, with their messages.
+ * What an app run with PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES=1 writes: 3 errors in 2 groups, with their messages.
  * `extra` lines go right after the header.
  */
 function writeCapture(extra: object[] = []): string {
-  const path = join(tempDir('phargus-serve-messages-'), 'capture.ndjson');
+  const path = join(tempDir('pharn-node-diagnostics-serve-messages-'), 'capture.ndjson');
   const now = Date.now();
   const error = (n: number, fn: string, message: string): object => ({
     type: 'error',
@@ -95,17 +95,17 @@ const originOf = (target: Intake): string => new URL(target.url).origin;
 /** Everything of the messages in the capture, whole or in part. */
 const MESSAGE_TEXT = /marker|alice|bob|example\.com|hunter/;
 
-describe('phargus serve and redacted error messages', () => {
+describe('pharn-node-diagnostics serve and redacted error messages', () => {
   it.each([undefined, '', '0', 'false'])(
     'AC-1: with the switch %j, no message leaves, though the input has them and the address is set',
     async (value) => {
       const [errors, content] = [await intake(), await intake()];
       const { code, lines } = await serve({
-        PHARGUS_PHARN_KEY: KEY,
-        PHARGUS_PHARN_URL: errors.url,
-        PHARGUS_PHARN_CONTENT_URL: content.url,
-        PHARGUS_ERROR_MESSAGES: '1',
-        ...(value === undefined ? {} : { PHARGUS_PHARN_MESSAGES: value }),
+        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+        PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
+        PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL: content.url,
+        PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES: '1',
+        ...(value === undefined ? {} : { PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES: value }),
       });
       expect(code).toBe(0);
       expect(content.requests).toHaveLength(0);
@@ -118,27 +118,27 @@ describe('phargus serve and redacted error messages', () => {
   it.each([
     [
       'no key',
-      { PHARGUS_PHARN_CONTENT_URL: 'http://127.0.0.1:9/v1/logs' },
-      /PHARGUS_PHARN_MESSAGES needs a pharn\.dev key: set PHARGUS_PHARN_KEY$/m,
+      { PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL: 'http://127.0.0.1:9/v1/logs' },
+      /PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES needs a pharn\.dev key: set PHARN_NODE_DIAGNOSTICS_PHARN_KEY$/m,
     ],
     [
       'no address',
-      { PHARGUS_PHARN_KEY: KEY },
-      /PHARGUS_PHARN_MESSAGES needs an address: set PHARGUS_PHARN_CONTENT_URL/,
+      { PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY },
+      /PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES needs an address: set PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL/,
     ],
     [
       'the address of the error groups',
       {
-        PHARGUS_PHARN_KEY: KEY,
-        PHARGUS_PHARN_URL: 'http://127.0.0.1:9/intake',
-        PHARGUS_PHARN_CONTENT_URL: 'http://127.0.0.1:9/intake',
+        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+        PHARN_NODE_DIAGNOSTICS_PHARN_URL: 'http://127.0.0.1:9/intake',
+        PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL: 'http://127.0.0.1:9/intake',
       },
-      /PHARGUS_PHARN_CONTENT_URL must not be the address error groups go to/,
+      /PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL must not be the address error groups go to/,
     ],
   ])('AC-1: with the switch on and %s, exits with 2 and sends nothing', async (_what, env, why) => {
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
-    const { code, lines } = await serve({ ...env, PHARGUS_PHARN_MESSAGES: '1' });
+    const { code, lines } = await serve({ ...env, PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES: '1' });
     expect(code).toBe(2);
     expect(lines.join('\n')).toMatch(why);
     expect(lines.join('\n')).not.toContain(KEY);
@@ -148,10 +148,10 @@ describe('phargus serve and redacted error messages', () => {
   it('with the switch on, sends the first message of each group, redacted, and says so', async () => {
     const [errors, content] = [await intake(), await intake()];
     const { code, lines } = await serve({
-      PHARGUS_PHARN_KEY: KEY,
-      PHARGUS_PHARN_URL: errors.url,
-      PHARGUS_PHARN_MESSAGES: '1',
-      PHARGUS_PHARN_CONTENT_URL: content.url,
+      PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+      PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
+      PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES: '1',
+      PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL: content.url,
     });
     expect(code).toBe(0);
     const body = bodyOf(content);
@@ -169,10 +169,10 @@ describe('phargus serve and redacted error messages', () => {
     expect(content.requests[0]?.headers['authorization']).toBe(`Bearer ${KEY}`);
 
     expect(lines).toContain(
-      `sending error groups to ${originOf(errors)} (PHARGUS_PHARN_KEY is set): class, code, origin, frames, commit and counts, never messages`,
+      `sending error groups to ${originOf(errors)} (PHARN_NODE_DIAGNOSTICS_PHARN_KEY is set): class, code, origin, frames, commit and counts, never messages`,
     );
     expect(lines).toContain(
-      `sending redacted error messages to ${originOf(content)} (PHARGUS_PHARN_MESSAGES is on): the first of each error group in each 10 s window, from an app run with PHARGUS_ERROR_MESSAGES=1`,
+      `sending redacted error messages to ${originOf(content)} (PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES is on): the first of each error group in each 10 s window, from an app run with PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES=1`,
     );
     expect(lines.at(-1)).toMatch(
       / pharn\.dropped=0 pharn\.messagesSent=2 pharn\.messagesDropped=0$/,
@@ -184,10 +184,10 @@ describe('phargus serve and redacted error messages', () => {
     const [errors, content] = [await intake(), await intake()];
     await content.close();
     const { code, lines } = await serve({
-      PHARGUS_PHARN_KEY: KEY,
-      PHARGUS_PHARN_URL: errors.url,
-      PHARGUS_PHARN_MESSAGES: 'true',
-      PHARGUS_PHARN_CONTENT_URL: content.url,
+      PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+      PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
+      PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES: 'true',
+      PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL: content.url,
     });
     expect(code).toBe(0);
     expect(lines.filter((line) => line.startsWith('pharn.dev messages:'))).toHaveLength(1);
@@ -206,11 +206,11 @@ describe('phargus serve and redacted error messages', () => {
         const [errors, content] = [await intake(), await intake()];
         await serve(
           {
-            PHARGUS_PHARN_KEY: KEY,
-            PHARGUS_PHARN_URL: errors.url,
-            PHARGUS_PHARN_SCHEMA_VERSION: String(version),
-            PHARGUS_PHARN_MESSAGES: value,
-            PHARGUS_PHARN_CONTENT_URL: content.url,
+            PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+            PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
+            PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION: String(version),
+            PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES: value,
+            PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL: content.url,
           },
           capture,
         );
@@ -247,10 +247,10 @@ describe('phargus serve and redacted error messages', () => {
       };
       const { code } = await serve(
         {
-          PHARGUS_PHARN_KEY: KEY,
-          PHARGUS_PHARN_URL: errors.url,
-          PHARGUS_PHARN_MESSAGES: value,
-          PHARGUS_PHARN_CONTENT_URL: content.url,
+          PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+          PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
+          PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES: value,
+          PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL: content.url,
           OTEL_EXPORTER_OTLP_ENDPOINT: originOf(otlp),
         },
         writeCapture([{ ...makeSample(at), pid: 7 }, span]),

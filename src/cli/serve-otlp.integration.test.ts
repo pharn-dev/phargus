@@ -15,7 +15,7 @@ import {
 import { main, type MainIo } from './main.js';
 import { SHUTDOWN_TIMEOUT_MS } from './serve.js';
 
-// CORE-1128: `phargus serve` sends windows and spans over OTLP only with an endpoint or with the
+// CORE-1128: `pharn-node-diagnostics serve` sends windows and spans over OTLP only with an endpoint or with the
 // observatory opt-in and the pharn.dev key. Every intake here listens on 127.0.0.1, and `fetch` to
 // any other host fails the test.
 
@@ -45,14 +45,14 @@ beforeEach(() => {
     return realFetch(input, init);
   });
   // The exporters read these from the process, not from the `env` given to `main`.
-  vi.stubEnv('PHARGUS_PHARN_KEY', undefined);
-  vi.stubEnv('PHARGUS_PHARN_PREVIEW_KEY', undefined);
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', undefined);
+  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY', undefined);
 });
 afterEach(async () => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   // The mark a key leaves on the process (`src/shared/pharn-key.ts`).
-  Reflect.deleteProperty(globalThis, Symbol.for('phargus.pharnKey'));
+  Reflect.deleteProperty(globalThis, Symbol.for('pharn-node-diagnostics.pharnKey'));
   await Promise.all(intakes.splice(0).map((intake) => intake.close()));
 });
 afterAll(cleanup, 60_000);
@@ -81,7 +81,7 @@ function writeCapture(): string {
     durationNs: 5_000_000,
     statusCode: 200,
   };
-  const path = join(tempDir('phargus-serve-otlp-'), 'capture.ndjson');
+  const path = join(tempDir('pharn-node-diagnostics-serve-otlp-'), 'capture.ndjson');
   writeFileSync(
     path,
     [
@@ -166,20 +166,20 @@ function spansAt(target: Intake): { name: string; spanId: string }[] {
 function expectBothSignals(target: Intake): void {
   expect(paths(target)).toEqual([METRICS_PATH, TRACES_PATH]);
   expect(target.requests.find(({ url }) => url === METRICS_PATH)?.body).toMatch(
-    /"name":"phargus\./,
+    /"name":"pharn_node_diagnostics\./,
   );
   expect(spansAt(target).map(({ spanId }) => spanId)).toEqual(SPAN_IDS);
 }
 
-describe('phargus serve and OTLP', () => {
-  it.each(['--otlp-observatory', 'PHARGUS_OBSERVATORY'])(
+describe('pharn-node-diagnostics serve and OTLP', () => {
+  it.each(['--otlp-observatory', 'PHARN_NODE_DIAGNOSTICS_OBSERVATORY'])(
     'AC-1: with the key and %s, sends metrics and traces to the intake',
     async (source) => {
       const [errors, observatory] = [await intake(), await intake()];
       const env = {
-        PHARGUS_PHARN_KEY: KEY,
-        PHARGUS_PHARN_URL: errors.url,
-        PHARGUS_OBSERVATORY_URL: baseOf(observatory),
+        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+        PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
+        PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: baseOf(observatory),
       };
       const lines =
         source === '--otlp-observatory'
@@ -203,9 +203,9 @@ describe('phargus serve and OTLP', () => {
   it('AC-2: with only the key, nothing goes over OTLP and errors go out as today', async () => {
     const [errors, observatory] = [await intake(), await intake()];
     const lines = await served({
-      PHARGUS_PHARN_KEY: KEY,
-      PHARGUS_PHARN_URL: errors.url,
-      PHARGUS_OBSERVATORY_URL: baseOf(observatory),
+      PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+      PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
+      PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: baseOf(observatory),
     });
     expect(observatory.requests).toHaveLength(0);
     expect(fetched).toEqual([errors.url]);
@@ -219,8 +219,8 @@ describe('phargus serve and OTLP', () => {
     async (source) => {
       const [errors, backend] = [await intake(), await intake()];
       const env = {
-        PHARGUS_PHARN_KEY: KEY,
-        PHARGUS_PHARN_URL: errors.url,
+        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+        PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
         OTEL_EXPORTER_OTLP_HEADERS: HEADERS,
       };
       const lines =
@@ -259,9 +259,9 @@ describe('phargus serve and OTLP', () => {
     const [errors, observatory] = [await intake(), await intake()];
     await served(
       {
-        PHARGUS_PHARN_KEY: KEY,
-        PHARGUS_PHARN_URL: errors.url,
-        PHARGUS_OBSERVATORY_URL: baseOf(observatory),
+        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+        PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
+        PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: baseOf(observatory),
       },
       ['--otlp-observatory'],
     );
@@ -276,9 +276,9 @@ describe('phargus serve and OTLP', () => {
     const [errors, observatory, backend] = [await intake(), await intake(), await intake()];
     const lines = await served(
       {
-        PHARGUS_PHARN_KEY: KEY,
-        PHARGUS_PHARN_URL: errors.url,
-        PHARGUS_OBSERVATORY_URL: baseOf(observatory),
+        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+        PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
+        PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: baseOf(observatory),
         OTEL_EXPORTER_OTLP_ENDPOINT: baseOf(backend),
         OTEL_EXPORTER_OTLP_HEADERS: `${HEADERS},${AUTH_HEADERS}`,
       },
@@ -298,7 +298,7 @@ describe('phargus serve and OTLP', () => {
     ]);
   }, 30_000);
 
-  it.each(['--otlp-observatory', 'PHARGUS_OBSERVATORY'])(
+  it.each(['--otlp-observatory', 'PHARN_NODE_DIAGNOSTICS_OBSERVATORY'])(
     'refuses --otlp-endpoint next to %s with exit 2 and sends nothing',
     async (source) => {
       const [errors, observatory, backend] = [await intake(), await intake(), await intake()];
@@ -306,9 +306,9 @@ describe('phargus serve and OTLP', () => {
       const run = serve(
         ['--otlp-endpoint', baseOf(backend), ...(isFlag ? [source] : []), writeCapture()],
         {
-          PHARGUS_PHARN_KEY: KEY,
-          PHARGUS_PHARN_URL: errors.url,
-          PHARGUS_OBSERVATORY_URL: baseOf(observatory),
+          PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+          PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
+          PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: baseOf(observatory),
           ...(isFlag ? {} : { [source]: '1' }),
         },
       );
@@ -325,8 +325,8 @@ describe('phargus serve and OTLP', () => {
     const [errors, backend] = [await intake(), await intake()];
     const lines = await served(
       {
-        PHARGUS_PHARN_KEY: KEY,
-        PHARGUS_PHARN_URL: errors.url,
+        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+        PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
         OTEL_EXPORTER_OTLP_HEADERS: AUTH_HEADERS,
       },
       ['--otlp-endpoint', baseOf(backend)],
@@ -366,9 +366,9 @@ describe('phargus serve and OTLP', () => {
     for (const hung of [errors, observatory]) hung.respond(() => undefined);
     const run = await replayed(
       {
-        PHARGUS_PHARN_KEY: KEY,
-        PHARGUS_PHARN_URL: errors.url,
-        PHARGUS_OBSERVATORY_URL: baseOf(observatory),
+        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+        PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
+        PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: baseOf(observatory),
       },
       ['--otlp-observatory'],
     );
@@ -388,9 +388,9 @@ describe('phargus serve and OTLP', () => {
     });
     const lines = await served(
       {
-        PHARGUS_PHARN_KEY: KEY,
-        PHARGUS_PHARN_URL: errors.url,
-        PHARGUS_OBSERVATORY_URL: baseOf(observatory),
+        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+        PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
+        PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: baseOf(observatory),
       },
       ['--otlp-observatory'],
     );
@@ -427,7 +427,7 @@ describe('phargus serve and OTLP', () => {
 
   it('with an input file that is missing, exits 1 and sends nothing', async () => {
     const backend = await intake();
-    const missing = join(tempDir('phargus-serve-otlp-'), 'missing.ndjson');
+    const missing = join(tempDir('pharn-node-diagnostics-serve-otlp-'), 'missing.ndjson');
     const run = serve(['--otlp-endpoint', baseOf(backend), missing], {});
     expect(await run.exited).toBe(1);
     expect(backend.requests).toHaveLength(0);

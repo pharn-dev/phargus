@@ -34,7 +34,7 @@ const server = createServer((req, res) => res.end('ok'));
 server.listen(0, '127.0.0.1', async () => {
   const base = 'http://127.0.0.1:' + server.address().port;
   await (await fetch(base + '/users/42?token=abc123')).text();
-  // Long enough for a sample after the request (PHARGUS_INTERVAL_MS is 50).
+  // Long enough for a sample after the request (PHARN_NODE_DIAGNOSTICS_INTERVAL_MS is 50).
   setTimeout(() => {
     server.close();
     server.closeAllConnections();
@@ -48,16 +48,16 @@ afterEach(async () => {
   await Promise.all(intakes.splice(0).map((intake) => intake.close()));
 });
 
-describe('phargus serve --otlp-observatory, end to end', () => {
+describe('pharn-node-diagnostics serve --otlp-observatory, end to end', () => {
   it('AC-1/AC-4: a real app piped into the built CLI reaches the intake with no request path', async () => {
     const [errors, observatory] = [await startIntake(), await startIntake()];
     intakes.push(errors, observatory);
-    const appPath = join(tempDir('phargus-otlp-e2e-'), 'app.mjs');
+    const appPath = join(tempDir('pharn-node-diagnostics-otlp-e2e-'), 'app.mjs');
     writeFileSync(appPath, APP);
 
     const app = track(
       spawn(process.execPath, ['--import', AGENT, appPath], {
-        env: cliEnv({ PHARGUS_INTERVAL_MS: '50' }),
+        env: cliEnv({ PHARN_NODE_DIAGNOSTICS_INTERVAL_MS: '50' }),
         stdio: ['ignore', 'pipe', 'pipe'],
       }),
       'never-read',
@@ -65,9 +65,9 @@ describe('phargus serve --otlp-observatory, end to end', () => {
     const cli = startCli(
       ['serve', '--port', '0', '--no-passthrough', '--otlp-observatory'],
       cliEnv({
-        PHARGUS_PHARN_KEY: KEY,
-        PHARGUS_PHARN_URL: errors.url,
-        PHARGUS_OBSERVATORY_URL: `${new URL(observatory.url).origin}/api/v1/otlp`,
+        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
+        PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
+        PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: `${new URL(observatory.url).origin}/api/v1/otlp`,
       }),
     );
     await pipeline(app.child.stdout, cli.child.stdin);

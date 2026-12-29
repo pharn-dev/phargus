@@ -35,7 +35,7 @@ import { pathToFileURL } from 'node:url';
 const [srcDir, path, maxBytes, windowCount] = process.argv.slice(1);
 const warnings = [];
 process.on('warning', (warning) => {
-  if (warning.name === 'PhargusPersistenceWarning') warnings.push(warning.message);
+  if (warning.name === 'PharnNodeDiagnosticsPersistenceWarning') warnings.push(warning.message);
 });
 const { createCollector } = await import(pathToFileURL(join(srcDir, 'index.ts')).href);
 const collector = createCollector({
@@ -120,7 +120,7 @@ const STARTS = Array.from({ length: WINDOW_COUNT }, (_, index) => index * 1000);
 
 describe('collector persistence under the permission model (CORE-246)', () => {
   it('with write access to the persistence file only, consume() completes, every window arrives, and the failed compactions are counted with one warning', () => {
-    dir = realpathSync(mkdtempSync(join(tmpdir(), 'phargus-persist-perm-')));
+    dir = realpathSync(mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-persist-perm-')));
     const path = join(dir, 'windows.ndjson');
     const { result, output } = runUnderPermission([path], path);
 
@@ -136,7 +136,7 @@ describe('collector persistence under the permission model (CORE-246)', () => {
   }, 70_000);
 
   it('with the documented grant (the file and its .compact.tmp), compaction succeeds and nothing fails', () => {
-    dir = realpathSync(mkdtempSync(join(tmpdir(), 'phargus-persist-perm-ok-')));
+    dir = realpathSync(mkdtempSync(join(tmpdir(), 'pharn-node-diagnostics-persist-perm-ok-')));
     const path = join(dir, 'windows.ndjson');
     const { result, output } = runUnderPermission([path, `${path}.compact.tmp`], path);
 
