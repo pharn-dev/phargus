@@ -7,6 +7,11 @@ All notable changes to Pharn Node Diagnostics are recorded here. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- The README is short: what the tool does, a new recording of the dashboard, two commands and three facts. Its
+  detail moved to pages of its own in `docs/`, and `docs/README.md` links them all. Nothing the package does changes.
+
 ## [0.10.0] - 2026-12-29
 
 Pharn Node Diagnostics is a local tool only (CORE-1928). The opt-in link to pharn.dev and the client for

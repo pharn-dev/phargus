@@ -4,6 +4,15 @@ What Pharn Node Diagnostics does **not** guarantee, stated plainly. These are th
 limits and the known gaps in what is built. For the security design see
 [`THREAT-MODEL.md`](./THREAT-MODEL.md).
 
+## In short
+
+- Tracing adds CPU time to every request. [Section 1](#1-cost-and-overhead) has the measured numbers.
+- The agent runs inside your app. When the process stops, so does the agent.
+- The dashboard follows one process, not a cluster.
+- When the reader is slow, data is dropped and counted.
+- It names the request that blocked the app, not the line of code.
+- A regression names a commit, and does not prove that the commit is the cause.
+
 ## 1. Cost and overhead
 
 - **Overhead is measured, never zero.** `bench/overhead.mjs` compares agent-off with the agent
@@ -205,7 +214,7 @@ limits and the known gaps in what is built. For the security design see
   `service.name`, from code or the environment. It leaves out a `service.version` that looks like a
   random token and is not a commit, so `1.4.2+<40-character sha>` is not sent.
 - **The OTLP `metadata` profile catches a secret in a route template only when it looks like one.** The
-  README lists [what is left out](../README.md#what-each-profile-sends). A name, a short id or a
+  OpenTelemetry page lists [what is left out](./opentelemetry.md#what-each-profile-sends). A name, a short id or a
   word-like secret in a route your code declares, or builds from request text, is sent. So are about
   17 % of random tokens of 20 letters and digits and 3 % of those of 32: the ones with digits in fewer
   than two places. A harmless route that looks private (`/a b`, `/i18n-export-to-s3-bucket`) loses its

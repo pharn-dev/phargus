@@ -189,7 +189,7 @@ Status legend:
 - ✅ Every window field but the backpressure hotspots, `dropped`, `errors`, `suspended`, `deopts` and
   `routes` exported as an OTLP metric: event loop lag and memory gauges, GC count, counts by kind and
   pause, backpressure events and stalls, and the window's sample and late-sample counts (maxima and last
-  values as gauges, per-window totals as delta sums; the list is in the README). Metrics carry the
+  values as gauges, per-window totals as delta sums; the list is in `docs/opentelemetry.md`). Metrics carry the
   resource attributes `service.name`, `service.version` when set, `service.instance.id` (a per-process
   UUID, or `serviceInstanceId`), `host.name` and `process.pid`, and `vcs.ref.head.revision` when every
   window of the request names the same commit (spans the same, beside `service.name` and
