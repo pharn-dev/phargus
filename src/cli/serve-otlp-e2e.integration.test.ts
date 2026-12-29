@@ -21,12 +21,12 @@ import {
 } from '../../test/support.js';
 import { startIntake, type Intake } from '../../test/intake.js';
 
-// CORE-1128: a real app under the built agent, piped into the built CLI with the observatory opt-in
-// and a key. Both intakes are on 127.0.0.1.
+// CORE-1128: a real app under the built agent, piped into the built CLI with an OTLP endpoint on
+// 127.0.0.1.
 
 const AGENT = pathToFileURL(join(repoRoot, 'dist', 'esm', 'agent', 'auto.js')).href;
 /** A test value, not a credential: built so no secret scanner reads it as one. */
-const KEY = ['test', 'key', 'otlp', 'e2e'].join('-');
+const AUTH = ['Bearer', 'test-otlp-e2e'].join(' ');
 
 const APP = `
 import { createServer } from 'node:http';
@@ -48,10 +48,11 @@ afterEach(async () => {
   await Promise.all(intakes.splice(0).map((intake) => intake.close()));
 });
 
-describe('pharn-node-diagnostics serve --otlp-observatory, end to end', () => {
-  it('AC-1/AC-4: a real app piped into the built CLI reaches the intake with no request path', async () => {
-    const [errors, observatory] = [await startIntake(), await startIntake()];
-    intakes.push(errors, observatory);
+describe('pharn-node-diagnostics serve --otlp-endpoint, end to end', () => {
+  it('a real app piped into the built CLI reaches the endpoint, with the headers and no query string', async () => {
+    const backend = await startIntake();
+    intakes.push(backend);
+    const base = `${new URL(backend.url).origin}/otlp`;
     const appPath = join(tempDir('pharn-node-diagnostics-otlp-e2e-'), 'app.mjs');
     writeFileSync(appPath, APP);
 
@@ -63,19 +64,15 @@ describe('pharn-node-diagnostics serve --otlp-observatory, end to end', () => {
       'never-read',
     );
     const cli = startCli(
-      ['serve', '--port', '0', '--no-passthrough', '--otlp-observatory'],
-      cliEnv({
-        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
-        PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
-        PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: `${new URL(observatory.url).origin}/api/v1/otlp`,
-      }),
+      ['serve', '--port', '0', '--no-passthrough', '--otlp-endpoint', base],
+      cliEnv({ OTEL_EXPORTER_OTLP_HEADERS: `authorization=${encodeURIComponent(AUTH)}` }),
     );
     await pipeline(app.child.stdout, cli.child.stdin);
     const exit = await waitForExit(app, RUN_TIMEOUT_MS);
     expect(exit.code, diagnostics(app)).toBe(0);
     await waitForStderr(cli, INPUT_ENDED_LINE, RUN_TIMEOUT_MS);
     const received = (signal: string): boolean =>
-      observatory.requests.some(({ url }) => url === `/api/v1/otlp/v1/${signal}`);
+      backend.requests.some(({ url }) => url === `/otlp/v1/${signal}`);
     // Before the stop: on Windows a SIGTERM ends the process without running its handlers.
     await waitFor(
       () => received('metrics') && received('traces'),
@@ -84,11 +81,12 @@ describe('pharn-node-diagnostics serve --otlp-observatory, end to end', () => {
     );
     await stopCli(cli);
 
-    for (const { headers, body } of observatory.requests) {
-      expect(headers['authorization']).toBe(`Bearer ${KEY}`);
-      expect(body).not.toContain('/users/42');
+    for (const { headers, body } of backend.requests) {
+      expect(headers['authorization']).toBe(AUTH);
       expect(body).not.toContain('abc123');
     }
-    expect(cli.stderr()).not.toContain(KEY);
+    const traces = backend.requests.filter(({ url }) => url === '/otlp/v1/traces');
+    expect(traces.map(({ body }) => body).join('\n')).toContain('/users/42');
+    expect(cli.stderr()).not.toContain('test-otlp-e2e');
   }, 90_000);
 });

@@ -86,8 +86,7 @@ h2 {
   color: var(--error);
 }
 
-#dropped,
-#pharn {
+#dropped {
   margin: 0;
   font-size: 0.9rem;
   color: var(--reconnecting);

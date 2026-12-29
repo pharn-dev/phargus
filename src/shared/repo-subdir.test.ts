@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ErrorFrame } from '../agent/error-record.js';
-import { errorSignature } from '../collector/error-signature.js';
 import { symbolizationFieldsOf } from '../collector/error-symbolization.js';
-import { SCHEMA_PATTERNS, toPayloadGroup } from '../pharn/payload.js';
 import { repoSubdirPrefixer } from './repo-subdir.js';
 
 // CORE-1148: the app's folder in the repository, put before every in-app frame path.
 
-const PATH = new RegExp(SCHEMA_PATTERNS.path, 'u');
+/** Every ASCII character a folder name may hold; it may also start with one `@`. */
+const ALLOWED = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789' + '_.+()[]~-';
 
 function frame(path?: string): ErrorFrame {
   const built = { file: '/srv/app/page.js', line: 1, column: 2 };
@@ -36,10 +35,10 @@ describe('repoSubdirPrefixer', () => {
     ['a'.repeat(200), `${'a'.repeat(200)}/`],
     // The folder is added also when the path already starts with it.
     ['app', 'app/'],
-  ])('accepts %j as the prefix %j, and the payload accepts the path', (value, prefix) => {
+  ])('accepts %j as the prefix %j, and the collector accepts the path', (value, prefix) => {
     const { path, warnings } = apply(value);
     expect(path).toBe(`${prefix}app/page.tsx`);
-    expect(path).toMatch(PATH);
+    expect(symbolizationFieldsOf(frame(path))).toBeDefined();
     expect(warnings).toEqual([]);
   });
 
@@ -70,12 +69,12 @@ describe('repoSubdirPrefixer', () => {
     expect(warnings[0]).not.toContain('\n');
   });
 
-  it('accepts a folder name exactly when the payload does, for every ASCII character', () => {
+  it('accepts exactly the listed ASCII characters in a folder name', () => {
     for (let code = 0; code < 128; code += 1) {
       const name = `a${String.fromCharCode(code)}b`;
       if (name === 'a/b') continue;
       expect(apply(name).warnings.length === 0, JSON.stringify(name)).toBe(
-        PATH.test(`${name}/app/page.tsx`),
+        ALLOWED.includes(String.fromCharCode(code)),
       );
     }
   });
@@ -107,17 +106,6 @@ describe('repoSubdirPrefixer', () => {
     // The collector takes every one of them, and would refuse a longer path.
     for (const each of frames) expect(symbolizationFieldsOf(each)).toBeDefined();
     expect(symbolizationFieldsOf(frame('a'.repeat(513)))).toBeUndefined();
-
-    // The payload sends them as they are, under the signature a receiver computes from them.
-    const group = toPayloadGroup({
-      error: { class: 'Error', origin: 'handled', frames },
-      count: 1,
-      firstSeen: 1,
-      lastSeen: 1,
-    });
-    expect(group?.frames.map((sent) => sent.inApp)).toEqual([false, true, true]);
-    const sent = (group?.frames ?? []).map((each) => ({ file: '', line: 1, column: 1, ...each }));
-    expect(group?.signature).toBe(errorSignature({ class: 'Error', frames: sent }).signature);
   });
 
   it('leaves a path of any length as it is without a folder', () => {

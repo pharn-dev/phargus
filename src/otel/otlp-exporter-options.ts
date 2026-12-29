@@ -1,7 +1,5 @@
 import { readOtelEnv } from '../agent/otel-env.js';
 import { refuseUrlCredentials, resolveRequestHeaders } from '../collector/http-request.js';
-import { isPharnHost } from '../shared/pharn-host.js';
-import { pharnKeySeen } from '../shared/pharn-key.js';
 import { USER_AGENT } from '../shared/sdk.js';
 import { requireOtlpProfile } from './otlp-resource.js';
 import type { OtlpTarget } from './otlp-transport.js';
@@ -20,8 +18,7 @@ export type OtlpExporterOptions = {
   headers?: Record<string, string>;
   /**
    * How request bodies are sent: `'gzip'` (with `content-encoding: gzip`) or `'none'`. Without it,
-   * `OTEL_EXPORTER_OTLP_COMPRESSION` decides when it is `gzip` or `none`, and else it is `'gzip'`
-   * for an endpoint on pharn.dev and `'none'` for any other.
+   * `OTEL_EXPORTER_OTLP_COMPRESSION` decides when it is `gzip` or `none`, and else it is `'none'`.
    */
   compression?: 'gzip' | 'none';
   /**
@@ -32,10 +29,7 @@ export type OtlpExporterOptions = {
   /**
    * What each request carries (default `'default'`). `'metadata'` leaves out the request path, the
    * host name and the pid, and names a span by its method, and by its route template when that does
-   * not look private. It is forced, whatever is passed here, for an endpoint on pharn.dev, and for
-   * any endpoint once this process has a pharn.dev key: in `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` or
-   * `PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY`, or passed to `pharn-node-diagnostics/pharn`. That is decided again for
-   * each batch, and stays once decided.
+   * not look private.
    */
   profile?: OtlpProfile;
   timeoutMs?: number;
@@ -101,8 +95,8 @@ function requirePositiveSafeInteger(name: string, value: number): void {
   }
 }
 
-/** The option, else the variable, else the default for the host. A bad variable is not fatal. */
-function resolveCompression(option: unknown, toPharn: boolean): 'gzip' | 'none' {
+/** The option, else the variable, else `'none'`. A bad variable is not fatal. */
+function resolveCompression(option: unknown): 'gzip' | 'none' {
   if (option === 'gzip' || option === 'none') return option;
   if (option !== undefined) throw new TypeError("compression must be 'gzip' or 'none'");
   const value = process.env[COMPRESSION_VARIABLE]?.toLowerCase();
@@ -110,7 +104,7 @@ function resolveCompression(option: unknown, toPharn: boolean): 'gzip' | 'none' 
   if (value !== undefined && value !== '') {
     process.emitWarning(`${COMPRESSION_VARIABLE} is ignored: it must be 'gzip' or 'none'`);
   }
-  return toPharn ? 'gzip' : 'none';
+  return 'none';
 }
 
 /** The caller's headers, with this exporter's `user-agent` when they name none. */
@@ -171,16 +165,12 @@ export function resolveOtlpExporterOptions(
   }
   const profile = requireOtlpProfile(options.profile);
   if (otel.problem !== undefined) process.emitWarning(`OTLP exporter: ${otel.problem}`);
-  // pharn.dev takes metadata only (decision 0003). A key decides it whatever the endpoint, since a
-  // proxy can stand in front of pharn.dev; the host decides it for a key passed only in `headers`.
-  const toPharn = isPharnHost(parsed.hostname);
-  const forced = pharnKeySeen() || toPharn;
-  const compression = resolveCompression(options.compression, toPharn);
+  const compression = resolveCompression(options.compression);
   return {
     target: { url: options.url, origin: parsed.origin, headers, timeoutMs, compression },
     serviceName,
     serviceVersion: otel.serviceVersion,
-    profile: forced ? 'metadata' : profile,
+    profile,
     flushIntervalMs,
     maxBatchSize,
     maxQueueSize,

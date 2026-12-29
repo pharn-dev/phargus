@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { DEFAULT_MAX_LINE_BYTES, type AlertMetric, type AlertRule } from '../collector/index.js';
 import { isLoopbackHost } from '../dashboard/index.js';
 import { REPO_SUBDIR_VARIABLE } from '../shared/repo-subdir.js';
-import { resolveContentUrl, resolveOtlpDestination, type OtlpDestination } from './otlp-options.js';
+import { resolveOtlpDestination, type OtlpDestination } from './otlp-options.js';
 import { UsageError } from './usage-error.js';
 
 export { UsageError };
@@ -42,22 +42,8 @@ export type ServeOptions = {
    */
   persist: string | undefined;
   /**
-   * The pharn.dev link (opt-in): a non-empty `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` turns it on, and a non-empty
-   * `PHARN_NODE_DIAGNOSTICS_PHARN_URL` overrides the intake address. Environment only: a key on the command line
-   * would show in the process list.
-   */
-  pharnKey: string | undefined;
-  pharnUrl: string | undefined;
-  /** A non-empty `PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION`, as given; `createPharnExporter` checks it. */
-  pharnSchemaVersion: string | undefined;
-  /**
-   * Where redacted error messages go (opt-in), from `PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL`. Undefined (no message
-   * leaves the process) unless `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` is on. Environment only, like the key.
-   */
-  pharnContentUrl: string | undefined;
-  /**
-   * Where windows and spans go as OTLP (opt-in), from `--otlp-endpoint`, `--otlp-observatory` or
-   * their variables. Undefined (nothing is sent) without one; a pharn.dev key alone is not one.
+   * Where windows and spans go as OTLP (opt-in), from `--otlp-endpoint`, else a non-empty
+   * `OTEL_EXPORTER_OTLP_ENDPOINT`. Undefined (nothing is sent) without either.
    */
   otlp: OtlpDestination | undefined;
 };
@@ -209,12 +195,9 @@ function parseAlertFlag(value: string): AlertRule {
  * Parses `argv` (without the node and script entries). `--help` and `--version` win over
  * everything else. The token comes from `--token`, else a non-empty `PHARN_NODE_DIAGNOSTICS_TOKEN`, the
  * repository root from `--repo-root`, else a non-empty `PHARN_NODE_DIAGNOSTICS_REPO_ROOT`, and the window file
- * from `--persist`, else a non-empty `PHARN_NODE_DIAGNOSTICS_PERSIST`; the pharn.dev key, address and schema
- * version from a non-empty `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`, `PHARN_NODE_DIAGNOSTICS_PHARN_URL` and
- * `PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION`; the address for redacted error messages from
- * `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` and `PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL` (`resolveContentUrl`); the OTLP destination from `--otlp-endpoint`, `--otlp-observatory`
- * and their variables (`resolveOtlpDestination`); a host or an `--allowed-host` that is not loopback
- * without a token is refused here, before anything binds.
+ * from `--persist`, else a non-empty `PHARN_NODE_DIAGNOSTICS_PERSIST`; the OTLP destination from
+ * `--otlp-endpoint` and its variables (`resolveOtlpDestination`); a host or an `--allowed-host` that is
+ * not loopback without a token is refused here, before anything binds.
  */
 export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv): ParsedArgs {
   let parsed;
@@ -239,7 +222,6 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
         'repo-subdir': { type: 'string' },
         persist: { type: 'string' },
         'otlp-endpoint': { type: 'string' },
-        'otlp-observatory': { type: 'boolean' },
       },
     });
   } catch (error) {
@@ -329,15 +311,10 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
   const repoRootValue =
     repoRootFlag ?? (envRepoRoot === undefined || envRepoRoot === '' ? undefined : envRepoRoot);
 
-  const nonEmpty = (name: string): string | undefined => {
-    const value = env[name];
-    return value === undefined || value === '' ? undefined : value;
-  };
-
   if (values.persist !== undefined && values.persist.length === 0) {
     throw new UsageError('--persist must not be empty');
   }
-  const persistValue = values.persist ?? nonEmpty('PHARN_NODE_DIAGNOSTICS_PERSIST');
+  const persistValue = values.persist ?? (env['PHARN_NODE_DIAGNOSTICS_PERSIST'] || undefined);
 
   const alertValues = values.alert ?? [];
   const repeated = alertValues.find((value, index) => alertValues.indexOf(value) !== index);
@@ -351,10 +328,7 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
     throw new UsageError('--rules must not be empty');
   }
 
-  const otlp = resolveOtlpDestination(
-    { endpoint: values['otlp-endpoint'], observatory: values['otlp-observatory'] === true },
-    env,
-  );
+  const otlp = resolveOtlpDestination(values['otlp-endpoint'], env);
 
   const [spec] = rest;
   const input: ServeInput =
@@ -376,10 +350,6 @@ export function parseServeArgs(argv: readonly string[], env: NodeJS.ProcessEnv):
       repoRoot: repoRootValue === undefined ? undefined : resolve(repoRootValue),
       repoSubdir: values['repo-subdir'] ?? env[REPO_SUBDIR_VARIABLE],
       persist: persistValue === undefined ? undefined : resolve(persistValue),
-      pharnKey: nonEmpty('PHARN_NODE_DIAGNOSTICS_PHARN_KEY'),
-      pharnUrl: nonEmpty('PHARN_NODE_DIAGNOSTICS_PHARN_URL'),
-      pharnSchemaVersion: nonEmpty('PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION'),
-      pharnContentUrl: resolveContentUrl(env),
       otlp,
     },
   };

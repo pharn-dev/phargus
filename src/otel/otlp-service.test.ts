@@ -16,7 +16,6 @@ import type { OtlpKeyValue } from './otlp-types.js';
 const SHA = 'fa1eade47b73733d6312d5abfad33ce9e4068081';
 // Built here, so no secret scanner reads it as a credential.
 const TOKEN = ['ghp', 'aB3d'.repeat(9)].join('_');
-const KEY = ['test', 'key', 'service'].join('-');
 
 const SPAN: SpanRecord = {
   type: 'span',
@@ -71,13 +70,13 @@ const intakes: Intake[] = [];
 afterEach(async () => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  // The mark a key leaves on the process (`src/shared/pharn-key.ts`).
-  Reflect.deleteProperty(globalThis, Symbol.for('pharn-node-diagnostics.pharnKey'));
   await Promise.all(intakes.splice(0).map((intake) => intake.close()));
 });
 
 /** The service a metrics and a trace exporter send to a loopback endpoint. */
-async function sent(options: { serviceName?: string } = {}): Promise<Service[]> {
+async function sent(
+  options: { serviceName?: string; profile?: OtlpProfile } = {},
+): Promise<Service[]> {
   const intake = await startIntake();
   intakes.push(intake);
   const metrics = createOtlpMetricsExporter({ url: intake.url, ...options });
@@ -124,13 +123,13 @@ describe('the exporters', () => {
     expect(await sent()).toEqual(twice({ name: 'pharn-node-diagnostics', version: '1.4.2' }));
   });
 
-  it('with a pharn.dev key leave out a service.version that looks like a token, and only that', async () => {
-    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', KEY);
+  it('with the metadata profile leave out a service.version that looks like a token, and only that', async () => {
+    const profile = 'metadata';
     vi.stubEnv('OTEL_SERVICE_NAME', 'orders');
     vi.stubEnv('OTEL_RESOURCE_ATTRIBUTES', `service.version=${TOKEN}`);
-    expect(await sent()).toEqual(twice({ name: 'orders', version: undefined }));
+    expect(await sent({ profile })).toEqual(twice({ name: 'orders', version: undefined }));
     vi.stubEnv('OTEL_RESOURCE_ATTRIBUTES', 'service.version=1.4.2');
-    expect(await sent()).toEqual(twice({ name: 'orders', version: '1.4.2' }));
+    expect(await sent({ profile })).toEqual(twice({ name: 'orders', version: '1.4.2' }));
   });
 
   it('warn once each for a malformed list, without quoting it, and still send', async () => {

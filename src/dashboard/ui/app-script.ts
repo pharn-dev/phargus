@@ -105,7 +105,6 @@ export const APP_SCRIPT: string =
     var statusEl = document.getElementById('status');
     var commitEl = document.getElementById('commit');
     var droppedEl = document.getElementById('dropped');
-    var pharnEl = document.getElementById('pharn');
     var lagEl = document.getElementById('lag');
     var memoryEl = document.getElementById('memory');
     var gcEl = document.getElementById('gc');
@@ -137,7 +136,6 @@ export const APP_SCRIPT: string =
       !statusEl ||
       !commitEl ||
       !droppedEl ||
-      !pharnEl ||
       !lagEl ||
       !memoryEl ||
       !gcEl ||
@@ -266,17 +264,6 @@ export const APP_SCRIPT: string =
         (errors > 0 ? ', ' + errors + ' handled errors over the rate cap' : '');
       droppedEl.hidden = dropped.samples === 0 && dropped.spans === 0 && errors === 0;
       waterfallDroppedEl.hidden = dropped.spans === 0;
-    }
-
-    /** The pharn.dev link's count of accepted requests whose errors had no in-app frame. */
-    function renderPharn(status) {
-      var count = status.noInAppFrames;
-      pharnEl.textContent =
-        'pharn.dev: ' +
-        count +
-        (count === 1 ? ' error batch' : ' error batches') +
-        ' sent with no in-app frame; check --repo-root';
-      pharnEl.hidden = false;
     }
 
     /** Runs every second: after max(3 windows, 5 s) without a window, a live stream reads stale. */
@@ -993,8 +980,7 @@ export const APP_SCRIPT: string =
         parsed.event !== 'window' &&
         parsed.event !== 'alert' &&
         parsed.event !== 'span' &&
-        parsed.event !== 'regression' &&
-        parsed.event !== 'pharn'
+        parsed.event !== 'regression'
       ) {
         return;
       }
@@ -1012,8 +998,6 @@ export const APP_SCRIPT: string =
           addSpan(payload);
         } else if (parsed.event === 'regression') {
           renderRegression(payload);
-        } else if (parsed.event === 'pharn') {
-          renderPharn(payload);
         } else {
           addAlert(payload);
         }
@@ -1086,7 +1070,6 @@ export const APP_SCRIPT: string =
           clearDeopts();
           clearTrends();
           clearWaterfall();
-          pharnEl.hidden = true;
           connected = true;
           setStatus('live', 'live');
           return readLoop(response.body.getReader()).then(function () {

@@ -20,11 +20,6 @@ export type Counts = {
   /** Rule runs that failed and windows no run saw; present only with `--rules`. */
   ruleFailed?: number;
   ruleSkippedWindows?: number;
-  /** Errors the pharn.dev link did not deliver; present only with `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`. */
-  pharnDropped?: number;
-  /** Redacted error messages sent, and lost; present only with `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` on. */
-  messagesSent?: number;
-  messagesDropped?: number;
   /** Windows and spans sent over OTLP, and lost (see `OpenedOtlp`); present only with OTLP on. */
   otlpSent?: number;
   otlpDropped?: number;
@@ -62,13 +57,6 @@ export function formatCounts(counts: Counts): string {
     (counts.ruleSkippedWindows === undefined
       ? ''
       : ` collector.ruleSkippedWindows=${String(counts.ruleSkippedWindows)}`) +
-    (counts.pharnDropped === undefined ? '' : ` pharn.dropped=${String(counts.pharnDropped)}`) +
-    (counts.messagesSent === undefined
-      ? ''
-      : ` pharn.messagesSent=${String(counts.messagesSent)}`) +
-    (counts.messagesDropped === undefined
-      ? ''
-      : ` pharn.messagesDropped=${String(counts.messagesDropped)}`) +
     (counts.otlpSent === undefined ? '' : ` otlp.sent=${String(counts.otlpSent)}`) +
     (counts.otlpDropped === undefined ? '' : ` otlp.dropped=${String(counts.otlpDropped)}`)
   );
