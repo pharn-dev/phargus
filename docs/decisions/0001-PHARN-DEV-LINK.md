@@ -1,5 +1,8 @@
 # 0001 — The link to pharn.dev
 
+> **Dropped.** The target was dropped on 2026-12-28 and the code was removed in 0.10.0 (CORE-1928). This
+> record stays as history.
+
 > **Status: built** (CORE-524). The link ships as `pharn-node-diagnostics/pharn` and `pharn-node-diagnostics serve`
 > turns it on when `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` is set; its tests hold it to this record (listed under
 > "Consequences"). Epic CORE-488: Pharn Node Diagnostics reports a production error with its frames and the commit.

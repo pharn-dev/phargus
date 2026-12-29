@@ -231,7 +231,7 @@ const SUMS: readonly MetricSpec[] = [
  * `commit`. With `profile: 'metadata'` it carries no `host.name` and no `process.pid`, a
  * `serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8 as a UUID made from its SHA-256,
  * no `commit` that is not one, and no `serviceVersion` that looks like a random token and is not a
- * commit; this function reads no environment variable, so nothing forces the profile here. Throws a
+ * commit; this function reads no environment variable. Throws a
  * TypeError for an empty or non-string `serviceInstanceId` or an unknown `profile`.
  */
 export function toOtlpMetrics(

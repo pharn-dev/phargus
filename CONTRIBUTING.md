@@ -4,9 +4,9 @@ Thanks for your interest in Pharn Node Diagnostics — _all-seeing runtime diagn
 
 ## Project shape
 
-Pharn Node Diagnostics is a single npm package. Its twelve modules live under `src/` (`agent`, `collector`,
-`analyzer`, `dashboard`, `plugin-runner`, `otel`, `pharn`, `express`, `fastify`, `observatory`, `hono`, `nestjs`) and are exposed as
-subpath exports such as `pharn-node-diagnostics/agent`. See `ARCHITECTURE.md` for how they fit together and `CLAUDE.md` for the hard rules.
+Pharn Node Diagnostics is a single npm package. Its eleven modules live under `src/` (`agent`, `collector`,
+`analyzer`, `dashboard`, `plugin-runner`, `otel`, `express`, `fastify`, `hono`, `nestjs`, `nextjs`) and are
+exposed as subpath exports such as `pharn-node-diagnostics/agent`. See `ARCHITECTURE.md` for how they fit together and `CLAUDE.md` for the hard rules.
 
 ## Getting set up
 

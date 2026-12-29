@@ -6,7 +6,7 @@ Two maintained harnesses that keep the agent's overhead and resource claims chec
 - `soak.mjs` — long run under load that fails on leaks.
 
 Both use Node core only (no dependencies, like the agent). They measure the **built package**:
-the targets load `pharn-node-diagnostics/agent` (or `/observatory`) through the package's own `exports` (self-reference by package
+the targets load `pharn-node-diagnostics/agent` through the package's own `exports` (self-reference by package
 name), which is exactly what a user's `--import pharn-node-diagnostics/agent` loads. Build first:
 
 ```bash
@@ -24,16 +24,16 @@ node bench/overhead.mjs                       # full run, about 17 minutes
 node bench/overhead.mjs --duration 3 --rounds 1 --warmup 1   # quick look, about 4 minutes
 ```
 
-| Flag            | Default                                                    | Meaning                                                      |
-| --------------- | ---------------------------------------------------------- | ------------------------------------------------------------ |
-| `--duration`    | `5`                                                        | measured seconds per cell                                    |
-| `--warmup`      | `1.5`                                                      | seconds of load before measuring                             |
-| `--connections` | `32`                                                       | concurrent keep-alive connections                            |
-| `--rounds`      | `3`                                                        | interleaved rounds; every number is the median across rounds |
-| `--workloads`   | `trivial,promise,cpu,stream,large,outbound`                | comma list                                                   |
-| `--variants`    | `none,idle,full,notrace,pipe,observatory,tracing,samplers` | comma list                                                   |
-| `--out`         | a file in the OS temp directory                            | where the JSON result goes                                   |
-| `--node-arg`    | none                                                       | extra Node flag for every target, repeatable                 |
+| Flag            | Default                                        | Meaning                                                      |
+| --------------- | ---------------------------------------------- | ------------------------------------------------------------ |
+| `--duration`    | `5`                                            | measured seconds per cell                                    |
+| `--warmup`      | `1.5`                                          | seconds of load before measuring                             |
+| `--connections` | `32`                                           | concurrent keep-alive connections                            |
+| `--rounds`      | `3`                                            | interleaved rounds; every number is the median across rounds |
+| `--workloads`   | `trivial,promise,cpu,stream,large,outbound`    | comma list                                                   |
+| `--variants`    | `none,idle,full,notrace,pipe,tracing,samplers` | comma list                                                   |
+| `--out`         | a file in the OS temp directory                | where the JSON result goes                                   |
+| `--node-arg`    | none                                           | extra Node flag for every target, repeatable                 |
 
 **How it works.** For each cell (workload × variant × round) a fresh target process starts an
 HTTP server on loopback. The harness drives it closed-loop: `--connections` keep-alive sockets,
@@ -59,31 +59,24 @@ drain) on every request. The `bp events` column shows it; in the other workloads
 
 `outbound` is the workload with client spans: with tracing on, each request records five spans instead of
 one, so the span buffer drops most of them at these rates, as it does the others. Its service is
-`lib/intake.mjs` in the harness, and every target runs with `PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS=127.0.0.1`, so the
+`lib/upstream.mjs` in the harness, and every target runs with `PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS=127.0.0.1`, so the
 agent also adds the header. The cell fails when the service gets no request. The harness spends CPU on
 answering, so compare CPU µs/req, not rps.
 
 **Variants**
 
-| Variant       | What is loaded                                                                                                                                           |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `none`        | nothing: the baseline                                                                                                                                    |
-| `idle`        | `--import pharn-node-diagnostics/agent` with `PHARN_NODE_DIAGNOSTICS_ENABLED=false`: installed, switched off by config                                   |
-| `full`        | `--import pharn-node-diagnostics/agent` with its defaults: tracing and every sampler, NDJSON to stdout (a file)                                          |
-| `notrace`     | `--import pharn-node-diagnostics/agent` with `PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=0`: every sampler and the request counter, no HTTP tracing              |
-| `pipe`        | as `full`, but stdout is a pipe read by a reader process (the documented `\| pharn-node-diagnostics serve` topology)                                     |
-| `observatory` | `--import pharn-node-diagnostics/observatory` with a key: the agent, plus the collector and the pharn.dev exporter in a worker thread; nothing on stdout |
-| `tracing`     | agent internals from `dist/` (no auto-start): HTTP tracing on, spans flushed once a second to stdout (a file); no samplers                               |
-| `samplers`    | agent internals from `dist/` (no auto-start): samplers and the backpressure probe at 1 s, to stdout (a file); tracing off                                |
+| Variant    | What is loaded                                                                                                                              |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `none`     | nothing: the baseline                                                                                                                       |
+| `idle`     | `--import pharn-node-diagnostics/agent` with `PHARN_NODE_DIAGNOSTICS_ENABLED=false`: installed, switched off by config                      |
+| `full`     | `--import pharn-node-diagnostics/agent` with its defaults: tracing and every sampler, NDJSON to stdout (a file)                             |
+| `notrace`  | `--import pharn-node-diagnostics/agent` with `PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=0`: every sampler and the request counter, no HTTP tracing |
+| `pipe`     | as `full`, but stdout is a pipe read by a reader process (the documented `\| pharn-node-diagnostics serve` topology)                        |
+| `tracing`  | agent internals from `dist/` (no auto-start): HTTP tracing on, spans flushed once a second to stdout (a file); no samplers                  |
+| `samplers` | agent internals from `dist/` (no auto-start): samplers and the backpressure probe at 1 s, to stdout (a file); tracing off                   |
 
 `notrace` against `samplers` shows the request counter: beside it they differ only in the auto-start, which
 adds no other work per request.
-
-`observatory` sends to an intake on loopback in the harness (`lib/intake.mjs`), so nothing leaves the
-machine. The cell fails when that intake gets no request or the target writes to stdout: a mode that is
-off would look free. The exporter sends every 10 s, so in a default cell (6.5 s) the only send is the one
-at exit, outside the measured window. Use `--duration 15` to measure one. The CPU time is that of the
-whole process, the worker thread included.
 
 The target's stdout is a file in the cell's temporary directory for every variant but `pipe`. For
 `pipe` the harness forks a reader process (`lib/pipe-reader.mjs`) and hands its stdin to the
@@ -131,20 +124,19 @@ could not be counted); 2 when a budget is `exceeded`.
 
 ## Budget
 
-The benchmark has three budgets, in `bench/lib/budget.mjs`:
+The benchmark has two budgets, in `bench/lib/budget.mjs`:
 
-| Workload   | Compared             | Metric     | Budget           |
-| ---------- | -------------------- | ---------- | ---------------- |
-| `trivial`  | `full`/`none`        | CPU µs/req | at most **+25%** |
-| `trivial`  | `observatory`/`none` | CPU µs/req | at most **+25%** |
-| `outbound` | `full`/`none`        | CPU µs/req | at most **+25%** |
+| Workload   | Compared      | Metric     | Budget           |
+| ---------- | ------------- | ---------- | ---------------- |
+| `trivial`  | `full`/`none` | CPU µs/req | at most **+25%** |
+| `outbound` | `full`/`none` | CPU µs/req | at most **+25%** |
 
-The `observatory` (CORE-1126) and `outbound` (CORE-1134) budgets are new and have no nightly history yet:
-everything measured below is about `full` on `trivial`, and the same rule judges all three. One local measurement (Apple M2, Node 24.13.1, rounds
-without other load): `observatory` between -3% and +22%, median +3% over 15-second cells; `full` between
-+2% and +20%. `outbound`, on the same laptop with other work running (median of 5 rounds): `full` +11% on
-Node 24.13.1 and +20% on Node 22.18.0, the version the nightly job runs; the agent without client spans
-measured +5% and +15% in the same runs (`docs/LIMITS.md` §1).
+The `outbound` budget (CORE-1134) is new and has no nightly history yet: everything measured below is about
+`full` on `trivial`, and the same rule judges both. One local measurement of `full` on `trivial` (Apple M2,
+Node 24.13.1, rounds without other load) was between +2% and +20%. `outbound`, on the same laptop with
+other work running (median of 5 rounds): `full` +11% on Node 24.13.1 and +20% on Node 22.18.0, the version
+the nightly job runs; the agent without client spans measured +5% and +15% in the same runs
+(`docs/LIMITS.md` §1).
 
 The delta depends on the CPU model GitHub picks for the runner. Over 40 nightly runs (Node 22.18,
 15 November to 23 December 2026) its median was about +6% on AMD EPYC 9V45, +15% on Intel Xeon

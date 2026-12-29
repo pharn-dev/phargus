@@ -32,8 +32,7 @@ source or test file you create or edit, before running any gate. CI fails on unf
 
 - `ARCHITECTURE.md`: data flow, in-process diagram, **who may import what**.
 - `FEATURES.md`: full feature scope (everything is in scope; ✅ implemented, 🟡 partly, ⬜ not built yet).
-- `ROADMAP.md`: build order S0–S8 (dependency order, not scope cuts). Each
-  step must leave `main` compiling and runnable.
+- `ROADMAP.md`: the open work, one line per issue. `main` always compiles and runs.
 - `CONTRIBUTING.md`: the rules PRs are checked against.
 
 Pharn Node Diagnostics is a runtime diagnostics agent for Node.js processes. You drop in a single
@@ -62,7 +61,7 @@ the agent" constraint is the killer adoption feature — never compromise it.**
 
 ## Architecture
 
-One npm package (`pharn-node-diagnostics`) with twelve modules under `src/`, each exposed as a subpath
+One npm package (`pharn-node-diagnostics`) with eleven modules under `src/`, each exposed as a subpath
 export (`pharn-node-diagnostics/agent`, `pharn-node-diagnostics/collector`, …), plus the CLI (`src/cli`, the
 `pharn-node-diagnostics` executable via `package.json` `bin`, ESM-only and not an `exports` subpath):
 
@@ -75,24 +74,22 @@ pharn-node-diagnostics/
 │   ├── dashboard/      # pharn-node-diagnostics/dashboard — lightweight UI (SSE + vanilla JS)
 │   ├── plugin-runner/  # pharn-node-diagnostics/plugin-runner — isolated-vm sandbox for user rules
 │   ├── otel/           # pharn-node-diagnostics/otel — opt-in OTLP/HTTP JSON export (Node core only)
-│   ├── pharn/          # pharn-node-diagnostics/pharn — opt-in link sending error groups to pharn.dev
 │   ├── express/        # pharn-node-diagnostics/express — opt-in Express middlewares: route template, handled errors
 │   ├── fastify/        # pharn-node-diagnostics/fastify — opt-in Fastify plugin: route template, handled errors
-│   ├── observatory/    # pharn-node-diagnostics/observatory — opt-in: agent, collector and pharn link in one process
 │   ├── hono/           # pharn-node-diagnostics/hono — opt-in Hono error handler (Node.js): handled errors, route template
 │   ├── nestjs/         # pharn-node-diagnostics/nestjs — opt-in NestJS exception filter: handled errors, route template
-│   ├── cli/            # `pharn-node-diagnostics serve`: collector + dashboard (+ rules, OTLP, pharn link) on the agent's stdout
+│   ├── nextjs/         # pharn-node-diagnostics/nextjs — opt-in body of Next.js's onRequestError: handled errors, route template
+│   ├── cli/            # `pharn-node-diagnostics serve`: collector + dashboard (+ rules, OTLP) on the agent's stdout
 │   ├── shared/         # Node-core helpers for more than one module (not an exports subpath)
 │   └── release/        # release-pipeline tests (public API surface, publish workflow)
 ├── test/               # Vitest global setup (builds dist/ once when stale), test/support.ts helpers
 ├── scripts/            # dual ESM + CJS build, exports/package/install checks, release tooling
 ├── bench/              # overhead benchmark and soak test (run nightly)
-├── docs/               # LIMITS, THREAT-MODEL, RELEASING, decisions/, schema/ and other docs
+├── docs/               # LIMITS, THREAT-MODEL, RELEASING, decisions/ (history) and other docs
 ├── examples/
 │   ├── express-app/    # a node:http app with the agent, wired to collector, dashboard, alert
 │   ├── fastify-app/    # a Fastify app with pharnNodeDiagnosticsPlugin: route templates and handled errors
-│   ├── nextjs-app/     # a Next.js-style onRequestError hook reporting handled errors; serverless/
-│   │                   #   is a real Next.js 16 app (own package.json, not in the root install)
+│   ├── nextjs-app/     # a Next.js-style onRequestError hook reporting handled errors
 │   └── worker-pool/    # Worker Threads, a heap snapshot analysed on the analyzer pool
 ```
 
@@ -115,16 +112,6 @@ pharn-node-diagnostics/
   them on each closed window and raises their findings as alerts.
 - **otel** — optional. OTLP/HTTP JSON export of collector windows (metrics) and
   spans (traces), Node core only, outside the agent.
-- **pharn** — optional. The link to pharn.dev (`docs/decisions/0001-PHARN-DEV-LINK.md`): off until
-  a key is set; a collector listener that sends allow-listed error groups
-  (`docs/schema/production-errors.v1.json`), a second one, `createPharnContentExporter`, that exists
-  only when created and sends redacted error messages to an address the caller names, which must not
-  be the error groups' default one (CORE-1136), plus the payload builder and sender for in-process use,
-  and `reportNextError`, the in-process reporter for Next.js `onRequestError` on a serverless function
-  (an error at once and its repeats within a second as one count, handed to `waitUntil`; importing it
-  starts no sampler or tracing; with an agent in the process it also records the error and its route
-  template there, and under the observatory it leaves the send to that while its agent takes errors), and `reportError` and `wrapHandler`, the same for any other function
-  (AWS Lambda first), awaited before the handler returns. Node core only, outside the agent.
 - **express** — optional. Two Express middlewares that run in the monitored process: `requestMiddleware`
   records the matched route's pattern on the request's span and errors (`route`), `errorMiddleware`
   passes errors to `captureError`. The contract for further framework integrations is in
@@ -140,10 +127,10 @@ pharn-node-diagnostics/
   process, on Nest's Express or Fastify adapter: it reports the exception as `captureError` does, records
   the matched route's template on the failed request's span and error (`route`), then the wrapped filter
   answers. Same contract as `express`.
-
-- **observatory** — optional. The pharn.dev link inside a server's process, off until
-  `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` is set: starts the agent with an output in memory instead of stdout, and runs the
-  collector and the pharn exporter in one worker thread for the life of the process.
+- **nextjs** — optional. `reportNextError(error, request, context)` for Next.js's `onRequestError`, in the
+  monitored process: it reports the error as `captureError` does and records the route template Next.js
+  names in `context.routePath` on the failed request's span and error (`route`). It opens no connection.
+  Same contract as `express`.
 
 ### Dependency boundaries
 
@@ -154,25 +141,26 @@ pharn-node-diagnostics/
   are optional peer dependencies used only by the module that needs them.
 - `src/collector` consumes agent output. `src/dashboard` reads collector
   output. `src/plugin-runner` reads aggregated data only.
-- `src/analyzer` is pure CPU work in Worker Threads with no app coupling. The one in-process
-  exception is `mapErrorFramesInProcess` (CORE-550), which maps Next.js frames in a serverless
-  function's own process, as `ARCHITECTURE.md` says; `src/observatory` calls it in its worker thread.
-- OTel export lives in an opt-in adapter outside the agent core; so does the pharn.dev link
-  (`src/pharn`). The built agent holds no code that opens a connection (a test reads it).
+- `src/analyzer` is pure CPU work in Worker Threads with no app coupling. `addNextServerSourceMapsToTraces`
+  runs in a Next.js build, not in the app.
+- OTel export lives in an opt-in adapter outside the agent core. The built agent holds no code that opens
+  a connection (a test reads it).
+- **The package has no remote address of its own** (CORE-1928). It connects only to what the user points
+  it at: an OTLP endpoint or a webhook. A test reads every shipped file for the hosted service it once
+  had a link to.
 - `src/express` and `src/fastify` import agent files only, never their framework or its types (an ESLint
   rule enforces this). Express and Fastify are dev dependencies, for the tests and
   `examples/fastify-app`.
-- `src/observatory` imports Node core, agent files (never `agent/auto.js`), the collector, analyzer,
-  pharn and `src/shared` only (an ESLint rule enforces this); nothing imports it.
 - `src/hono` follows the same rule: never Hono or its types. The app passes in `routePath`. Hono and
   `@hono/node-server` are dev dependencies, for its tests.
 - `src/nestjs` follows the same rule: never `@nestjs/*` or its types. The app passes in the filter that
   answers. The `@nestjs/*` packages are dev dependencies, for its tests.
-- `src/cli` imports Node core, the collector, dashboard, analyzer, otel, pharn and plugin-runner
+- `src/nextjs` follows the same rule: never `next` or its types. Next.js is not installed here: its tests
+  pass arguments of the shape Next.js passes.
+- `src/cli` imports Node core, the collector, dashboard, analyzer, otel and plugin-runner
   entrypoints, and `src/shared` only (the analyzer for error frame symbolization, which the
-  collector takes as a function; otel for the opt-in OTLP export, created only with an endpoint or the
-  observatory opt-in; pharn for the opt-in link, created only when `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` is
-  set; the plugin runner for `--rules`, which the collector takes as rule runs and never imports
+  collector takes as a function; otel for the opt-in OTLP export, created only with an endpoint; the
+  plugin runner for `--rules`, which the collector takes as rule runs and never imports
   itself); nothing imports it.
 
 ---
@@ -227,7 +215,7 @@ These aren't bolted on — each is load-bearing in the design:
 - `node:async_hooks` is imported in exactly one file, `src/agent/context.ts`, and only for
   `AsyncLocalStorage`. **Nowhere else imports from `async_hooks` directly.**
 - Every Worker Thread or sandbox child file under `src/` lives in a `src/<module>/workers/`
-  subdirectory (`src/analyzer/workers/`, `src/plugin-runner/workers/`, `src/observatory/workers/`). Never inline,
+  subdirectory (`src/analyzer/workers/`, `src/plugin-runner/workers/`). Never inline,
   `eval`-based workers.
 - A test-only worker lives in `src/<module>/fixtures/`, which the build excludes.
 - Stream pipelines always use `stream/promises` `pipeline()` — **never `.pipe()`**.
@@ -251,7 +239,6 @@ These aren't bolted on — each is load-bearing in the design:
   OTel traces/metrics turns it into a credible observability story (and is itself
   a portfolio signal). Treat OTel export as a first-class optional output, not the
   core (the core stays dependency-free).
-- Launch plan: technical blog content + a "Show HN" post.
 
 ---
 

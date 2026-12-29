@@ -1,16 +1,16 @@
 # nextjs-app example
 
-The error recipe for a Next.js app (15 and later) run as a long-lived server: [`instrumentation.js`](./instrumentation.js) is
-the file you put at the root of a Next.js app, or in `src/` for a `src/app` or `src/pages` layout
-(as `instrumentation.ts` or `.js`). `register()` starts
-the agent in the Node.js runtime, and `onRequestError` hands every error Next caught while serving a
-request to `reportNextError` from `pharn-node-diagnostics/nextjs`, which records it as an `error` line with origin `handled`, the trace id
+The error recipe for a Next.js app (15 and later) run as a long-lived server:
+[`instrumentation.js`](./instrumentation.js) is the file you put at the root of a Next.js app, or in `src/`
+for a `src/app` or `src/pages` layout (as `instrumentation.ts` or `.js`). `register()` starts the agent in the
+Node.js runtime. `onRequestError` hands every error Next caught while serving a request to `reportNextError`
+from `pharn-node-diagnostics/nextjs`, which records it as an `error` line with origin `handled`, the trace id
 of the request and its route template (`/blog/[slug]`), taken from `context.routePath`. The request's span
-gets the template too.
+gets the template too. Nothing is sent anywhere.
 
-The example does not install Next: [`server.mjs`](./server.mjs) stands in for the Next.js server. It sets `NEXT_RUNTIME=nodejs`, calls
-`register()` before serving, and when its route handler (`GET /api/boom/[id]`) throws it awaits
-`onRequestError(error, request, context)` with arguments shaped like Next's, then answers 500.
+The example does not install Next: [`server.mjs`](./server.mjs) stands in for the Next.js server. It sets
+`NEXT_RUNTIME=nodejs`, calls `register()` before serving, and when its route handler (`GET /api/boom/[id]`)
+throws it awaits `onRequestError(error, request, context)` with arguments shaped like Next's, then answers 500.
 
 ## Run it
 

@@ -18,9 +18,9 @@ Status legend:
 - ✅ Preload via `node --require pharn-node-diagnostics/agent app.js` or `node --import pharn-node-diagnostics/agent app.mjs` (no
   source edit needed).
 - ✅ Zero external dependencies in the agent (Node core only; enforced by ESLint).
-- ✅ Dual package: ESM + CJS, twelve subpath exports.
+- ✅ Dual package: ESM + CJS, eleven subpath exports.
 - ✅ Config via env vars (`PHARN_NODE_DIAGNOSTICS_OUTPUT`, `PHARN_NODE_DIAGNOSTICS_OUTPUT_MAX_BYTES`, `PHARN_NODE_DIAGNOSTICS_INTERVAL_MS`,
-  `PHARN_NODE_DIAGNOSTICS_QUEUE_BOUND`, `PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER`, `PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES`, `PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL`, `PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS`, `PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS`, `PHARN_NODE_DIAGNOSTICS_ENABLED`) + `pharn-node-diagnostics.config.json`, or one explicit `.json` file pinned with `PHARN_NODE_DIAGNOSTICS_CONFIG`. A config file is parsed, never executed: a `pharn-node-diagnostics.config.js` is not read and gets one warning. Unknown `PHARN_NODE_DIAGNOSTICS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARN_NODE_DIAGNOSTICS_TOKEN`, `PHARN_NODE_DIAGNOSTICS_REPO_ROOT`, `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR`, `PHARN_NODE_DIAGNOSTICS_OBSERVATORY`, `PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL`, `PHARN_NODE_DIAGNOSTICS_DEBUG`, `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`, `PHARN_NODE_DIAGNOSTICS_PHARN_URL`, `PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION`, `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` and `PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL` are ignored silently; `PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY` is not).
+  `PHARN_NODE_DIAGNOSTICS_QUEUE_BOUND`, `PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER`, `PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES`, `PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL`, `PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS`, `PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS`, `PHARN_NODE_DIAGNOSTICS_ENABLED`) + `pharn-node-diagnostics.config.json`, or one explicit `.json` file pinned with `PHARN_NODE_DIAGNOSTICS_CONFIG`. A config file is parsed, never executed: a `pharn-node-diagnostics.config.js` is not read and gets one warning. Unknown `PHARN_NODE_DIAGNOSTICS_*` variables warn, listing the valid names, and are ignored (the CLI's `PHARN_NODE_DIAGNOSTICS_TOKEN`, `PHARN_NODE_DIAGNOSTICS_REPO_ROOT`, `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR` and `PHARN_NODE_DIAGNOSTICS_DEBUG` are ignored silently).
 - ✅ A file output has a size bound (`PHARN_NODE_DIAGNOSTICS_OUTPUT_MAX_BYTES`, default 64 MiB, `0` = none): at
   the bound it is renamed to `<file>.1` and a new `0600` file is started, so at most twice the
   bound is on disk.
@@ -52,9 +52,8 @@ Status legend:
   Loopback by default; a non-loopback `--host` requires a token. ESM-only, not an `exports` subpath.
 - 🟡 Works the same locally and in production. The agent does; the dashboard needs a collector
   process (`pharn-node-diagnostics serve`, or one you wire yourself as in `examples/express-app`), and the
-  default output is the app's stdout. Sending errors to pharn.dev needs neither: see
-  `pharn-node-diagnostics/observatory` in §4.
-- ✅ Published to npm: `pharn-node-diagnostics` (under this name from 0.9.0; the first release, 0.1.0 on 2026-10-12, had another name; `CHANGELOG.md` lists every version). Changes on `main` since the latest release are under `Unreleased` in `CHANGELOG.md`; build from source to get them before the next release.
+  default output is the app's stdout.
+- ✅ Published to npm: `pharn-node-diagnostics` (under this name from 0.10.0; the first release, 0.1.0 on 2026-10-12, had another name; `CHANGELOG.md` lists every version). Changes on `main` since the latest release are under `Unreleased` in `CHANGELOG.md`; build from source to get them before the next release.
 
 ## 2. Runtime metrics (the headline diagnostics)
 
@@ -66,7 +65,7 @@ Status legend:
   dashboard's lag card shows only p99 and max, on purpose.
   A process that was stopped and resumed reports `suspendedMs` instead of the stop as delay; windows
   count those samples in `suspended` and leave them out of the event-loop figures (`docs/LIMITS.md`
-  §9).
+  §8).
 - ✅ Memory pressure (samples carry heap used/total, RSS, external and array buffers; windows keep
   the last and max heap used and RSS).
 - ✅ GC events (count, total and max pause, by kind) from `PerformanceObserver` `gc` entries. There
@@ -95,9 +94,9 @@ Status legend:
   `pharn-node-diagnostics/fastify`, a request's span and error lines carry `route` when a route had
   matched by the time the line is written: its pattern as the app declares it (`/users/:id`), not the
   path of the request. The commit comparison (§4), the dashboard and the OTLP `metadata` profile use
-  it. With `pharn-node-diagnostics/hono` and `pharn-node-diagnostics/nestjs`, and on Next.js with `reportNextError` (`/blog/[slug]`,
-  CORE-1151), only failed requests carry it. Missing: the mount path of a mounted Express router, the
-  successful requests of Hono and Next.js, and other frameworks.
+  it. With `pharn-node-diagnostics/hono`, `pharn-node-diagnostics/nestjs` and `pharn-node-diagnostics/nextjs`
+  (`/blog/[slug]`, CORE-1151), only failed requests carry it. Missing: the mount path of a mounted Express
+  router, the successful requests of Hono, NestJS and Next.js, and other frameworks.
 - ✅ Request counter: every sample line carries `requests`, the HTTP requests received since the
   agent started, counted with or without tracing (CORE-1147).
 - ✅ Loss accounting: bounded output lanes with `dropped: { samples, spans }` on every sample line,
@@ -120,13 +119,12 @@ Status legend:
   (`pharn-node-diagnostics serve --repo-root`, or `symbolizeErrorFrames` with the analyzer's
   `createErrorFrameSymbolizer`) maps every frame through source maps on a Worker Thread, off its
   stream pipeline, and marks it `inApp` with a repository-relative `path`, or `unmapped` at its
-  built position. Not done in the agent, so it stays cheap. On a serverless function the analyzer's
-  `mapErrorFramesInProcess` maps them in the function's own process; for Next.js,
-  `addNextServerSourceMapsToTraces` in `next.config` ships the server chunk maps (without
-  `sourcesContent`) with the function, checked on a Vercel preview (`docs/LIMITS.md` section 8).
-  For an app in a folder of a monorepo, `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR` (or `pharn-node-diagnostics serve --repo-subdir`)
-  puts that folder before every in-app `path`, in `pharn-node-diagnostics serve`, in the observatory entry and in
-  `reportNextError`, `reportError` and `wrapHandler`.
+  built position. Not done in the agent, so it stays cheap. When a Next.js
+  app runs as a standalone server (`output: 'standalone'`), `addNextServerSourceMapsToTraces` from
+  `pharn-node-diagnostics/analyzer`, a build step called from `next.config`, puts the server chunk maps in
+  the standalone folder, without `sourcesContent` (CORE-550, `docs/LIMITS.md` §7).
+  For an app in a folder of a monorepo, `pharn-node-diagnostics serve --repo-subdir` (or
+  `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR`) puts that folder before every in-app `path`.
 - ✅ Handled errors: `captureError(error)`, exported from `pharn-node-diagnostics/agent`, writes the same
   `error` line with origin `handled` and the trace id of the request in progress. It accepts any
   value, never throws, is a no-op while the agent is not running, queues the line without waiting on
@@ -135,9 +133,15 @@ Status legend:
   `pharn-node-diagnostics/express` ships the error middleware; for Fastify, `pharn-node-diagnostics/fastify`
   ships a plugin; for Hono on Node.js, `pharn-node-diagnostics/hono` ships a handler for `app.onError`;
   for NestJS, `pharn-node-diagnostics/nestjs` wraps an exception filter;
-  `docs/API.md` has a recipe for a Next.js `onRequestError` (with `reportNextError`). Each but Hono and NestJS has an example under
-  `examples/`. The Express, Fastify, Hono and NestJS integrations leave out an error whose `statusCode` or
-  `status` is 400 to 499; `reportNextError` does not. The dashboard lists handled errors with their origin.
+  for Next.js, `pharn-node-diagnostics/nextjs` ships `reportNextError`. `docs/API.md` has a recipe for
+  each, and each but Hono and NestJS has an example under `examples/`. The Express, Fastify, Hono and
+  NestJS integrations leave out an error whose `statusCode` or `status` is 400 to 499; `reportNextError`
+  does not. The dashboard lists handled errors with their origin.
+- ✅ Next.js (15 and later) in `pharn-node-diagnostics/nextjs`, outside the agent core:
+  `reportNextError(error, request, context)`, called in `onRequestError`, reports the error as
+  `captureError` does and records the route template from `context.routePath` on the failed request's span
+  and error. It returns at once, never throws and opens no connection. For an app that runs as a
+  long-lived server: on a serverless function nothing reads the agent's output (`docs/LIMITS.md` §6).
 
 ## 3. V8 / memory deep-dive
 
@@ -178,14 +182,10 @@ Status legend:
   guard skip, and count, lines and records that are not agent data instead of failing.
 - ✅ OpenTelemetry export of windows (metrics) and spans (traces) as OTLP/HTTP JSON, in
   `pharn-node-diagnostics/otel`, outside the agent core. Batched sends, a bounded drop-oldest queue with
-  counted and reported loss, timeouts, no redirects, bounded `close()`. Bodies are gzipped for
-  pharn.dev by default, and elsewhere with `compression: 'gzip'` or `OTEL_EXPORTER_OTLP_COMPRESSION`.
+  counted and reported loss, timeouts, no redirects, bounded `close()`. Bodies are plain JSON, or gzipped with `compression: 'gzip'` or `OTEL_EXPORTER_OTLP_COMPRESSION=gzip`.
 - ✅ OTLP from the command line (CORE-1128): `pharn-node-diagnostics serve --otlp-endpoint <url>` (or
-  `OTEL_EXPORTER_OTLP_ENDPOINT`, with `OTEL_EXPORTER_OTLP_HEADERS`) sends windows and spans to a backend,
-  and `--otlp-observatory` (or `PHARN_NODE_DIAGNOSTICS_OBSERVATORY=1`) with `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` sends them to pharn.dev in
-  the `metadata` profile; the key alone does not. The pharn.dev address is provisional until its OTLP
-  intake exists. `--otlp-endpoint` next to the opt-in is a usage error.
-  `otlp.sent` and `otlp.dropped` are on the `counts:` line.
+  `OTEL_EXPORTER_OTLP_ENDPOINT`, with `OTEL_EXPORTER_OTLP_HEADERS`) sends windows and spans to a backend, with
+  request paths, the host name and the pid. `otlp.sent` and `otlp.dropped` are on the `counts:` line.
 - ✅ Every window field but the backpressure hotspots, `dropped`, `errors`, `suspended`, `deopts` and
   `routes` exported as an OTLP metric: event loop lag and memory gauges, GC count, counts by kind and
   pause, backpressure events and stalls, and the window's sample and late-sample counts (maxima and last
@@ -198,51 +198,8 @@ Status legend:
 - ✅ OTLP `metadata` profile (CORE-1130), on both exporters: no request path, host name or pid, and
   spans named by method and by a route template that does not look private; a `commit` that is not one
   is left out, and a `serviceInstanceId` that is not a UUID of version 4, 5, 7 or 8 goes as a hash.
-  Forced, whatever the endpoint, once the process has a pharn.dev key, in the environment or passed in
-  code. A test plants secrets, emails, tokens and paths in requests, a declared route and errors and
-  finds none in any OTLP or pharn.dev body.
-- ✅ The pharn.dev link inside a server's process: `node --import pharn-node-diagnostics/observatory` with
-  `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` runs the agent, and the collector and exporter in one worker thread, with no pipe,
-  no second process and nothing on stdout. Error frames are mapped with the source maps next to the
-  built files, and the last errors are sent before the process exits, for at most 2 seconds. Without a
-  key it starts nothing.
-- ✅ Optional link to pharn.dev, in `pharn-node-diagnostics/pharn`, outside the agent core: off until a
-  key is set (`pharn-node-diagnostics serve` reads `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`), it groups each 10 s interval's errors by
-  signature and sends one request with, per group, class, code, origin, frames (repository-relative
-  path, line, column, function; function name only for a frame that is not in-app), commit, count,
-  first and last seen, and the Node.js version, built from an allow-list and checked against
-  `docs/schema/production-errors.v1.json` (or, when set, version 2, which adds a batch id and the
-  Pharn Node Diagnostics version and names the app's own Node.js version). Each request also says, per commit, how many requests
-  the commit served, from the agent's request counter (CORE-1147; from an older agent, its spans, a
-  lower bound when it dropped any), so a commit with requests and no errors is reported too
-  (CORE-527). Never messages, stack text, request paths or absolute
-  paths. HTTPS only, no redirects, a bounded queue with retries and backoff, a 5-minute pause after
-  a 401, and `pharn.dropped` on the `counts:` line. A key with neither `--repo-root` nor
-  `PHARN_NODE_DIAGNOSTICS_REPO_ROOT` gives one warning at start, and `noInAppFrames` counts the accepted requests
-  that carried errors but no in-app frame. The payload builder and a one-request sender are
-  exported for an in-process reporter, and `reportNextError` is that reporter for Next.js
-  `onRequestError` on a serverless function: an error leaves at once and its repeats within a
-  second as one group with their count, at most 10 requests in flight, a pause after a network error, a
-  timeout, a 5xx, a 408 or a 429 and the errors sent again after it, handed to the platform's
-  `waitUntil` (`@vercel/request-context`) and never awaited by the hook, the commit from
-  `VERCEL_GIT_COMMIT_SHA`, frames mapped in-process to their source path and line when the chunk
-  maps were shipped (`addNextServerSourceMapsToTraces`), else at their built position flagged
-  `unmapped`, nothing sent from a
-  non-production `VERCEL_ENV` without its own preview key; it starts neither sampler nor tracing.
-  In a process that runs the agent it also records the error there with its route template, and under the
-  observatory entry it leaves the send to that one while its agent takes errors (CORE-1151).
-  `countRequest()`, called once per request, gives such a deploy an error rate: the instance's
-  request count goes with the next error, or on its own at most once a minute (CORE-1140).
-  For a function without Next.js, AWS Lambda first, `wrapHandler(handler)` counts each invocation and
-  reports the error it throws, and `reportError(error)` reports one the handler caught; the request is
-  waited for before the handler returns, by the wrapper where there is one, since the instance is
-  frozen then (CORE-1152). It was tested against a local intake, not on AWS.
-- ✅ Redacted error messages, off by default: with `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES=1`, a key and
-  `PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL`, and the app run with `PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES=1`, `pharn-node-diagnostics serve` sends
-  the first message of each error group in each 10 s window to that address, as OTLP log records with
-  the group's signature and commit. Known secrets, labelled values and long numbers are masked, and most
-  other identifiers become HMAC ids. Some stay readable, such as a user name of plain letters:
-  [`docs/LIMITS.md`](./docs/LIMITS.md) §6 (CORE-1136).
+  Chosen with `profile: 'metadata'`. A test plants secrets, emails, tokens and paths in requests, a
+  declared route and errors and finds none in any body the exporters send with it.
 
 ## 5. Dashboard
 
@@ -257,8 +214,6 @@ Status legend:
 - ✅ Trace detail / waterfall view of recent requests.
 - ✅ The header shows the short sha of the commit the latest window's process ran, or "commit
   unknown" when it named none.
-- ✅ With the pharn.dev link on, the header counts the accepted requests that carried errors but no
-  in-app frame, once there is one.
 - ✅ A dashed line on every sparkline marks the window where the commit changes, and "Since the
   last commit change" lists the collector's advisory commit comparison, with a verdict per route
   template.
@@ -332,8 +287,7 @@ Status legend:
 
 - ✅ `examples/express-app` — agent in the app, collector and dashboard in a second process.
 - ✅ `examples/fastify-app` — a Fastify app with the plugin of `pharn-node-diagnostics/fastify`.
-- ✅ `examples/nextjs-app` — a Next.js `onRequestError` hook with `reportNextError`, on a server and, in
-  `serverless/`, on a serverless function.
+- ✅ `examples/nextjs-app` — a Next.js `onRequestError` hook with `reportNextError`, on a server.
 - ✅ `examples/worker-pool` — Worker Threads, a heap snapshot and analysis on the analyzer pool.
 
 ## 11. Measurement
@@ -349,8 +303,7 @@ Status legend:
 These stay out even in the full build, because they contradict what Pharn Node Diagnostics _is_
 (lightweight, dependency-free, local-first). Cutting them is not deferral:
 
-- A hosted/SaaS backend or a required external collector service. The optional link to pharn.dev,
-  off without a key, is not one: Pharn Node Diagnostics is the Node.js client of pharn-observatory
-  ([`docs/decisions/0003-OBSERVATORY-CLIENT.md`](./docs/decisions/0003-OBSERVATORY-CLIENT.md)).
+- A hosted/SaaS backend or a required external collector service. The package has no address of its own to
+  send to: it connects only to the OTLP endpoint or webhook you name.
 - A heavy framework-based dashboard or a build step for the UI.
 - Pulling any third-party APM/agent SDK into the agent (`src/agent`).

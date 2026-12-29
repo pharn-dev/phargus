@@ -5,7 +5,7 @@ import { cleanup, tempDir } from '../../test/support.js';
 import { addNextServerSourceMapsToTraces } from './next-server-source-maps.js';
 
 // CORE-550: Next.js writes a .map next to every server chunk, but its file traces (which the
-// standalone output and a Vercel function are packaged from) list the chunks without their maps,
+// standalone output is packaged from) list the chunks without their maps,
 // and a Turbopack build ignores `outputFileTracingIncludes` globs under .next. This build step,
 // run from next.config's `compiler.runAfterProductionCompile`, adds each traced chunk's map to the
 // trace and strips the map's sourcesContent.

@@ -37,7 +37,7 @@ const HANDLER_FRAMES: ErrorFrame[] = [
   app('src/server.ts', 'route', 7, 9),
 ];
 
-/** The documented v1 algorithm, written out independently so pharn-app can recompute it. */
+/** The documented v1 algorithm, written out independently, as another program would recompute it. */
 function expectedV1(className: string, pairs: [string, string][]): string {
   const input = [className, ...pairs.flat()].join('\u0000');
   return `v1:${createHash('sha256').update(input, 'utf8').digest('hex')}`;

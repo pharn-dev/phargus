@@ -48,7 +48,7 @@ const features = section(
 );
 const limits = section(
   readFileSync(join(repoRoot, 'docs', 'LIMITS.md'), 'utf8'),
-  '## 10. A regression tied to a commit',
+  '## 9. A regression tied to a commit',
 );
 const api = section(
   readFileSync(join(repoRoot, 'docs', 'API.md'), 'utf8'),

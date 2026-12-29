@@ -29,11 +29,11 @@ node --import pharn-node-diagnostics/agent app.mjs | npx pharn-node-diagnostics 
   <img src="./docs/assets/dashboard.gif" alt="The Pharn Node Diagnostics dashboard: event loop lag, memory and GC cards, alerts firing and resolving, and a waterfall of recent requests" width="640">
 </p>
 
-> **Status:** the npm package is `pharn-node-diagnostics` from version 0.9.0 on; earlier versions had
+> **Status:** the npm package is `pharn-node-diagnostics` from version 0.10.0 on; earlier releases had
 > another name (see [`CHANGELOG.md`](./CHANGELOG.md)). `main` can be ahead of the latest release: those
-> changes are listed there under `Unreleased`. Roadmap steps S0 to S7 are implemented (agent, collector,
-> dashboard, tracing, V8 and memory depth, plugin runner, OpenTelemetry export; see
-> [`ROADMAP.md`](./ROADMAP.md)).
+> changes are listed there under `Unreleased`. The agent, collector, dashboard, request tracing, V8 and
+> memory tools, plugin runner and OpenTelemetry export are implemented; [`ROADMAP.md`](./ROADMAP.md)
+> lists the open work.
 
 ## Contents
 
@@ -126,24 +126,23 @@ stdout**, plus one line per traced request. That is all the agent does on its ow
 pharn-node-diagnostics serve [options] [file|-]
 ```
 
-| Option                  | Default     | Meaning                                                                                                                                                    |
-| ----------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--port <n>`            | `7070`      | Port to listen on, `0` to `65535`. `0` picks a free port.                                                                                                  |
-| `--host <address>`      | `127.0.0.1` | Address to bind. A non-loopback host needs a token.                                                                                                        |
-| `--token <value>`       | none        | Require a token. Non-loopback hosts need at least 16 characters. Prefer `PHARN_NODE_DIAGNOSTICS_TOKEN`: a flag shows in the process list.                  |
-| `--allowed-host <host>` | none        | Also answer this `Host` name. Repeatable; `host:port` matches exactly.                                                                                     |
-| `--window-ms <n>`       | `1000`      | Aggregation window in milliseconds.                                                                                                                        |
-| `--max-line-bytes <n>`  | `1048576`   | Longest accepted input line in bytes.                                                                                                                      |
-| `--no-passthrough`      |             | Do not copy the app's own lines to stdout.                                                                                                                 |
-| `--alert <rule>`        | none        | Raise an alert: `<metric><op><threshold>[:<windows>]`, for example `eventLoop.p99>50ms:3`. Repeatable.                                                     |
-| `--rules <file>`        | none        | Run your own rules on the closed windows and raise their findings as alerts. Needs `isolated-vm`. Repeatable.                                              |
-| `--repo-root <dir>`     | none        | Map error frames through source maps and name them relative to `<dir>`. Or set `PHARN_NODE_DIAGNOSTICS_REPO_ROOT`.                                         |
-| `--repo-subdir <dir>`   | none        | The app's folder in the repository (`apps/web`), put before every in-app frame path. Or set `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR`.                          |
-| `--persist <file>`      | none        | Keep recent windows in `<file>` and restore them on start, so a restart keeps the previous commit. Or set `PHARN_NODE_DIAGNOSTICS_PERSIST`.                |
-| `--otlp-endpoint <url>` | none        | Send windows and spans to an OpenTelemetry backend at this base address. Or set `OTEL_EXPORTER_OTLP_ENDPOINT`.                                             |
-| `--otlp-observatory`    | off         | Send them to pharn.dev, metadata only, with `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`; not with `--otlp-endpoint`. Or set `PHARN_NODE_DIAGNOSTICS_OBSERVATORY=1`. |
-| `-h`, `--help`          |             | Print the usage text.                                                                                                                                      |
-| `-v`, `--version`       |             | Print the version.                                                                                                                                         |
+| Option                  | Default     | Meaning                                                                                                                                     |
+| ----------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--port <n>`            | `7070`      | Port to listen on, `0` to `65535`. `0` picks a free port.                                                                                   |
+| `--host <address>`      | `127.0.0.1` | Address to bind. A non-loopback host needs a token.                                                                                         |
+| `--token <value>`       | none        | Require a token. Non-loopback hosts need at least 16 characters. Prefer `PHARN_NODE_DIAGNOSTICS_TOKEN`: a flag shows in the process list.   |
+| `--allowed-host <host>` | none        | Also answer this `Host` name. Repeatable; `host:port` matches exactly.                                                                      |
+| `--window-ms <n>`       | `1000`      | Aggregation window in milliseconds.                                                                                                         |
+| `--max-line-bytes <n>`  | `1048576`   | Longest accepted input line in bytes.                                                                                                       |
+| `--no-passthrough`      |             | Do not copy the app's own lines to stdout.                                                                                                  |
+| `--alert <rule>`        | none        | Raise an alert: `<metric><op><threshold>[:<windows>]`, for example `eventLoop.p99>50ms:3`. Repeatable.                                      |
+| `--rules <file>`        | none        | Run your own rules on the closed windows and raise their findings as alerts. Needs `isolated-vm`. Repeatable.                               |
+| `--repo-root <dir>`     | none        | Map error frames through source maps and name them relative to `<dir>`. Or set `PHARN_NODE_DIAGNOSTICS_REPO_ROOT`.                          |
+| `--repo-subdir <dir>`   | none        | The app's folder in the repository (`apps/web`), put before every in-app frame path. Or set `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR`.           |
+| `--persist <file>`      | none        | Keep recent windows in `<file>` and restore them on start, so a restart keeps the previous commit. Or set `PHARN_NODE_DIAGNOSTICS_PERSIST`. |
+| `--otlp-endpoint <url>` | none        | Send windows and spans to an OpenTelemetry backend at this base address. Or set `OTEL_EXPORTER_OTLP_ENDPOINT`.                              |
+| `-h`, `--help`          |             | Print the usage text.                                                                                                                       |
+| `-v`, `--version`       |             | Print the version.                                                                                                                          |
 
 - **Input.** stdin by default (or `-`). Give a file path to replay a capture: redirect the app's
   stdout to a file, then run `npx pharn-node-diagnostics serve capture.ndjson`. The server keeps running after
@@ -152,11 +151,10 @@ pharn-node-diagnostics serve [options] [file|-]
   characters; generate a random token with `openssl rand -hex 16`. For example,
   `PHARN_NODE_DIAGNOSTICS_TOKEN=$(openssl rand -hex 16) npx pharn-node-diagnostics serve --host 0.0.0.0`; without a token or
   with a shorter one, the command exits with code 2 before binding. `PHARN_NODE_DIAGNOSTICS_TOKEN`,
-  `PHARN_NODE_DIAGNOSTICS_REPO_ROOT`, `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR`, `PHARN_NODE_DIAGNOSTICS_PERSIST`, `PHARN_NODE_DIAGNOSTICS_OBSERVATORY`,
-  `PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL` and `PHARN_NODE_DIAGNOSTICS_DEBUG` belong to `pharn-node-diagnostics serve`; the agent ignores them, so they can sit in an
-  environment shared with the app. See **Dashboard access**
-  under [Using the library APIs](#using-the-library-apis) for how browsers and scripts present the
-  token.
+  `PHARN_NODE_DIAGNOSTICS_REPO_ROOT`, `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR`, `PHARN_NODE_DIAGNOSTICS_PERSIST`
+  and `PHARN_NODE_DIAGNOSTICS_DEBUG` belong to `pharn-node-diagnostics serve`; the agent ignores them, so they can
+  sit in an environment shared with the app. See **Dashboard access** under
+  [Using the library APIs](#using-the-library-apis) for how browsers and scripts present the token.
 - **Reaching it from another machine.** The server answers only the `Host` names listed under
   **Dashboard access**; any other gets `421`. When the browser uses a different IP or hostname,
   for example with `--host 0.0.0.0` in a container, name it with `--allowed-host` and repeat the
@@ -253,6 +251,21 @@ pharn-node-diagnostics serve [options] [file|-]
   When `<dir>` is an app's folder inside a larger repository, name that folder with `--repo-subdir`
   (see "An app in a monorepo" below).
 
+- **An app in a monorepo.** When `--repo-root` is the app's folder and not the root of the repository,
+  frame paths lack that folder. Name it with `--repo-subdir`, so `app/page.tsx` becomes
+  `apps/web/app/page.tsx`. From the app's folder:
+
+  ```bash
+  node --import pharn-node-diagnostics/agent app.mjs | npx pharn-node-diagnostics serve --repo-root . --repo-subdir apps/web
+  ```
+
+  `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR` does the same. Without `--repo-root` neither does anything. Leave
+  both unset when `--repo-root` is already the root of the repository: the folder is always added, so it
+  would appear twice. A value that starts with `/`, has a `..`, is over 200 characters or has a character
+  other than letters, digits and `_ . + ( ) [ ] ~ -` in a folder name (which may start with `@`) gives one
+  warning, and the paths stay without it. Setting it changes the signature of every error with an in-app
+  frame, so those errors form new groups once.
+
 - **Persistence across restarts.** Without `--persist` the windows live in memory, so a
   `pharn-node-diagnostics serve` that restarts with each deploy starts with no previous commit: the "new since
   this commit" alert and the runtime regression report never fire. With `--persist <file>` (or
@@ -278,29 +291,18 @@ pharn-node-diagnostics serve [options] [file|-]
   node --import pharn-node-diagnostics/agent app.mjs | npx pharn-node-diagnostics serve --otlp-endpoint http://localhost:4318
   ```
 
-  The backend gets request paths, the host name and the pid, unless a pharn.dev key is set
-  (`PHARN_NODE_DIAGNOSTICS_PHARN_KEY` or `PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY`) or the endpoint is on pharn.dev
-  ([what each profile sends](#what-each-profile-sends)). `--otlp-observatory` (or
-  `PHARN_NODE_DIAGNOSTICS_OBSERVATORY=1`) sends to pharn.dev instead, always without those three:
-
-  ```bash
-  node --import pharn-node-diagnostics/agent app.mjs | PHARN_NODE_DIAGNOSTICS_PHARN_KEY=<key> npx pharn-node-diagnostics serve --repo-root . --otlp-observatory
-  ```
-
-  OTLP goes to one destination. `--otlp-endpoint` next to `--otlp-observatory` or
-  `PHARN_NODE_DIAGNOSTICS_OBSERVATORY=1` exits with code 2; `PHARN_NODE_DIAGNOSTICS_OBSERVATORY=0` turns the observatory off for one
-  run. Next to `OTEL_EXPORTER_OTLP_ENDPOINT` the observatory wins: that endpoint and
-  `OTEL_EXPORTER_OTLP_HEADERS` are ignored, with a warning. The pharn.dev address is provisional until
-  pharn.dev's OTLP intake exists; `PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL` replaces it.
+  The backend gets request paths, the host name and the pid: `pharn-node-diagnostics serve` sends the
+  `default` profile ([what each profile sends](#what-each-profile-sends)). For the `metadata` profile,
+  which leaves those three out, create the exporters yourself with `pharn-node-diagnostics/otel`. OTLP
+  goes to one destination: `--otlp-endpoint` wins over `OTEL_EXPORTER_OTLP_ENDPOINT`.
 
   `OTEL_EXPORTER_OTLP_ENDPOINT` is a standard variable, which 0.6.0 and earlier did not read. When it is
   already set for the app, `pharn-node-diagnostics serve` in the same environment exports there too, with
-  `OTEL_EXPORTER_OTLP_HEADERS`, and with request paths, the host name and the pid unless a key is set or
-  the endpoint is on pharn.dev. A value that is not an `http:` or `https:` URL, such as
-  `collector:4317`, or a header list that cannot be parsed stops `pharn-node-diagnostics serve` with exit code 2. If the
-  app runs an OpenTelemetry SDK, the agent writes no request spans
-  ([details](#next-to-an-opentelemetry-sdk)), so `pharn-node-diagnostics serve` exports no traces, only the `pharn_node_diagnostics.*`
-  metrics, on top of the SDK's. With `PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL=1` set for the app, the backend gets each
+  `OTEL_EXPORTER_OTLP_HEADERS`, and with request paths, the host name and the pid. A value that is not an
+  `http:` or `https:` URL, such as `collector:4317`, or a header list that cannot be parsed stops
+  `pharn-node-diagnostics serve` with exit code 2. If the app runs an OpenTelemetry SDK, the agent writes
+  no request spans ([details](#next-to-an-opentelemetry-sdk)), so `pharn-node-diagnostics serve` exports no
+  traces, only the `pharn_node_diagnostics.*` metrics, on top of the SDK's. With `PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL=1` set for the app, the backend gets each
   request the SDK traces twice: the SDK's server span and Pharn Node Diagnostics', under the same `service.name` when
   `OTEL_SERVICE_NAME` is set for both. The two share a trace id only when the request came with a
   `traceparent` header, or when an error was reported, `currentTraceId()` was called or the app sent an
@@ -322,9 +324,6 @@ pharn-node-diagnostics serve [options] [file|-]
   `collector.persistDropped` and `collector.persistFailed` (windows not written to the file), and with
   `--rules`, `collector.ruleFailed` (failed runs) and `collector.ruleSkippedWindows` (windows no run
   saw, because the rules were too slow, the last one was turned off, or `serve` was stopped first).
-  With `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`, `pharn.dropped` counts the errors that reached the pharn.dev link and were not delivered, and
-  with `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` on, `pharn.messagesSent` and `pharn.messagesDropped` count the redacted
-  messages.
   With OTLP on, `otlp.sent` counts the windows and spans in batches the endpoint accepted whole, and
   `otlp.dropped` the windows and spans not delivered plus the spans or data points the endpoint rejected
   in a batch it accepted in part.
@@ -333,8 +332,7 @@ pharn-node-diagnostics serve [options] [file|-]
   runtime error (unreadable file, port in use, a `--repo-root` that is not a directory, a
   `--persist` that is not a file in an existing directory) or a shutdown that did not finish in 5 seconds;
   `2` for a usage error (unknown flag, bad value, non-loopback host without a token, a `--rules` file
-  that cannot be used, a bad pharn.dev or OTLP setting, or the observatory without a key or next to
-  `--otlp-endpoint`).
+  that cannot be used, or a bad OTLP setting).
 
 #### Using the library APIs
 
@@ -407,7 +405,7 @@ Node Diagnostics and diagnose an app with it. Ask in plain language; the agent p
 | `pharn-node-diagnostics-rules`    | Turns an observed condition into a collector alert or sandboxed rule, replayed before you enable it |
 
 To use them in your project, copy the `pharn-node-diagnostics-*` folders into its skills folder
-(`.claude/skills/` for Claude Code). They target version 0.9.x; each one's `references/compatibility.md`
+(`.claude/skills/` for Claude Code). They target version 0.10.x; each one's `references/compatibility.md`
 has the details.
 
 ---
@@ -436,9 +434,9 @@ The same keys (`output`, `outputMaxBytes`, `intervalMs`, `queueBound`, `spanBuff
 working directory. The file is JSON only and is parsed,
 never executed: a `pharn-node-diagnostics.config.js` is not read, and the agent prints one warning naming
 `pharn-node-diagnostics.config.json` when it finds one. An unknown `PHARN_NODE_DIAGNOSTICS_*` variable prints one warning on
-stderr that lists the valid names, and is ignored; `PHARN_NODE_DIAGNOSTICS_TOKEN`, `PHARN_NODE_DIAGNOSTICS_REPO_ROOT`, `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR`,
-`PHARN_NODE_DIAGNOSTICS_OBSERVATORY`, `PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL`, `PHARN_NODE_DIAGNOSTICS_DEBUG`, `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`, `PHARN_NODE_DIAGNOSTICS_PHARN_URL`, `PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION`, `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` and
-`PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL`, which `pharn-node-diagnostics serve` reads, are ignored without a warning; `PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY` is not one of them and gets the warning. When `PHARN_NODE_DIAGNOSTICS_CONFIG` is set,
+stderr that lists the valid names, and is ignored; `PHARN_NODE_DIAGNOSTICS_TOKEN`,
+`PHARN_NODE_DIAGNOSTICS_REPO_ROOT`, `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR` and `PHARN_NODE_DIAGNOSTICS_DEBUG`,
+which `pharn-node-diagnostics serve` reads, are ignored without a warning. When `PHARN_NODE_DIAGNOSTICS_CONFIG` is set,
 `pharn-node-diagnostics.config.json` in the working directory is not read, and a problem with the pinned file
 (including an extension other than `.json`) disables the agent like any invalid value. An invalid value disables the agent with one
 `[pharn-node-diagnostics] agent disabled: ...` line on stderr; your app keeps running. `PHARN_NODE_DIAGNOSTICS_ENABLED=false`
@@ -531,10 +529,10 @@ that fail. Wrap your own filters too: Nest runs only one filter per exception. S
 [`docs/API.md`](./docs/API.md#pharn-node-diagnosticsnestjs).
 
 For Next.js (15 and later), call `reportNextError(error, request, context)`, from
-`pharn-node-diagnostics/pharn`, in `onRequestError` in `instrumentation.ts`. It passes each error to the agent
-and adds `route`, the route's template (`/blog/[slug]`), to the requests that fail. When
-`PHARN_NODE_DIAGNOSTICS_PHARN_KEY` is set for the app, it also sends the error to pharn.dev. Do not also give a key to
-the `pharn-node-diagnostics serve` that reads the app's output: the error would be counted twice.
+`pharn-node-diagnostics/nextjs`, in `onRequestError` in `instrumentation.ts`. It passes each error to the
+agent and adds `route`, the route's template (`/blog/[slug]`), to the requests that fail. The app must run
+as a long-lived server: on a serverless function nothing reads the agent's output
+([`docs/LIMITS.md`](./docs/LIMITS.md) section 6). See [`docs/API.md`](./docs/API.md#pharn-node-diagnosticsnextjs).
 
 `captureError` accepts any value, never throws, and does nothing while the agent is not running. It never
 waits on the output, and it writes at most 10 lines a second: the rest are counted in the sample line's
@@ -579,10 +577,10 @@ Pharn Node Diagnostics works alone or in a process that also runs an OpenTelemet
   `[pharn-node-diagnostics] warning:` line on stderr.
 
 Next to an SDK you keep the samples, the alerts, the errors with their `route`, and the request
-counts sent to pharn.dev (`traffic`). You lose what Pharn Node Diagnostics builds from its own spans: the
+counter (`requests` on each sample line). You lose what Pharn Node Diagnostics builds from its own spans: the
 dashboard's request waterfall, the request time per route (so the route part of the
-[commit comparison](./docs/LIMITS.md#10-a-regression-tied-to-a-commit)), and the traces that
-`pharn-node-diagnostics serve --otlp-endpoint`, `--otlp-observatory` and `createOtlpTraceExporter` export.
+[commit comparison](./docs/LIMITS.md#9-a-regression-tied-to-a-commit)), and the traces that
+`pharn-node-diagnostics serve --otlp-endpoint` and `createOtlpTraceExporter` export.
 
 `PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL=1` (`spansWithOtel` in the config file) writes Pharn Node Diagnostics' spans as well. Set it
 when the registered provider does not trace your HTTP server: an SDK with manual spans only, or an error
@@ -602,7 +600,7 @@ cannot detect is in [`docs/LIMITS.md`](./docs/LIMITS.md) §3.
 | **Backpressure**    | How often and how long writes stalled, grouped by the call site that wrote. Covers `Writable` subclasses, `fs.WriteStream`, `Duplex`, `Transform`, `PassThrough`, `net.Socket`, `tls.TLSSocket`, `http.ServerResponse` and `http.ClientRequest`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `pharn-node-diagnostics/agent`         |
 | **Request tracing** | Each request to a `node:http` or `node:https` server gets a trace id, carried by `AsyncLocalStorage` with no code change; an inbound `traceparent` sets its trace id and parent span id. Spans record method, the first 256 characters of the requested path (no query), status and duration, plus the route's pattern as `route` with the middlewares of `pharn-node-diagnostics/express`, the plugin of `pharn-node-diagnostics/fastify` or, for requests that fail, the handler of `pharn-node-diagnostics/hono`, the filter of `pharn-node-diagnostics/nestjs` or, on Next.js, `reportNextError`. Each HTTP request the app sends meanwhile gets [a span of its own](#requests-your-app-sends). `currentTraceId()` reads the id | `pharn-node-diagnostics/agent`         |
 | **Uncaught errors** | An uncaught exception, an unhandled rejection or an error that ends a worker thread becomes one `error` line, written synchronously before the process exits: `class`, `causes` (the class names of up to 3 errors behind it), `code` (letters, digits and `_` only), `origin` (`uncaught` or `rejection`), up to 32 `frames` (`file`, `line`, `column`, `function`) parsed from the stack, the `traceId` of the request in progress and a `timestamp`; the `message` only with `PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES=1`. The agent listens on `uncaughtExceptionMonitor` and, on each worker, `events.errorMonitor` only, so the process exits, or keeps running, exactly as it would without the agent                           | `pharn-node-diagnostics/agent`         |
-| **Handled errors**  | `captureError(error)` from your framework's error handler (`errorMiddleware` from `pharn-node-diagnostics/express`, `errorHandler` from `pharn-node-diagnostics/hono`, `pharnNodeDiagnosticsPlugin` from `pharn-node-diagnostics/fastify`, `exceptionFilter` from `pharn-node-diagnostics/nestjs`, `reportNextError` in Next.js `onRequestError`) writes the same `error` line with origin `handled` and the request's `traceId`; the same error object once per request or `runWithTrace` call, at most 10 a second, the rest counted in `dropped.errors`                                                                                                                                                                          | `pharn-node-diagnostics/agent`         |
+| **Handled errors**  | `captureError(error)` from your framework's error handler (`errorMiddleware` from `pharn-node-diagnostics/express`, `errorHandler` from `pharn-node-diagnostics/hono`, `pharnNodeDiagnosticsPlugin` from `pharn-node-diagnostics/fastify`, `exceptionFilter` from `pharn-node-diagnostics/nestjs`, `reportNextError` from `pharn-node-diagnostics/nextjs` in Next.js `onRequestError`) writes the same `error` line with origin `handled` and the request's `traceId`; the same error object once per request or `runWithTrace` call, at most 10 a second, the rest counted in `dropped.errors`                                                                                                                                     | `pharn-node-diagnostics/agent`         |
 | **Loss accounting** | Output queues are bounded and drop the oldest lines; every sample line carries cumulative `dropped: { samples, spans }` counters (plus `errors` once handled errors went over the cap)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `pharn-node-diagnostics/agent`         |
 | **V8 and memory**   | On-demand heap snapshots (`takeHeapSnapshot`), allocation sampling (`sampleAllocations`) and a `node --trace-deopt` output parser (`createDeoptParser`; `pharn-node-diagnostics serve` uses it for the lines on its input); snapshot summaries, diffs and stack-trace symbolization in a Worker Thread pool come from `pharn-node-diagnostics/analyzer`                                                                                                                                                                                                                                                                                                                                                                             | `pharn-node-diagnostics/agent`         |
 | **Collector**       | Fixed time windows with integer math, threshold alerts, alert sinks (stdout, file, webhook), opt-in persistence of recent windows to an append-only file                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `pharn-node-diagnostics/collector`     |
@@ -696,25 +694,14 @@ name can confirm it; a random UUID (the default) rules that out.
 
 Each request also names the Pharn Node Diagnostics and Node.js versions
 (`user-agent: pharn-node-diagnostics/<version> node/<version>`), unless you set a `user-agent` in `headers`. Bodies
-are gzipped for an endpoint on `pharn.dev` and plain JSON elsewhere. `compression: 'gzip'` or `'none'`
-on an exporter changes that, and so does `OTEL_EXPORTER_OTLP_COMPRESSION` for an exporter without the
-option.
+are plain JSON, or gzipped with `compression: 'gzip'` on an exporter. For an exporter without the
+option, such as those of `pharn-node-diagnostics serve`, `OTEL_EXPORTER_OTLP_COMPRESSION` (`gzip` or `none`)
+decides.
 
 The `metadata` profile leaves out a route template that is empty or holds whitespace, a control
 character, an email address, a query (`?name=value`), a UUID, 9 or more digits in a row, or a run that
 looks like a random token (a route declared as `'/webhook/' + secret`). The span is then named by its
 method alone. This is a heuristic: a short or word-like secret in a route is sent.
-
-The `metadata` profile is forced, whatever `profile` says and whatever the endpoint, once the process
-has a pharn.dev key: `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` or `PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY` in its environment, or a key
-your code passes to `pharn-node-diagnostics/pharn`. An exporter looks for a key when it is created and
-again for each batch, so one that dotenv loads later counts from the next batch on. Removing the key
-does not turn the profile off again. That covers every OTLP exporter in the process, one that sends to
-another backend included. An endpoint on `pharn.dev` forces it too.
-
-Pharn Node Diagnostics cannot see a pharn.dev key that you pass only in `headers` and send through a proxy, nor one
-in the options of `reportNextError`, `reportError` or `wrapHandler` before the first request they start:
-set `profile: 'metadata'` yourself.
 
 ---
 
@@ -738,178 +725,13 @@ lines and counts them, so a slow consumer cannot slow your app. On Windows, wher
 stdout pipe synchronously, the agent writes that pipe itself from libuv's thread pool, so a stalled
 reader holds one pool thread until it reads again (see [`docs/LIMITS.md`](./docs/LIMITS.md)).
 
-Pharn Node Diagnostics is one npm package: the twelve modules are subpath exports, shipped as both ESM and
+Pharn Node Diagnostics is one npm package: the eleven modules are subpath exports, shipped as both ESM and
 CommonJS. `analyzer` runs its CPU-heavy work in Worker Threads. See
 [`ARCHITECTURE.md`](./ARCHITECTURE.md) for the data flow and module boundaries.
 
-### Optional: send production errors to pharn.dev
-
-Nothing above needs an account, and nothing leaves your machine unless an endpoint is named, by you or
-by an `OTEL_EXPORTER_OTLP_ENDPOINT` already in the environment of `pharn-node-diagnostics serve`. If you have a
-pharn.dev workspace, Pharn Node Diagnostics can send it your errors, grouped by
-[signature](./docs/API.md#pharn-node-diagnosticscollector), so it can point at the line and the commit.
-It is off until you set a key. Two entry points send with it: `pharn-node-diagnostics/observatory` inside
-your app's process, and `pharn-node-diagnostics serve` as a second process. The agent ignores the key, and the OTLP
-exporters you create read it only to force their [`metadata` profile](#what-each-profile-sends).
-
-**In production: inside your app's process.** Load the observatory entry instead of the agent's:
-
-```bash
-PHARN_NODE_DIAGNOSTICS_PHARN_KEY=<key> node --import pharn-node-diagnostics/observatory dist/server.js
-```
-
-It runs the agent as usual, and the collector and the sender in one worker thread, so there is no pipe
-and no second process. Nothing is written to stdout. Without a key it starts nothing and prints one line
-on stderr. What it needs:
-
-- **Source maps next to the built files,** as your build writes them (`dist/server.js.map`), so that
-  frames name your source files. A built file or source map over 8 MiB leaves its frames unmapped
-  (`pharn-node-diagnostics serve` reads up to 32 MiB).
-- **The working directory at the root of the repository.** Frame paths are relative to it. Set
-  `PHARN_NODE_DIAGNOSTICS_REPO_ROOT` when the app starts elsewhere, and `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR` in a monorepo (below).
-- **The commit,** from `PHARN_NODE_DIAGNOSTICS_COMMIT` or a variable your platform sets
-  ([Configuration](#configuration)).
-
-Load it with the `node` flag, not through `NODE_OPTIONS`, which would start it in `npm` too. When the
-process exits, also by a crash, the last errors are sent first, for at most 2 seconds, with the request
-counts up to the last sample (one a second).
-
-A container stop sends `SIGTERM`. Without a handler for it in your app, or for `SIGINT`, nothing more
-is sent: the handled errors and request counts of the last 10 seconds at most are lost. An uncaught
-error that ends the process is still sent, because the process then goes through its normal exit. In
-your own shutdown handler, stop accepting requests first, then wait for `close()`:
-
-```js
-import { close } from 'pharn-node-diagnostics/observatory';
-
-// `server` is your app's HTTP server.
-process.on('SIGTERM', () => {
-  server.close(async () => {
-    await close();
-    process.exit(0);
-  });
-});
-```
-
-`server.close()` waits for every open connection: end long-lived ones, such as WebSockets, yourself.
-
-**As a second process.** `pharn-node-diagnostics serve` sends the same, next to the live dashboard:
-
-```bash
-node --import pharn-node-diagnostics/agent app.mjs | PHARN_NODE_DIAGNOSTICS_PHARN_KEY=<key> npx pharn-node-diagnostics serve --repo-root .
-```
-
-The command sets the key for `pharn-node-diagnostics serve` only. Keep it out of the app's own environment when the app calls
-`reportNextError`, `reportError`, `wrapHandler` or `countRequest`: they send from the app when the key is set
-there, and an error or request that `pharn-node-diagnostics serve` also reads is then counted twice.
-
-The key alone sends errors and request counts. With `pharn-node-diagnostics serve`, `--otlp-observatory` also sends metrics and traces with
-it, in the `metadata` profile ([`pharn-node-diagnostics serve`](#pharn-node-diagnostics-serve), "OpenTelemetry export").
-
-With `pharn-node-diagnostics serve`, keep `--repo-root` (or `PHARN_NODE_DIAGNOSTICS_REPO_ROOT`) next to the key, pointing at the checkout of the commit
-the app runs. Without it every frame is sent with its function name only, no file or line, so
-pharn.dev cannot match an error to the commit or pull request that caused it, or to a fix run.
-`pharn-node-diagnostics serve` warns about this once at start, and the dashboard's header counts the requests
-pharn.dev accepted whose errors were all sent without a frame in your own code.
-
-Every 10 seconds either one sends one request with the errors seen since the last one: per group the
-class, code, origin (`uncaught`, `rejection`, `handled`), frames (repository-relative path, line,
-column, function name), commit, count, first and last seen, per commit the number of requests it
-served (a count only; from an older agent, a lower bound when it dropped spans), and once the Node.js
-version of the process that sends. The request's `user-agent` names the Pharn Node Diagnostics and Node.js versions. In
-that request never the message, the stack text, variable values, request paths, headers, host names or absolute paths, nor
-a class name, code or function name that looks like a random token. The payload is built from an allow-list and checked against
-[`docs/schema/production-errors.v1.json`](./docs/schema/production-errors.v1.json). With
-`PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION=2` it sends
-[`production-errors.v2.json`](./docs/schema/production-errors.v2.json) instead: a random batch id, so
-a request sent twice can be told from two, the Pharn Node Diagnostics version, and the Node.js version of your app.
-Version 1 is the default. The link speaks HTTPS
-only, follows no redirect, and a slow or failing pharn.dev never delays your app's requests: it costs
-`pharn-node-diagnostics serve` a counter (`pharn.dropped` on its `counts:` line), and your app at most 2 seconds when
-it exits under the observatory entry. The rules are in
-[`docs/decisions/0001-PHARN-DEV-LINK.md`](./docs/decisions/0001-PHARN-DEV-LINK.md) (Pharn Node Diagnostics as the
-Node.js client of pharn-observatory:
-[`0003-OBSERVATORY-CLIENT.md`](./docs/decisions/0003-OBSERVATORY-CLIENT.md)), the in-process
-API in [`docs/API.md`](./docs/API.md), and what the link cannot tell in
-[`docs/LIMITS.md`](./docs/LIMITS.md) section 6.
-
-**Error messages, redacted (off by default).** `pharn-node-diagnostics serve` can also send error messages, apart from
-the error groups, to an address you name. Run the app with `PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES=1`, and next to
-`PHARN_NODE_DIAGNOSTICS_PHARN_KEY` give `pharn-node-diagnostics serve` both of these:
-
-- `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES=1` turns it on.
-- `PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL` is the full address the messages are posted to, as OTLP log records with
-  the key. There is no default. `https:`, or `http:` to a loopback host. It must not be the address the
-  error groups go to.
-
-Each message is redacted in the `pharn-node-diagnostics serve` process first: plain words and short numbers stay, known
-secrets, labelled values and long numbers are masked, and anything else, such as an email or IP address,
-becomes an id. The first message of each error group in each 10 s window is sent. Redaction is best
-effort: a name, or a password of letters only with no label, is sent, and whoever runs the endpoint can
-work out ids of guessable values, because it gets your key. Read [`docs/LIMITS.md`](./docs/LIMITS.md)
-section 6 before you turn it on; the rules are in [`docs/API.md`](./docs/API.md#pharn-node-diagnosticspharn).
-
-**An app in a monorepo.** pharn.dev looks a frame's path up from the root of the repository. When the
-app lives in a folder of it, name that folder, so `app/page.tsx` is sent as `apps/web/app/page.tsx`.
-From the app's folder:
-
-```bash
-node --import pharn-node-diagnostics/agent app.mjs | PHARN_NODE_DIAGNOSTICS_PHARN_KEY=<key> npx pharn-node-diagnostics serve --repo-root . --repo-subdir apps/web
-```
-
-`PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR` does the same, for `pharn-node-diagnostics serve`, the observatory entry, `reportNextError`,
-`reportError` and `wrapHandler` (below). On Vercel,
-set it to the project's Root Directory, then look at the paths of the first error: this was not yet
-checked on a real deployment ([`docs/LIMITS.md`](./docs/LIMITS.md) section 8). Leave it unset when the root (`--repo-root`, or
-`reportNextError`'s `root`) is already the root of the repository: the folder is always added, so it
-would appear twice. A value that starts with `/`, has a `..`, is over 200 characters or has a
-character that pharn.dev does not accept in a path gives one warning, and the paths are sent without
-it. Setting it changes the signature of every error with an in-app frame, so those errors form new
-groups once.
-
-On a serverless function there is no pipe into `pharn-node-diagnostics serve`. For Next.js, report each error from
-`onRequestError` in `instrumentation.ts` with `reportNextError` from `pharn-node-diagnostics/pharn`,
-which hands its request to the platform's `waitUntil` and sends repeats within a second as one
-count; the recipe is in
-[`examples/nextjs-app`](./examples/nextjs-app/README.md#on-a-serverless-function).
-
-An error rate also needs the number of requests. On a function, call `countRequest()` from the same
-module first thing in each route handler, Server Action or per-request page. It only adds to a
-counter: the count goes with the next error, or on its own at most once a minute. Two calls in one
-request count it twice: a Server Action that calls `revalidatePath` or sets a cookie renders its
-page again in the same request, so leave the call out of that action when the page has it.
-
-On a function without Next.js, such as AWS Lambda, wrap the handler:
-
-```ts
-import { wrapHandler } from 'pharn-node-diagnostics/pharn';
-
-export const handler = wrapHandler(async (event) => {
-  // your code
-});
-```
-
-Set `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` and `PHARN_NODE_DIAGNOSTICS_COMMIT` in the function's environment. Pharn Node Diagnostics reads no commit
-from a variable that Lambda sets, so without `PHARN_NODE_DIAGNOSTICS_COMMIT` the errors name none. The wrapper counts
-each invocation, reports an error the handler throws, and waits for the request to end before it
-returns, because Lambda freezes the instance then; it stops waiting 500 ms before the function's
-timeout. The handler's result or error stays the same,
-whatever happens to the request. The handler must be async: one that answers through a callback is not
-supported. A handler that catches its errors itself calls `await reportError(error)` before it returns.
-Nothing of the event or the context is sent. This was not yet checked on AWS itself
-([`docs/LIMITS.md`](./docs/LIMITS.md) section 7).
-
-| Deploy                                                        | Request counts sent, so an error rate is possible    |
-| ------------------------------------------------------------- | ---------------------------------------------------- |
-| A server with `pharn-node-diagnostics/observatory` and a key  | Yes, from the agent's request counter                |
-| A server piped into `pharn-node-diagnostics serve` with a key | Yes, from the agent's request counter                |
-| Next.js on a serverless function, code calls `countRequest`   | Yes, approximate: the rate can read high or read low |
-| Next.js on a serverless function, `reportNextError` only      | No, errors only                                      |
-| A function without Next.js, handler in `wrapHandler`          | Yes, approximate: the rate can read high or read low |
-| A function without Next.js, `reportError` only                | No, errors only                                      |
-| Edge runtime code, or a function that calls none of these     | No                                                   |
-
-What the count misses or counts twice is in [`docs/LIMITS.md`](./docs/LIMITS.md) section 7.
+Nothing here needs an account, and the package has no address of its own to send to. It connects only
+where you point it: an OTLP endpoint, or the URL of a webhook alert sink. An
+`OTEL_EXPORTER_OTLP_ENDPOINT` already in the environment of `pharn-node-diagnostics serve` counts as one.
 
 ---
 
@@ -944,7 +766,7 @@ What the count misses or counts twice is in [`docs/LIMITS.md`](./docs/LIMITS.md)
 | [`docs/PERMISSIONS.md`](./docs/PERMISSIONS.md)   | Node permission-model flags per module                           |
 | [`docs/LIMITS.md`](./docs/LIMITS.md)             | Cost, overhead and known limits                                  |
 | [`docs/THREAT-MODEL.md`](./docs/THREAT-MODEL.md) | What Pharn Node Diagnostics defends against and what it does not |
-| [`ROADMAP.md`](./ROADMAP.md)                     | Build order and status                                           |
+| [`ROADMAP.md`](./ROADMAP.md)                     | Open work                                                        |
 | [`CHANGELOG.md`](./CHANGELOG.md)                 | Release notes                                                    |
 
 ---

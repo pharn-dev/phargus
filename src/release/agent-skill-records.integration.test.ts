@@ -84,9 +84,8 @@ describe('agent skills read the records of this version', () => {
     expect(summary.requests.routes.map(({ path }) => path)).toEqual(['/x']);
   });
 
-  it('a capture keeps a rule alert, skips the pharn status and still counts a broken event', async () => {
+  it('a capture keeps a rule alert and still counts a broken event', async () => {
     const events: [string, unknown][] = [
-      ['pharn', { noInAppFrames: 2 }],
       ['alert', ruleAlert],
       ['alert', { ...ruleAlert, findings: 'none' }],
     ];

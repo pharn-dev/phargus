@@ -69,13 +69,14 @@ async function stripSourcesContent(path: string): Promise<void> {
 }
 
 /**
- * The Next.js build step for in-process frame mapping (CORE-550). Next writes a `.map` next to every
- * server chunk, but the file traces (`*.nft.json`) that `output: 'standalone'` and a Vercel
- * function are packaged from list the chunks without their maps, and a Turbopack build ignores
+ * The Next.js build step that ships the maps error frames are mapped with (CORE-550), as
+ * `pharn-node-diagnostics serve --repo-root` does. Next writes a `.map` next to every server chunk, but the
+ * file traces (`*.nft.json`) that `output: 'standalone'` is packaged from list the chunks without their
+ * maps, and a Turbopack build ignores
  * `outputFileTracingIncludes` globs under `.next`. This adds, to every trace under
  * `<distDir>/server`, the map of the trace's entry file and of each traced `.js` file under
  * `<distDir>/server` that has one, and rewrites each such map without `sourcesContent`, so the
- * deployed function carries mappings, not source. Run it from `next.config`:
+ * deployed app carries mappings, not source. Run it from `next.config`:
  * `compiler: { runAfterProductionCompile: ({ distDir }) => addNextServerSourceMapsToTraces(distDir) }`.
  *
  * Idempotent. Rejects, failing the build, when `<distDir>/server` cannot be read or a trace or map

@@ -141,8 +141,7 @@ summary counts alerts and reports (`counts.alerts`, `counts.regressions`), lists
 new-since-commit alerts in `newSinceCommit` and keeps the last report's comparisons in
 `regression` (null when none was seen).
 
-SSE begins with a snapshot, then streams updates and heartbeat comments. A `pharn` event
-(the status of the pharn.dev link) is not a measurement: capture skips it. The stream has no
+SSE begins with a snapshot, then streams updates and heartbeat comments. The stream has no
 history-boundary marker or event ids. History classification uses event timestamps
 relative to connection time and is an estimate. Loss remains unknown for SSE (`loss.known:
 false`) because earlier windows may have been evicted before connect. Capture does not

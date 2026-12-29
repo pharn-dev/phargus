@@ -1,5 +1,8 @@
 # 0002 — Which signals may open an incident with nobody looking
 
+> **Dropped.** The target was dropped on 2026-12-28 and the code was removed in 0.10.0 (CORE-1928). This
+> record stays as history.
+
 > **Status: decided, not built** (CORE-530, LP5.3; epic CORE-490). Nothing here exists yet. The
 > rules on the pharn.dev side are pharn-app CORE-515 ("the rules for a fix that nobody clicked");
 > this record names the same rules with the same defaults. The signals come from LP5.1 (CORE-528,

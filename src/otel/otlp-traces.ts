@@ -142,8 +142,7 @@ function toOtlpSpan(record: SpanRecord, profile: OtlpProfile): OtlpSpan {
  * `commit`. With `profile: 'metadata'` a span carries no request path, and its route template when
  * it has one that holds no private text (an email address, a query, a token); a `commit` that is not
  * one is left out, and so is a `serviceVersion` that looks like a random token and is not a commit.
- * This function reads no environment variable, so nothing forces the profile here. Pure and
- * synchronous. Throws a RangeError for a record with a malformed id or a non-integer time or
+ * This function reads no environment variable. Pure and synchronous. Throws a RangeError for a record with a malformed id or a non-integer time or
  * status, and a TypeError for an unknown `profile`.
  */
 export function toOtlpTraces(

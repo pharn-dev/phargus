@@ -1,19 +1,19 @@
 # Tested Pharn Node Diagnostics contract
 
 Tested against [pharn-dev/pharn-node-diagnostics](https://github.com/pharn-dev/pharn-node-diagnostics) version
-0.9.0 (release tag v0.9.0), on Node >=22.18.0. 0.9.0 is the first version under the package name
-pharn-node-diagnostics. The helpers accept installed versions >=0.9.0 <0.10.0; a later 0.9.x
-patch is accepted without having been tested here.
+0.10.0 (release tag v0.10.0), on Node >=22.18.0. 0.10.0 is the first version published under the
+package name pharn-node-diagnostics. The helpers accept installed versions >=0.10.0 <0.11.0; a later
+0.10.x patch is accepted without having been tested here.
 
 Install the tested release from npm in the application:
-npm install pharn-node-diagnostics@0.9.0. Without registry access, build the tag from
+npm install pharn-node-diagnostics@0.10.0. Without registry access, build the tag from
 source (see setup) and install its tarball. The tools take --project pointing to that
 application and optionally --pharn-node-diagnostics-package for an explicitly installed package alias.
 Resolve modules there, not in the skill checkout. Doctor resolves exports without
 importing pharn-node-diagnostics/agent.
 
-Pharn Node Diagnostics exports twelve subpaths: agent, collector, analyzer, dashboard, plugin-runner,
-otel, pharn, observatory, express, fastify, hono and nestjs (the tools use the first seven), plus the `pharn-node-diagnostics` CLI (`npx pharn-node-diagnostics serve`).
+Pharn Node Diagnostics exports eleven subpaths: agent, collector, analyzer, dashboard, plugin-runner,
+otel, express, fastify, hono, nestjs and nextjs (the tools use the first six), plus the `pharn-node-diagnostics` CLI (`npx pharn-node-diagnostics serve`).
 Importing pharn-node-diagnostics/agent starts monitoring the importing process (on the main
 thread only; worker threads are skipped). Use it only in the application being observed;
 importing it in a helper does not attach to another PID.
@@ -28,12 +28,11 @@ importing it in a helper does not attach to another PID.
   createAlertEvaluator, validateAlertRules, errorSignature, groupErrors.
 - Dashboard: createDashboardServer({ collector, host, port, token?, allowedHosts? }); close().
 - Analyzer: summarizeHeapSnapshot(path), diffHeapSnapshots(before, after),
-  createErrorFrameSymbolizer({ repoRoot }), mapErrorFramesInProcess,
-  addNextServerSourceMapsToTraces.
+  createErrorFrameSymbolizer({ repoRoot }), addNextServerSourceMapsToTraces.
 - Plugin runner: createPluginRunner(), loadRulesDirectory(dir), runRules(runner, rules, windows).
-- Pharn (opt-in): createPharnExporter (a collector listener), createPharnSender,
-  buildPharnPayload, reportNextError. Nothing connects to pharn.dev unless the user supplies
-  PHARN_NODE_DIAGNOSTICS_PHARN_KEY (or an explicit key).
+- Next.js: reportNextError(error, request, context), for the app's onRequestError hook.
+
+Nothing connects to a remote address unless the user names one: an OTLP endpoint or a webhook sink.
 
 The agent never starts a server and never opens network connections. There is no snapshot,
 profiler or metrics REST API. The dashboard offers GET /events (SSE), not an MCP endpoint.
