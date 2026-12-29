@@ -2,7 +2,7 @@ import { hostname } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SpanRecord } from '../collector/index.js';
 import { resolveOtlpExporterOptions } from '../otel/otlp-exporter-options.js';
-import { startIntake, type Intake } from '../pharn/fixtures/intake.js';
+import { startIntake, type Intake } from '../../test/intake.js';
 import { openOtlp, otlpLine, otlpWarning, type OpenedOtlp } from './otlp.js';
 import type { OtlpDestination } from './otlp-options.js';
 

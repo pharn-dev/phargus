@@ -19,7 +19,7 @@ import {
   waitForExit,
   waitForStderr,
 } from '../../test/support.js';
-import { startIntake, type Intake } from '../pharn/fixtures/intake.js';
+import { startIntake, type Intake } from '../../test/intake.js';
 
 // CORE-1128: a real app under the built agent, piped into the built CLI with the observatory opt-in
 // and a key. Both intakes are on 127.0.0.1.

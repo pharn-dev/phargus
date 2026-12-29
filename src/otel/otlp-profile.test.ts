@@ -1,7 +1,7 @@
 import { hostname } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AggregatedWindow, SpanRecord } from '../collector/index.js';
-import { startIntake, type Intake } from '../pharn/fixtures/intake.js';
+import { startIntake, type Intake } from '../../test/intake.js';
 import {
   createPharnExporter,
   reportNextError,

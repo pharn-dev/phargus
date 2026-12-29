@@ -65,8 +65,8 @@ import: then nothing is patched and no config file is read. A worker thread neve
   [`pharn-node-diagnostics/express`](#pharn-node-diagnosticsexpress),
   [`pharn-node-diagnostics/fastify`](#pharn-node-diagnosticsfastify),
   [`pharn-node-diagnostics/hono`](#pharn-node-diagnosticshono),
-  [`pharn-node-diagnostics/nestjs`](#pharn-node-diagnosticsnestjs) and, for Next.js, `reportNextError` under
-  [`pharn-node-diagnostics/pharn`](#pharn-node-diagnosticspharn))
+  [`pharn-node-diagnostics/nestjs`](#pharn-node-diagnosticsnestjs) and
+  [`pharn-node-diagnostics/nextjs`](#pharn-node-diagnosticsnextjs))
 - `EventLoopSample` — one event loop delay reading
 - `GcSample` — one garbage collection reading
 - `HeaderRecord` — the NDJSON header line (`type: "header"`): the process's `pid`, its Node.js
@@ -212,7 +212,7 @@ export async function register() {
 
 export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
-    const { reportNextError } = await import('pharn-node-diagnostics/pharn');
+    const { reportNextError } = await import('pharn-node-diagnostics/nextjs');
     reportNextError(error, request, context);
   }
 };
@@ -220,17 +220,15 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
 
 The template comes from `context.routePath` and goes on the error line and on the failed request's span,
 as `route`. A request that does not fail gets none. Without `context` no route is recorded, as with
-`captureError(error)`, which still works in this hook. `reportNextError` also sends the
-error to pharn.dev when `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` is set in the app's own process. If the same key is set for
-the `pharn-node-diagnostics serve` that reads the app's output, the error is counted twice: set it for one of them.
+`captureError(error)`, which still works in this hook. See
+[`pharn-node-diagnostics/nextjs`](#pharn-node-diagnosticsnextjs).
 
 Next's documentation warns that the error may not be the original instance for a Server Component
 render error. In the CORE-525 spike (`docs/reviews/SPIKE-SERVERLESS-NEXTJS-2026-11-29.md`) it was
 the original object, with a `digest` added, for both a Server Component and a route handler error.
 `reportNextError` never waits on I/O, so the hook does not slow the error response. On a serverless
 function the agent's output is not read by anything, so this recipe is for a Next.js app that runs
-as a long-lived server (`next start`, or `output: 'standalone'`). On a serverless function, keep the
-hook and leave out `register()` (see `reportNextError` under `pharn-node-diagnostics/pharn`).
+as a long-lived server (`next start`, or `output: 'standalone'`).
 
 The Express and Next.js examples do not import their framework. Each one is a `node:http` app whose
 hook has the framework's exact signature and is called the way the framework calls it.
@@ -1983,3 +1981,43 @@ CI tests NestJS 12 (12.7.6) on both adapters. The same two test files were run b
 11.2.15 and 10.4.22, and passed, with one change on 10.4.22: its Express 4 has no `*path`, so the wildcard
 route of the Express test was `files/*`, and `route` was `/users/files/*`. [`LIMITS.md`](./LIMITS.md)
 section 3 says what a route template cannot tell you.
+
+## `pharn-node-diagnostics/nextjs`
+
+One function for the `onRequestError` hook of a Next.js app (15 and later) that runs as a long-lived
+server: it reports the error Next.js caught, with the route that served the request. It opens no
+connection. Next.js is not a dependency: this module never imports it. Importing it does not start the
+agent, so load `pharn-node-diagnostics/agent` in `register()` too; while the agent is not running, the
+function does nothing.
+
+**Runtime exports**
+
+- `reportNextError` — `reportNextError(error, request?, context?)`: puts the route template on the failed
+  request's span and on the error, as `route`, and reports the error as `captureError` does
+
+It exports no types: the arguments are typed `unknown`, so the ones Next.js passes to the hook fit.
+
+`instrumentation.ts` is under "Reporting handled errors" in
+[`pharn-node-diagnostics/agent`](#reporting-handled-errors-captureerror), and
+[`examples/nextjs-app`](../examples/nextjs-app/) runs it. Keep the `NEXT_RUNTIME` check: the function needs
+Node core and must not load in the Edge runtime.
+
+**Errors.** Each call gives one `error` line with origin `handled` and the `traceId` of the request in
+whose async context the hook runs. It returns at once and never throws, so there is nothing to await. The
+rules of [`captureError`](#reporting-handled-errors-captureerror) apply: at most 10 handled error lines per
+second, and the same error object once per request. An error whose status is 400 to 499 is reported too.
+`request` is taken so that you can pass the hook's arguments through; nothing of it is read.
+
+**The route template.** `route` is `context.routePath`, cut to 256 characters. Next.js takes it from the
+app's files: `/blog/[slug]`, never `/blog/hello`.
+
+- For an App Router error of a revalidation or a failed prerender Next.js can pass the file's entry
+  (`/(shop)/blog/[slug]/page`). Route groups (`(shop)`), parallel slots (`@modal`) and the last `/page` or
+  `/route` are taken off. An intercepting segment such as `(.)photo` stays.
+- An error thrown in the proxy (`proxy.ts`) is not recorded: Next.js 16.4.6 does not call `onRequestError`
+  for it in the Node.js runtime.
+- Without a `routePath`, or with one that does not start with `/`, no route is recorded: the error has the
+  route another integration recorded for the request (Express under a custom server), or none.
+- A request that does not fail gets no `route`.
+
+What was run in a real Next.js app, and what was not, is in [`LIMITS.md`](./LIMITS.md) section 3.

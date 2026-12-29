@@ -22,6 +22,7 @@ const SUBPATHS = [
   'observatory',
   'hono',
   'nestjs',
+  'nextjs',
 ] as const;
 type Subpath = (typeof SUBPATHS)[number];
 const FORMATS = ['import', 'require'] as const;

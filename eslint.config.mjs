@@ -17,8 +17,6 @@ export default tseslint.config(
       '.pharn/**',
       'node_modules/**',
       '**/node_modules/**',
-      '**/.next/**',
-      '**/next-env.d.ts',
       '**/dist/**',
       'coverage/**',
       'runs/**',
@@ -75,7 +73,7 @@ export default tseslint.config(
             },
             {
               regex:
-                '(^|/)(collector|analyzer|dashboard|plugin-runner|otel|pharn|express|fastify|observatory|hono|nestjs|cli|shared)(/|$)',
+                '(^|/)(collector|analyzer|dashboard|plugin-runner|otel|pharn|express|fastify|observatory|hono|nestjs|nextjs|cli|shared)(/|$)',
               message: 'The agent must not import from other modules of this package.',
             },
           ],
@@ -152,13 +150,8 @@ export default tseslint.config(
   {
     // A framework integration reaches the agent only. It must not import its framework, types
     // included: its published declarations would then need them.
-    files: ['src/express/**/*.ts', 'src/fastify/**/*.ts', 'src/hono/**/*.ts', 'src/nestjs/**/*.ts'],
-    ignores: [
-      'src/express/**/*.test.ts',
-      'src/fastify/**/*.test.ts',
-      'src/hono/**/*.test.ts',
-      'src/nestjs/**/*.test.ts',
-    ],
+    files: ['src/{express,fastify,hono,nestjs,nextjs}/**/*.ts'],
+    ignores: ['src/**/*.test.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -209,12 +202,6 @@ export default tseslint.config(
   },
   {
     files: ['**/*.{test,spec}.ts'],
-    ...tseslint.configs.disableTypeChecked,
-  },
-  {
-    // A real Next.js app with its own package.json, installed only by hand (its README): CI has no
-    // `next` or `react` types for it, so it is linted without type information.
-    files: ['examples/nextjs-app/serverless/**'],
     ...tseslint.configs.disableTypeChecked,
   },
   eslintConfigPrettier,

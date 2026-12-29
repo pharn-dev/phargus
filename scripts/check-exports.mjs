@@ -105,6 +105,7 @@ const EXPECTED_EXPORTS = {
   './observatory': ['close'],
   './hono': ['errorHandler'],
   './nestjs': ['exceptionFilter'],
+  './nextjs': ['reportNextError'],
 };
 
 const exportedSubpaths = Object.keys(pkg.exports).filter((subpath) => subpath !== './package.json');

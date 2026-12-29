@@ -152,6 +152,16 @@
         "default": "./dist/cjs/nestjs/index.js"
       }
     },
+    "./nextjs": {
+      "import": {
+        "types": "./dist/esm/nextjs/index.d.ts",
+        "default": "./dist/esm/nextjs/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/nextjs/index.d.ts",
+        "default": "./dist/cjs/nextjs/index.js"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [
