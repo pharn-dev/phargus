@@ -17,7 +17,7 @@ Each window goes out as metrics and each request as a trace span, as OTLP/HTTP J
   `serve` never prints them. They also go to an address given with `--otlp-endpoint`, so empty the variable when they
   are meant for another backend.
 - The backend gets request paths, the host name and the process id. To leave those out, create the exporter in
-  [your own code](./embedding.md) with the `metadata` profile
+  your own code with [`profile: 'metadata'`](./API.md#pharn-node-diagnosticsotel)
   ([what each profile sends](#what-each-profile-sends)).
 - A value that is not an `http:` or `https:` URL, such as `collector:4317`, or a header list that cannot be parsed
   stops `serve` with exit code 2.
