@@ -108,6 +108,12 @@ export async function* sseEvents(source, manifest, options) {
           event = '';
           continue;
         }
+        // The status of the dashboard's pharn.dev link: not a measurement, and not a broken record.
+        if (event === 'pharn') {
+          event = '';
+          data = [];
+          continue;
+        }
         /** @type {unknown} */ let payload;
         try {
           payload = JSON.parse(data.join('\n'));

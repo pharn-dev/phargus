@@ -129,6 +129,19 @@ publish of this package name is manual. The package is named `pharn-node-diagnos
 version under that name goes through the steps below, as 0.1.0 did under the earlier name. They are the
 procedure for any package name that does not exist on the registry yet.
 
+0. **Reserve the name before you merge.** An unscoped name is free for anyone until its first publish, and
+   the README already tells people to install it. Log in, and from an empty folder outside this
+   repository publish a placeholder that holds only a `package.json` (name, version `0.0.0-stage`,
+   license) and a one-line README, under a tag that a plain `npm install` does not ask for:
+
+   ```bash
+   npm publish --access public --tag stage
+   ```
+
+   npm may still point `latest` at the only version there is; 0.9.0 replaces it. The package then exists,
+   so you can also configure the Trusted Publisher (below) and let CI publish 0.9.0 with provenance. In
+   that case set `NPM_PUBLISH_ENABLED` to `true` before the merge and skip steps 2 to 5.
+
 1. Confirm that your npm account can publish `pharn-node-diagnostics` and has 2FA enabled.
 2. Leave the **repository** Actions variable `NPM_PUBLISH_ENABLED` unset (or `false`). Merging the
    version bump then runs `gate` and `build` and uploads the checked `npm-tarball` artifact, without
@@ -146,6 +159,12 @@ procedure for any package name that does not exist on the registry yet.
 
 5. Tag the merged commit `vX.Y.Z` and publish a GitHub Release with the changelog notes by hand
    (`release` was skipped), then verify the registry version and installation as described below.
+6. If the package under the earlier name is still on npm, point its users here. `<old-name>` is in the
+   0.9.0 section of `CHANGELOG.md`:
+
+   ```bash
+   npm deprecate <old-name> "Renamed: install pharn-node-diagnostics instead"
+   ```
 
 ## Enable Trusted Publishing for subsequent releases
 
