@@ -43,8 +43,9 @@ RENDER_GIT_COMMIT, RAILWAY_GIT_COMMIT_SHA, HEROKU_BUILD_COMMIT and HEROKU_SLUG_C
 Configuration files are JSON only: pharn-node-diagnostics.config.json in the working directory or an
 explicit .json path in PHARN_NODE_DIAGNOSTICS_CONFIG (which never falls back). pharn-node-diagnostics.config.js is
 no longer read and emits a warning if present. Unknown PHARN_NODE_DIAGNOSTICS_* variables warn (except
-CLI variables PHARN_NODE_DIAGNOSTICS_TOKEN, PHARN_NODE_DIAGNOSTICS_DEBUG, PHARN_NODE_DIAGNOSTICS_REPO_ROOT, PHARN_NODE_DIAGNOSTICS_PERSIST,
-PHARN_NODE_DIAGNOSTICS_PHARN_KEY and PHARN_NODE_DIAGNOSTICS_PHARN_URL); invalid config values disable collection while the application
+the CLI variables TOKEN, DEBUG, REPO_ROOT, REPO_SUBDIR, PHARN_KEY, PHARN_URL, PHARN_SCHEMA_VERSION,
+PHARN_MESSAGES, PHARN_CONTENT_URL, OBSERVATORY and OBSERVATORY_URL, each with that prefix). The CLI's
+PERSIST does warn when it reaches the agent; the warning is harmless. Invalid config values disable collection while the application
 continues. Check stderr as well as startup.
 
 The agent does not launch a dashboard. Two collector paths are supported:

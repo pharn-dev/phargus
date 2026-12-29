@@ -8,6 +8,8 @@ Raw agent NDJSON has four record formats:
   `backpressure`, `dropped`, and optional `suspendedMs` after a process pause.
 - `span` (`type: "span"`): incoming HTTP/HTTPS request timing, with optional
   `parentSpanId` and `aborted: true` when the client disconnected before the response finished.
+  A span with `kind: "client"` is instead a request the app sent, over `node:http`, `node:https`
+  or `fetch`; its path is empty and it has no `host` unless `outboundTargets` is on.
 - `error` (`type: "error"`): uncaught exceptions, unhandled rejections, or handled errors
   recorded via `captureError()`, with `pid`, `timestamp`, `origin`, `class`, optional
   `code`, `message` (only if `PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES` is on), `traceId`, and `frames`.
@@ -32,7 +34,8 @@ measurements.
 
 Summary period describes the runtime samples/windows only. Dashboard windows and spans
 have independent ring-buffer retention, so requests.period reports the separate bounds
-of all observed spans. counts.spans includes every observed span; requests.inPeriod and
+of the observed incoming spans. counts.spans includes every observed span and counts.clientSpans
+those of requests the app sent, which every request figure leaves out; requests.inPeriod and
 outsidePeriod explain which spans are selected. Request percentiles, observed server
 errors, observed aborted requests and request rate use only spans fully contained within
 the runtime period [startMs, endMs], compared in whole milliseconds: a span ending a
@@ -119,7 +122,7 @@ Empty histograms can report zero. An absent span is not proof that no request ra
 Counters do not expose every source of missing traces, and the collector's ring buffers
 can have evicted earlier records. A zero loss delta is not a guarantee of tracing coverage.
 
-Alerts come in two kinds. A threshold alert has no `kind` and carries `ruleId`, `metric`,
+Alerts come in three kinds. A threshold alert has no `kind` and carries `ruleId`, `metric`,
 `comparison`, `threshold`, `observed` and `state` (firing or resolved). A "new since this
 commit" alert (Pharn Node Diagnostics 0.4+, `kind: "new-since-commit"`, always firing) says an error
 `signature` and `class` were seen on `commit` and are not among the signatures the collector
@@ -128,11 +131,13 @@ compares only those two commits, and the collector keeps at most 1,000 signature
 so a signature past that limit may raise nothing, or be reported as new on the next commit. It
 carries no message or path. `memory` reports the configuration, not what was restored:
 `persisted` when `pharn-node-diagnostics serve --persist` (or `PHARN_NODE_DIAGNOSTICS_PERSIST`) is set, even on a first run
-or after a failed restore, and `since-start` otherwise. A `regression` event (Pharn Node Diagnostics 0.4+) is
+or after a failed restore, and `since-start` otherwise. A rule alert (`kind: "rule"`, from
+`serve --rules`) carries `ruleId`, `state` (firing or resolved), `count` and the last 10 new
+`findings`; the summary only counts it, in `counts.alerts`. A `regression` event (Pharn Node Diagnostics 0.4+) is
 `{ advisory: true, comparisons }`: per measure (`eventLoop.p99` in ns, `heapAfterGc` in
 bytes) a `verdict` (`regression`, `no-regression` or `not-enough-data`) and each commit's
 median `value` and `windows`. It has no timestamp, so capture counts it as history. The
-summary counts both (`counts.alerts`, `counts.regressions`), lists the first 10
+summary counts alerts and reports (`counts.alerts`, `counts.regressions`), lists the first 10
 new-since-commit alerts in `newSinceCommit` and keeps the last report's comparisons in
 `regression` (null when none was seen).
 

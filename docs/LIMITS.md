@@ -263,7 +263,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   or the endpoint is on pharn.dev. A value there that is not an `http:` or `https:` URL
   (`collector:4317`), or a header list in `OTEL_EXPORTER_OTLP_HEADERS` that cannot be parsed, stops it
   with exit code 2. When the app runs an OpenTelemetry SDK, the agent writes no request spans (section 3),
-  so no traces are exported, only the `pharn-node-diagnostics.*` metrics, on top of the SDK's. With
+  so no traces are exported, only the `pharn_node_diagnostics.*` metrics, on top of the SDK's. With
   `PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL=1` a request that the SDK traces is in the backend twice, as two server spans,
   under the same `service.name` when `OTEL_SERVICE_NAME` is set for both. They share a trace id only when
   the request came with a `traceparent` header, or when an error was reported, `currentTraceId()` was

@@ -77,6 +77,9 @@ export type Span = {
   durationNs: number;
   aborted?: true;
   commit?: string;
+  /** Set only on the span of a request the app sent; its path is empty and `host` absent unless outboundTargets is on. */
+  kind?: 'client';
+  host?: string;
 };
 export type ThresholdAlert = {
   ruleId: string;
@@ -101,7 +104,17 @@ export type NewSinceCommitAlert = {
   windowStart: number;
   windowEnd: number;
 };
-export type Alert = ThresholdAlert | NewSinceCommitAlert;
+/** An edge of a rule run by `serve --rules`: its new findings (the last 10), none when resolved. */
+export type RuleAlert = {
+  kind: 'rule';
+  state: 'firing' | 'resolved';
+  ruleId: string;
+  count: number;
+  findings: { windowStart: number; message: string }[];
+  windowStart: number;
+  windowEnd: number;
+};
+export type Alert = ThresholdAlert | NewSinceCommitAlert | RuleAlert;
 export type CommitMeasure = { commit: string; value: number; windows: number };
 export type CommitComparison = {
   measure: 'eventLoop.p99' | 'heapAfterGc';
@@ -179,6 +192,8 @@ export type Summary = {
     samples: number;
     windows: number;
     spans: number;
+    /** Those of `spans` that are requests the app sent; no request metric includes them. */
+    clientSpans: number;
     alerts: number;
     headers: number;
     errors: number;

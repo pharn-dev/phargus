@@ -124,6 +124,20 @@ function validNewSinceCommit(data) {
   );
 }
 
+/** A `serve --rules` alert: one edge of a rule, with its new findings. @param {Record<string, unknown>} data */
+function validRuleAlert(data) {
+  return (
+    data.kind === 'rule' &&
+    oneOf(['firing', 'resolved'], data.state) &&
+    typeof data.ruleId === 'string' &&
+    integers(data, ['count', 'windowStart', 'windowEnd']) &&
+    Array.isArray(data.findings) &&
+    data.findings.every(
+      (item) => object(item) && integer(item.windowStart) && typeof item.message === 'string',
+    )
+  );
+}
+
 /** @param {unknown} side */
 function validCommitMeasure(side) {
   return (
@@ -274,7 +288,7 @@ export function parseRecord(raw) {
     )
       return null;
   } else if (kind === 'alert' && data.kind !== undefined) {
-    if (!validNewSinceCommit(data)) return null;
+    if (!validNewSinceCommit(data) && !validRuleAlert(data)) return null;
   } else if (kind === 'regression') {
     // Only the dashboard sends it, always inside an SSE envelope.
     if (!envelope || !validRegression(data)) return null;

@@ -14,6 +14,10 @@ default and limit is as in 0.8.0. The old names have no aliases, so every item b
 your side. An old `PHARGUS_*` variable or `phargus.config.json` left in place is ignored without a
 warning, `PHARGUS_ENABLED=false` included. Entries for earlier versions keep the names they shipped with.
 
+Versions 0.5.0 to 0.8.0 were not released. Upgrading from 0.4.0 also brings the changes listed under
+those versions in `CHANGELOG.md`, which include one breaking TypeScript change (`Alert`) and one
+security fix.
+
 ### Changed
 
 - **Breaking:** the npm package is `pharn-node-diagnostics`, without a scope; it was
@@ -54,7 +58,8 @@ warning, `PHARGUS_ENABLED=false` included. Entries for earlier versions keep the
   snapshot files are named `pharn-node-diagnostics-*.heapsnapshot`. They used `phargus` and `Phargus`.
 - The dashboard's session cookie has a new name, so a signed-in browser signs in once more.
 - The repository is `pharn-dev/pharn-node-diagnostics`. The agent skills in `.agents/skills` are named
-  `pharn-node-diagnostics-*` and are kept in this repository.
+  `pharn-node-diagnostics-*` and are kept in this repository. They target 0.9.x: their summaries leave
+  requests the app sends out of the request figures, and they accept the alerts of `serve --rules`.
 
 ## [0.8.0] - 2026-12-24
 

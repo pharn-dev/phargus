@@ -112,6 +112,7 @@ export async function summarizeEvents(events, source, status, intervalMs, interv
     samples: 0,
     windows: 0,
     spans: 0,
+    clientSpans: 0,
     alerts: 0,
     headers: 0,
     errors: 0,
@@ -293,6 +294,12 @@ export async function summarizeEvents(events, source, status, intervalMs, interv
       fold(metrics, 'backpressureMaxStallNs', data.backpressure.maxStall);
     } else if (record.event === 'span') {
       counts.spans += 1;
+      addCommit(record.data.commit);
+      // A request the app sent is not one it served: it belongs in no request metric.
+      if (record.data.kind === 'client') {
+        counts.clientSpans += 1;
+        continue;
+      }
       const startMs = record.data.startTimeMs;
       const endMs = startMs + record.data.durationNs / 1_000_000;
       spanStarts.push(startMs);
@@ -300,7 +307,6 @@ export async function summarizeEvents(events, source, status, intervalMs, interv
       spanStatuses.push(record.data.statusCode);
       spanRoutes.push(routeIds.id(record.data.method, record.data.path));
       spanAborted.push(record.data.aborted === true);
-      addCommit(record.data.commit);
       spanStart = Math.min(spanStart, startMs);
       spanEnd = Math.max(spanEnd, endMs);
     } else if (record.event === 'regression') {
@@ -315,7 +321,7 @@ export async function summarizeEvents(events, source, status, intervalMs, interv
     } else {
       counts.alerts += 1;
       const alert = record.data;
-      if ('kind' in alert && newSinceCommit.length < NEW_SINCE_COMMIT_LIMIT)
+      if ('kind' in alert && alert.kind === 'new-since-commit' && newSinceCommit.length < NEW_SINCE_COMMIT_LIMIT)
         newSinceCommit.push({
           signature: cut(alert.signature),
           class: cut(alert.class),
@@ -388,7 +394,7 @@ export async function summarizeEvents(events, source, status, intervalMs, interv
         durationMs: Number.isFinite(spanStart) ? Math.max(0, spanEnd - spanStart) : 0,
       },
       inPeriod: durations.length,
-      outsidePeriod: counts.spans - durations.length,
+      outsidePeriod: counts.spans - counts.clientSpans - durations.length,
       selection: 'fully-contained-in-runtime-period',
       routes,
       distinctRoutes,

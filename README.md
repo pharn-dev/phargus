@@ -299,7 +299,7 @@ pharn-node-diagnostics serve [options] [file|-]
   the endpoint is on pharn.dev. A value that is not an `http:` or `https:` URL, such as
   `collector:4317`, or a header list that cannot be parsed stops `pharn-node-diagnostics serve` with exit code 2. If the
   app runs an OpenTelemetry SDK, the agent writes no request spans
-  ([details](#next-to-an-opentelemetry-sdk)), so `pharn-node-diagnostics serve` exports no traces, only the `pharn-node-diagnostics.*`
+  ([details](#next-to-an-opentelemetry-sdk)), so `pharn-node-diagnostics serve` exports no traces, only the `pharn_node_diagnostics.*`
   metrics, on top of the SDK's. With `PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL=1` set for the app, the backend gets each
   request the SDK traces twice: the SDK's server span and Pharn Node Diagnostics', under the same `service.name` when
   `OTEL_SERVICE_NAME` is set for both. The two share a trace id only when the request came with a
