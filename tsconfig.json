@@ -16,6 +16,8 @@
     "coverage/**",
     ".pharn/**",
     ".agents/**",
+    "plugins/**",
+    "agent-skills/**",
     "runs/**"
   ]
 }

@@ -393,8 +393,24 @@ The recording above is that example.
 
 ## Agent skills
 
-If you work with a coding agent, [`.agents/skills`](./.agents/skills) has five skills that set up Pharn
-Node Diagnostics and diagnose an app with it. Ask in plain language; the agent picks the skill.
+If you work with a coding agent, this repository has five skills that set up Pharn Node Diagnostics
+and diagnose an app with it. Ask in plain language; the agent picks the skill.
+
+Install them into your project with the [Skills CLI](https://github.com/vercel-labs/skills) (it needs
+Node 22.20 or later):
+
+```bash
+npx skills add pharn-dev/pharn-node-diagnostics --skill 'pharn-node-diagnostics-*'
+```
+
+Or as a Claude Code plugin (Claude Code 2.1.292 or later):
+
+```bash
+claude plugin install pharn-node-diagnostics --marketplace pharn-dev/pharn-node-diagnostics
+```
+
+In a Claude Code session the same is
+`/plugin install pharn-node-diagnostics --marketplace pharn-dev/pharn-node-diagnostics`.
 
 | Skill                             | What it does                                                                                        |
 | --------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -404,9 +420,11 @@ Node Diagnostics and diagnose an app with it. Ask in plain language; the agent p
 | `pharn-node-diagnostics-memory`   | Separates heap, RSS and buffer growth and reads heap snapshot summaries and diffs                   |
 | `pharn-node-diagnostics-rules`    | Turns an observed condition into a collector alert or sandboxed rule, replayed before you enable it |
 
-To use them in your project, copy the `pharn-node-diagnostics-*` folders into its skills folder
-(`.claude/skills/` for Claude Code). They target version 0.10.x; each one's `references/compatibility.md`
-has the details.
+They target version 0.10.x; each one's `references/compatibility.md` has the details. The skills are in
+[`plugins/pharn-node-diagnostics`](./plugins/pharn-node-diagnostics), and
+[`agent-skills/README.md`](./agent-skills/README.md) has the Codex install, the helper tools and how to
+change a skill. If you installed the `phargus-*` skills or the `phargus` plugin, remove them first: these
+replace them under a new name.
 
 ---
 

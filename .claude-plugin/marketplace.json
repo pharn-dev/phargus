@@ -1,0 +1,17 @@
+{
+  "name": "pharn-node-diagnostics",
+  "owner": {
+    "name": "pharn-dev",
+    "url": "https://github.com/pharn-dev"
+  },
+  "metadata": {
+    "description": "Skills for setting up Pharn Node Diagnostics and diagnosing Node.js applications with it."
+  },
+  "plugins": [
+    {
+      "name": "pharn-node-diagnostics",
+      "source": "./plugins/pharn-node-diagnostics",
+      "description": "Skills for setting up Pharn Node Diagnostics and diagnosing Node.js applications with it: runtime incidents, fix verification, memory growth and alert rules."
+    }
+  ]
+}

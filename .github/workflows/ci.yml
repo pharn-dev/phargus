@@ -89,6 +89,10 @@ jobs:
         run: npm ci
       - name: Test
         run: npm run test:coverage
+      # After the step above: vitest empties coverage/ before it writes its report. Pharn Guard reads
+      # both reports (.pharn/ci.yml), so the skills' helpers count in the diff coverage.
+      - name: Test the agent skills' helpers
+        run: npm run test:skills:coverage
       # Only on pull requests: on a push it would gate main against the previous commit.
       # The repository is pharn-dev/pharn-guard since 2026-12-15, and GitHub does not redirect an action of a
       # renamed repository, so the step names the new path (CORE-1221). The step id stays.
@@ -102,7 +106,7 @@ jobs:
           # so they must be named (CORE-1928).
           upload: never
           policy: never
-      # report.json for the explain and cover skills: the comment cuts long lists.
+      # report.json holds the full lists: the comment cuts long ones.
       - if: always() && steps.pharn-gate.outputs.report-path != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -137,6 +141,84 @@ jobs:
         env:
           TARBALL: ${{ steps.pack.outputs.tarball }}
         run: npm run check:install -- "$RUNNER_TEMP/pkg/$TARBALL"
+
+  # The five agent skills in plugins/pharn-node-diagnostics, tested against the package in this commit.
+  # Not a required check until the `main` ruleset lists it.
+  agent-skills:
+    name: Agent skills
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install
+        id: install
+        run: npm ci
+      # Generated copies are current, each skill passes the checks, the package version is inside
+      # the range the skills accept, and a copied skill runs on its own.
+      - name: Check the skills
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run check:skills
+      - name: Typecheck the skills' helpers and tooling
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run typecheck:skills
+      - name: Test the helpers
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:skills
+      # Builds and packs this commit, then installs the tarball and isolated-vm into a scratch
+      # application: the helpers run against the real collector, dashboard and rule sandbox.
+      - name: Prepare the integration application
+        id: prepare
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run skills:prepare-integration
+      - name: Test the helpers against the packed package
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: npm run test:skills:integration
+
+  # The documented install, from this checkout into an empty repository. The Skills CLI needs
+  # Node 22.20 or later, so this job does not run on the floor. Not a required check.
+  agent-skills-install:
+    name: Agent skills install
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install the five skills with the Skills CLI
+        env:
+          DISABLE_TELEMETRY: '1'
+          DO_NOT_TRACK: '1'
+        run: |
+          target="$(mktemp -d "$RUNNER_TEMP/skills-install.XXXXXX")"
+          cd "$target"
+          git init --quiet
+          npx --yes skills@1.13.1 add "$GITHUB_WORKSPACE" \
+            --skill 'pharn-node-diagnostics-*' --agent claude-code --copy --yes
+          installed="$(ls .claude/skills | sort | tr '\n' ' ')"
+          echo "installed: $installed"
+          test "$installed" = "pharn-node-diagnostics-diagnose pharn-node-diagnostics-memory pharn-node-diagnostics-rules pharn-node-diagnostics-setup pharn-node-diagnostics-verify "
+          for skill in .claude/skills/*; do
+            test -f "$skill/SKILL.md"
+            test -f "$skill/references/compatibility.md"
+            node "$skill/scripts/pharn-node-diagnostics.mjs" --help > /dev/null
+          done
+      - name: Install Claude Code
+        id: claude
+        if: ${{ !cancelled() }}
+        run: npm install --global @anthropic-ai/claude-code@2.1.358
+      - name: Validate the marketplace
+        if: ${{ !cancelled() && steps.claude.outcome == 'success' }}
+        run: claude plugin validate --strict .
+      - name: Validate the plugin
+        if: ${{ !cancelled() && steps.claude.outcome == 'success' }}
+        run: claude plugin validate --strict plugins/pharn-node-diagnostics
 
   action-pins:
     name: Action pins

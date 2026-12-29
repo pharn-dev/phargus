@@ -2,8 +2,10 @@ name: pharn-node-diagnostics codeql config
 
 # `.pharn/` holds local pharn-gate settings and scratch, not Pharn Node Diagnostics source and not shipped in the npm
 # package. Same exclusion as eslint.config.mjs and .prettierignore.
-# `.agents/` holds agent skills: this project's own, and others vendored by the Skills CLI (pinned in
-# skills-lock.json). They are development tooling and are not shipped.
+# `.agents/` holds agent skills vendored by the Skills CLI (pinned in skills-lock.json). They are
+# development tooling and are not shipped. `plugins/` holds this project's own skills: their scripts
+# are generated copies of agent-skills/runtime, which is analysed.
 paths-ignore:
   - .pharn/**
   - .agents/**
+  - plugins/**

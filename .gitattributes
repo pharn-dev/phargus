@@ -8,3 +8,9 @@
 # language statistics and collapses it in pull request diffs. None of it is published:
 # package.json "files" ships dist/ only, and `npm run check:package` fails if anything else ships.
 .claude/** linguist-vendored
+# The skills' references, helper scripts and manifests are generated from agent-skills/ (`npm run skills:build`).
+plugins/pharn-node-diagnostics/skills/*/scripts/** linguist-generated
+plugins/pharn-node-diagnostics/skills/*/references/** linguist-generated
+plugins/pharn-node-diagnostics/skills/*/agents/** linguist-generated
+plugins/pharn-node-diagnostics/plugin.json linguist-generated
+plugins/pharn-node-diagnostics/.claude-plugin/plugin.json linguist-generated

@@ -7,6 +7,24 @@ All notable changes to Pharn Node Diagnostics are recorded here. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- The five agent skills (`pharn-node-diagnostics-setup`, `-diagnose`, `-verify`, `-memory`, `-rules`) live
+  in this repository and install from it (CORE-1923):
+  `npx skills add pharn-dev/pharn-node-diagnostics --skill 'pharn-node-diagnostics-*'`, or
+  `claude plugin install pharn-node-diagnostics --marketplace pharn-dev/pharn-node-diagnostics`. They are in
+  `plugins/pharn-node-diagnostics`, with their sources and tests in `agent-skills/`, and CI tests them
+  against the package in the same commit. The copy in `.agents/skills` is gone. The npm package does not
+  change: it ships `dist/` only.
+- The skills' data reference said the collector skips errors and headers of a second process on one
+  stream and keeps its spans. In 0.10.x it skips that process's samples and spans and uses its errors and
+  headers. The text now says so.
+
+### Removed
+
+- The `pharn-guard-*` skills that were vendored in `.agents/skills`. The Pharn Guard check in CI is
+  unchanged.
+
 ## [0.10.0] - 2026-12-29
 
 Pharn Node Diagnostics is a local tool only (CORE-1928). The opt-in link to pharn.dev and the client for

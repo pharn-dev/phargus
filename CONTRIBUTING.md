@@ -59,6 +59,16 @@ Every PR runs these as separate jobs, and all of them are required status checks
 | Build        | build, exports, package contents, and `check:install` against the packed tarball                           |
 | Action pins  | `npm run check:pins` (every Action pinned to a SHA)                                                        |
 
+Two more jobs cover the agent skills. They are not required checks until the `main` ruleset lists them:
+
+| Job                  | Command                                                                                                                           |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Agent skills         | `check:skills`, `typecheck:skills`, `test:skills`, then `skills:prepare-integration` and `test:skills:integration`                |
+| Agent skills install | on Node 24: the Skills CLI installs the five skills into an empty repository; `claude plugin validate --strict` on both manifests |
+
+The `Test` job also runs `npm run test:skills:coverage`, so Pharn Guard reads the coverage of the skills'
+helpers too.
+
 Every job in `ci.yml` runs on the Node version in `.nvmrc`, which is the `engines` floor.
 
 CodeQL (`Analyze (javascript-typescript)`) and `gitleaks` run in their own workflows and are
@@ -78,6 +88,16 @@ A `nightly` workflow, not a PR check, runs `node bench/overhead.mjs` (agent-on v
 tables in the job summary; fails when the verdict on its overhead budget is `exceeded`) and
 `node bench/soak.mjs` (fails on heap growth or leaked workers and child processes). Neither blocks
 a merge. See `bench/README.md`.
+
+## Agent skills
+
+The five skills users install are in `plugins/pharn-node-diagnostics/skills/`. Write a skill's
+instructions in its `SKILL.md`. Its `references/`, `scripts/` and `agents/` folders are generated: edit
+`agent-skills/knowledge/` or `agent-skills/runtime/`, then run `npm run skills:build` and commit the
+result. `npm run check:skills` fails on a copy that was patched by hand. A change to an option, a
+variable, a record or an export that the skills name updates their texts in the same pull request;
+`src/release/skills-source.integration.test.ts` fails when they name one the package does not have. See
+[`agent-skills/README.md`](agent-skills/README.md).
 
 ## Threat model and limits
 

@@ -1,4 +1,8 @@
 # pharn-gate settings. The pharn-gate Action and `pharn-gate check` both read this file.
+# Two reports with repository-relative paths: the package's (`npm run test:coverage`) and the agent
+# skills' helpers (`npm run test:skills:coverage`).
 coverage:
-  file: coverage/lcov.info
+  file:
+    - coverage/lcov.info
+    - coverage/skills-lcov.info
   threshold: 80

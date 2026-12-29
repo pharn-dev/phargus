@@ -82,6 +82,8 @@ pharn-node-diagnostics/
 │   ├── cli/            # `pharn-node-diagnostics serve`: collector + dashboard (+ rules, OTLP) on the agent's stdout
 │   ├── shared/         # Node-core helpers for more than one module (not an exports subpath)
 │   └── release/        # release-pipeline tests (public API surface, publish workflow)
+├── plugins/            # pharn-node-diagnostics/: the five agent skills users install (not in the npm package)
+├── agent-skills/       # the skills' sources (knowledge/, runtime/), generator, tests and evals
 ├── test/               # Vitest global setup (builds dist/ once when stale), test/support.ts helpers
 ├── scripts/            # dual ESM + CJS build, exports/package/install checks, release tooling
 ├── bench/              # overhead benchmark and soak test (run nightly)
@@ -223,6 +225,8 @@ These aren't bolted on — each is load-bearing in the design:
   with explicit error handling. **No silent failures, no swallowed rejections.**
 - Metrics aggregation uses integer math wherever possible — avoid float drift in
   counters.
+- In `plugins/pharn-node-diagnostics/skills/`, only `SKILL.md` is written by hand. Edit
+  `agent-skills/knowledge/` or `agent-skills/runtime/` and run `npm run skills:build`; never patch a copy.
 
 ---
 
