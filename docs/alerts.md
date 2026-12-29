@@ -36,7 +36,7 @@ To send alerts to a file or a webhook, [use the collector from your own code](./
 Rules run in a sandbox, `isolated-vm`. It is optional, so install it too:
 
 ```bash
-npm install pharn-node-diagnostics isolated-vm
+npm install isolated-vm
 node --import pharn-node-diagnostics/agent app.mjs | npx pharn-node-diagnostics serve --rules lag.json --rules slow.js
 ```
 

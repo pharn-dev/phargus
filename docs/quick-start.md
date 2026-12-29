@@ -2,12 +2,31 @@
 
 You need Node.js 22.18 or newer.
 
-## See your app in the dashboard
+## Install it
 
-Install the package, then start your app with the agent and pipe its output into `serve`:
+The package is not on npm yet. Version 0.0.0 there is an empty placeholder, and nothing on this page works with it.
+Until the first release, build the package from source:
 
 ```bash
-npm install pharn-node-diagnostics
+git clone https://github.com/pharn-dev/pharn-node-diagnostics.git
+cd pharn-node-diagnostics
+npm ci
+npm pack
+```
+
+`npm pack` builds the package and writes `pharn-node-diagnostics-<version>.tgz`. Install that file in your app:
+
+```bash
+npm install ../pharn-node-diagnostics/pharn-node-diagnostics-<version>.tgz
+```
+
+`npm install` with the repository's Git address does not work: it installs the package without its built files.
+
+## See your app in the dashboard
+
+Start your app with the agent and pipe its output into `serve`:
+
+```bash
 node --import pharn-node-diagnostics/agent app.mjs | npx pharn-node-diagnostics serve
 ```
 

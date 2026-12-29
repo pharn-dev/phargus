@@ -7,8 +7,8 @@
 //
 // It needs ffmpeg and Playwright with Chromium. Neither is a dependency of this repository: install them elsewhere and
 // point NODE_PATH at that node_modules directory. Only the captions, the first frame and the outline around a part are
-// drawn. The first frame shows the command from the README; the example app loads the agent itself. Windows are 250 ms
-// here, not 1 s, so that the charts fill up sooner.
+// drawn. The first frame shows the README's command with the options used here; the example app loads the agent
+// itself. Windows are 250 ms here, not 1 s, so that the charts fill up sooner.
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -40,9 +40,9 @@ const serve = spawn(
 );
 let browser;
 
-const terminal = `<pre><b>$</b> npm install pharn-node-diagnostics
-<b>$</b> node --import pharn-node-diagnostics/agent app.mjs | \\
-    npx pharn-node-diagnostics serve --alert 'eventLoop.max>50ms'
+const terminal = `<pre><b>$</b> node --import pharn-node-diagnostics/agent app.mjs | \\
+    npx pharn-node-diagnostics serve \\
+      --window-ms 250 --alert 'eventLoop.max>50ms'
 
 <i>pharn-node-diagnostics: dashboard at ${DASHBOARD}</i></pre>`;
 const frames = [];
@@ -106,7 +106,7 @@ try {
   await dashboard.evaluate(() =>
     document.querySelector('#waterfall').closest('section').scrollIntoView(),
   );
-  await shoot(4, '5. The request list shows which request it was.', '#waterfall');
+  await shoot(4, '5. The request list shows what was running.', '#waterfall');
 
   // ffmpeg's concat reader drops the last duration unless the last file is named once more.
   const list = frames.flatMap((seconds, i) => [`file '${i}.png'`, `duration ${seconds}`]);

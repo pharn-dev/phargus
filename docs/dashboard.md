@@ -16,7 +16,7 @@ chart shows the last 300.
 | **Since the last commit change** | The commit that runs now against the one before                                                       | The app got slower after a release                                           |
 | **Alerts**                       | The last 20 alerts, when each started and when it ended                                               | You set [an alert](./alerts.md)                                              |
 | **Deoptimizations**              | Functions V8 stopped optimizing, with the reason                                                      | [You started the app with `--trace-deopt`](./serve.md#deoptimized-functions) |
-| **Recent requests**              | Each request's method, path, status and time, placed on a time line                                   | You want to know which request it was                                        |
+| **Recent requests**              | Each request's method, path, status and time, placed on a time line                                   | You want to know what ran at that moment                                     |
 
 ## Find what blocked the app
 

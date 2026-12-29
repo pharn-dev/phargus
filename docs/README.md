@@ -1,7 +1,7 @@
 # Pharn Node Diagnostics documentation
 
-These pages describe the code on `main`. The **Unreleased** part of the [changelog](../CHANGELOG.md)
-lists what the version on npm does not have yet.
+These pages describe the code on `main`. The package is not on npm yet:
+[install it from source](./quick-start.md#install-it).
 
 ## Use it
 

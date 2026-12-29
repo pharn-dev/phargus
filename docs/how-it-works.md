@@ -59,14 +59,18 @@ Thread. See the [API reference](./API.md#pharn-node-diagnosticsanalyzer).
 
 ## Compared with other tools
 
-|                            | One-line setup | Runs in the live process | Needs an account  | Analysis              |
-| -------------------------- | -------------- | ------------------------ | ----------------- | --------------------- |
-| [clinic.js][clinic]        | no             | one-shot capture         | no                | offline, after        |
-| OpenTelemetry              | no             | yes                      | no, but a backend | in your backend       |
-| Hosted APMs                | yes            | yes                      | **yes**, and paid | in the vendor's UI    |
-| **Pharn Node Diagnostics** | **yes**        | **yes**                  | **no**            | live, in your browser |
+|                            | How it runs                             | What else you need | Where you look              |
+| -------------------------- | --------------------------------------- | ------------------ | --------------------------- |
+| [clinic.js][clinic]        | starts your app for one capture         | nothing            | a report, after the capture |
+| [OpenTelemetry][otel]      | in your process, for as long as it runs | a backend          | in that backend             |
+| Hosted APMs                | in your process, for as long as it runs | an account         | in the vendor's UI          |
+| **Pharn Node Diagnostics** | in your process, for as long as it runs | nothing            | live, in your browser       |
+
+You can start each of them without changing your code. The clinic.js README says that the project is not actively
+maintained (read on 2026-12-29).
 
 The package has eleven modules. [`ARCHITECTURE.md`](../ARCHITECTURE.md) says what each one does and who may
 import what, and [`FEATURES.md`](../FEATURES.md) lists the full scope.
 
-[clinic]: https://clinicjs.org/
+[clinic]: https://github.com/clinicjs/node-clinic
+[otel]: https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/auto-instrumentations-node
