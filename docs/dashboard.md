@@ -18,12 +18,13 @@ chart shows the last 300.
 | **Deoptimizations**              | Functions V8 stopped optimizing, with the reason                                                      | [You started the app with `--trace-deopt`](./serve.md#deoptimized-functions) |
 | **Recent requests**              | Each request's method, path, status and time, placed on a time line                                   | You want to know which request it was                                        |
 
-## Find the request that blocked the app
+## Find what blocked the app
 
 1. The lag card jumps, for example to `max 201 ms`.
 2. In **Recent requests**, find the long bar at that moment. A request that waited behind it can look fast,
    because the agent starts timing a request when your app receives it.
-3. Its path leads you to the handler. The dashboard names the request, not the line of code.
+3. Its path is your first lead. The dashboard does not name the line of code. A timer or a background job can block
+   the event loop too, and then no request may have a long bar.
 
 The recording in the README shows these steps on
 [`examples/express-app`](../examples/express-app), whose `/slow` route blocks the event loop on purpose.

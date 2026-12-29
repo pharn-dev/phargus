@@ -254,11 +254,17 @@ describe('the public API documentation', () => {
     expect(section).toContain('20 sites');
   });
 
-  it('AC-3: the README links the documentation index, and the index links docs/API.md', () => {
+  it('AC-3: the README links the documentation index, whose reference table links docs/API.md', () => {
     const readme = readFileSync(join(repoRoot, 'README.md'), 'utf8');
     expect(readme).toMatch(/\]\((?:\.\/)?docs\/README\.md\)/);
     const index = readFileSync(join(repoRoot, 'docs', 'README.md'), 'utf8');
-    expect(index).toMatch(/\]\((?:\.\/)?API\.md\)/);
+    const documentation = sectionOf(
+      index,
+      '## Go deeper',
+      (line) => line.startsWith('## ') || line.trim() === '---',
+    );
+    const tableRows = documentation.split('\n').filter((line) => line.trim().startsWith('|'));
+    expect(tableRows.some((row) => /\]\((?:\.\/)?API\.md\)/.test(row))).toBe(true);
   });
 
   it('AC-3: CHANGELOG has a Removed subsection naming every removed name and calling it breaking', () => {

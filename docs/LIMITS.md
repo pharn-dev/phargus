@@ -10,7 +10,7 @@ limits and the known gaps in what is built. For the security design see
 - The agent runs inside your app. When the process stops, so does the agent.
 - The dashboard follows one process, not a cluster.
 - When the reader is slow, data is dropped and counted.
-- It names the request that blocked the app, not the line of code.
+- It shows which requests ran while the event loop was blocked. It does not name the cause or the line of code.
 - A regression names a commit, and does not prove that the commit is the cause.
 
 ## 1. Cost and overhead

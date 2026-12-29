@@ -38,7 +38,7 @@ const serve = spawn(
   ['dist/esm/cli/bin.js', 'serve', '--window-ms', '250', '--alert', 'eventLoop.max>50ms'],
   { cwd: root, stdio: [app.stdout, 'ignore', 'inherit'] },
 );
-const browser = await chromium.launch();
+let browser;
 
 const terminal = `<pre><b>$</b> npm install pharn-node-diagnostics
 <b>$</b> node --import pharn-node-diagnostics/agent app.mjs | \\
@@ -48,6 +48,7 @@ const terminal = `<pre><b>$</b> npm install pharn-node-diagnostics
 const frames = [];
 
 try {
+  browser = await chromium.launch();
   const dashboard = await browser.newPage({ viewport: { width: WIDTH, height: VIEW } });
   const frame = await browser.newPage({ viewport: { width: WIDTH, height: CAPTION + VIEW } });
 
@@ -122,7 +123,7 @@ try {
   const total = frames.reduce((sum, seconds) => sum + seconds, 0);
   console.log(`${out}: ${frames.length} frames, ${total.toFixed(1)} s`);
 } finally {
-  await browser.close();
+  await browser?.close();
   app.kill();
   serve.kill();
   rmSync(dir, { recursive: true, force: true });

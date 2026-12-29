@@ -20,10 +20,12 @@ lists what the version on npm does not have yet.
 
 ## Go deeper
 
-- [How it works](./how-it-works.md): what is measured, and how the parts fit together.
-- [Use it from your own code](./embedding.md): the collector and the dashboard inside your own process.
-- [API reference](./API.md): every supported export, module by module.
-- [Permission model](./PERMISSIONS.md): which `node --permission` flags each module needs.
+| Page                                        | What is in it                                           |
+| ------------------------------------------- | ------------------------------------------------------- |
+| [How it works](./how-it-works.md)           | What is measured, and how the parts fit together        |
+| [Use it from your own code](./embedding.md) | The collector and the dashboard inside your own process |
+| [API reference](./API.md)                   | Every supported export, module by module                |
+| [Permission model](./PERMISSIONS.md)        | Which `node --permission` flags each module needs       |
 
 ## For contributors
 
