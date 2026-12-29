@@ -9,18 +9,13 @@ import {
   type SymbolizeErrorFrames,
 } from '../collector/index.js';
 import { createDashboardServer, type DashboardServer } from '../dashboard/index.js';
-import {
-  createPharnContentExporter,
-  createPharnExporter,
-  type PharnContentExporter,
-  type PharnExporter,
-} from '../pharn/index.js';
 import { repoSubdirPrefixer } from '../shared/repo-subdir.js';
 import type { ServeOptions } from './args.js';
 import { openInput, type OpenedInput } from './input.js';
-import { openOtlp, otlpLine, otlpWarning, type OpenedOtlp } from './otlp.js';
+import { openOtlp, otlpLine, type OpenedOtlp } from './otlp.js';
 import type { OtlpDestination } from './otlp-options.js';
 import { createPassthrough } from './passthrough.js';
+import { removedVariablesWarning } from './removed-variables.js';
 import { describeError, formatAlert, formatCounts, isDebug, oneLine, writeLine } from './report.js';
 import { openRules, type OpenedRules } from './rules.js';
 
@@ -91,7 +86,7 @@ async function notAWindowFile(path: string): Promise<string | undefined> {
 function otlpProblem(destination: OtlpDestination, error: unknown): string {
   // parseServeArgs has checked the address, so only a header can be wrong. The exporter's message can
   // name that header, and a pasted secret can end up as the name.
-  return Object.keys(destination.headers).length > 0 && destination.kind === 'endpoint'
+  return Object.keys(destination.headers).length > 0
     ? 'cannot use OTEL_EXPORTER_OTLP_HEADERS: a name or value cannot be sent as a header, or the name is reserved (content-type, content-encoding)'
     : `cannot use ${destination.source}: ${describeError(error, false)}`;
 }
@@ -125,45 +120,13 @@ export async function runServe(
     }
   }
 
-  // The pharn.dev link exists only when a key is set: without one, nothing here can send.
-  let pharn: PharnExporter | undefined;
-  // Redacted error messages go apart from it, and only with PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES on (CORE-1136).
-  let messages: PharnContentExporter | undefined;
-  if (options.pharnKey !== undefined) {
-    try {
-      pharn = createPharnExporter({
-        key: options.pharnKey,
-        ...(options.pharnUrl === undefined ? {} : { url: options.pharnUrl }),
-        // Any other number is refused by createPharnExporter.
-        ...(options.pharnSchemaVersion === undefined
-          ? {}
-          : { schemaVersion: Number(options.pharnSchemaVersion) as 1 | 2 }),
-        onError: (error) => write(error.message),
-      });
-      if (options.pharnContentUrl !== undefined) {
-        messages = createPharnContentExporter({
-          key: options.pharnKey,
-          url: options.pharnContentUrl,
-          onError: (error) => write(error.message),
-        });
-      }
-    } catch (error) {
-      // The message names the option, never the key or the address.
-      write(
-        `cannot use PHARN_NODE_DIAGNOSTICS_PHARN_KEY, PHARN_NODE_DIAGNOSTICS_PHARN_URL or PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION: ${describeError(error, false)}`,
-      );
-      return 2;
-    }
-  }
-
-  // The OTLP exporters exist only with an endpoint or the observatory opt-in; the key is not one.
+  // The OTLP exporters exist only with an endpoint: without one, nothing here can send.
   let otlp: OpenedOtlp | undefined;
   if (options.otlp !== undefined) {
     try {
       otlp = openOtlp(options.otlp, write);
     } catch (error) {
       write(otlpProblem(options.otlp, error));
-      await Promise.allSettled([pharn?.close(), messages?.close()]);
       return 2;
     }
   }
@@ -173,7 +136,7 @@ export async function runServe(
     input = await openInput(options.input, io.stdin);
   } catch (error) {
     write(describeError(error, debug));
-    await Promise.allSettled([pharn?.close(), messages?.close(), otlp?.close()]);
+    await otlp?.close();
     return 1;
   }
 
@@ -183,7 +146,7 @@ export async function runServe(
       rules = await openRules(options.rules);
     } catch (error) {
       write(`cannot use --rules: ${oneLine(describeError(error, false))}`);
-      await Promise.allSettled([input.close(), pharn?.close(), messages?.close(), otlp?.close()]);
+      await Promise.allSettled([input.close(), otlp?.close()]);
       return 2;
     }
   }
@@ -213,12 +176,6 @@ export async function runServe(
       : { rules: rules.rules, onRuleError: (error) => write(oneLine(error.message)) }),
   });
   collector.subscribe({ alert: (alert) => write(formatAlert(alert)) });
-  if (pharn !== undefined) {
-    collector.subscribe(pharn.listener);
-  }
-  if (messages !== undefined) {
-    collector.subscribe(messages.listener);
-  }
   for (const listener of otlp?.listeners ?? []) {
     collector.subscribe(listener);
   }
@@ -241,7 +198,6 @@ export async function runServe(
       port: options.port,
       ...(options.token === undefined ? {} : { token: options.token }),
       allowedHosts: options.allowedHosts,
-      ...(pharn === undefined ? {} : { pharn }),
       onError: (error) => {
         write(`dashboard error: ${describeError(error, debug)}`);
       },
@@ -255,8 +211,6 @@ export async function runServe(
       collector.close(),
       symbolizer?.close(),
       rules?.close(),
-      pharn?.close(),
-      messages?.close(),
       otlp?.close(),
     ]);
     return 1;
@@ -289,10 +243,6 @@ export async function runServe(
             ruleFailed: collector.rules.failed,
             ruleSkippedWindows: collector.rules.skippedWindows,
           }),
-      ...(pharn === undefined ? {} : { pharnDropped: pharn.dropped }),
-      ...(messages === undefined
-        ? {}
-        : { messagesSent: messages.sent, messagesDropped: messages.dropped }),
       ...(otlp === undefined ? {} : { otlpSent: otlp.sent, otlpDropped: otlp.dropped }),
     });
   };
@@ -301,25 +251,12 @@ export async function runServe(
   if (options.persist !== undefined) {
     write(`keeping windows in ${options.persist} across restarts`);
   }
-  if (pharn !== undefined) {
-    write(
-      `sending error groups to ${pharn.origin} (PHARN_NODE_DIAGNOSTICS_PHARN_KEY is set): class, code, origin, frames, commit and counts, never messages`,
-    );
-    if (options.repoRoot === undefined) {
-      write(
-        'warning: PHARN_NODE_DIAGNOSTICS_PHARN_KEY is set without --repo-root (or PHARN_NODE_DIAGNOSTICS_REPO_ROOT): error frames are sent with no file or line, so pharn.dev cannot match an error to the commit or pull request that caused it, or to a fix run',
-      );
-    }
-  }
-  if (messages !== undefined) {
-    write(
-      `sending redacted error messages to ${messages.origin} (PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES is on): the first of each error group in each 10 s window, from an app run with PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES=1`,
-    );
-  }
   if (options.otlp !== undefined) {
     write(otlpLine(options.otlp));
-    const warning = otlpWarning(options.otlp);
-    if (warning !== undefined) write(warning);
+  }
+  const removed = removedVariablesWarning(io.env);
+  if (removed !== undefined) {
+    write(removed);
   }
   if (options.token !== undefined) {
     write(
@@ -361,6 +298,8 @@ export async function runServe(
       ],
       ['symbolizer', () => symbolizer?.close() ?? Promise.resolve()],
       ['rules', () => rules?.close() ?? Promise.resolve()],
+      // Last: the collector has emitted every window and span, so the final ones are sent.
+      ['OTLP export', () => otlp?.close() ?? Promise.resolve()],
     ];
     const closeStep = async (name: string, close: () => Promise<void>): Promise<void> => {
       try {
@@ -373,13 +312,6 @@ export async function runServe(
     for (const [name, close] of steps) {
       await closeStep(name, close);
     }
-    // Last: the collector has emitted every error, window and span, so the final ones are sent.
-    // Together: each may take 2 s, and one after the other could pass SHUTDOWN_TIMEOUT_MS.
-    await Promise.all([
-      closeStep('pharn.dev link', () => pharn?.close() ?? Promise.resolve()),
-      closeStep('error messages', () => messages?.close() ?? Promise.resolve()),
-      closeStep('OTLP export', () => otlp?.close() ?? Promise.resolve()),
-    ]);
     write(counts());
     clearTimeout(timer);
     for (const signal of SIGNALS) {

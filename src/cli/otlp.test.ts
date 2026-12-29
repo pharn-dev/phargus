@@ -1,9 +1,8 @@
-import { hostname } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SpanRecord } from '../collector/index.js';
 import { resolveOtlpExporterOptions } from '../otel/otlp-exporter-options.js';
-import { startIntake, type Intake } from '../pharn/fixtures/intake.js';
-import { openOtlp, otlpLine, otlpWarning, type OpenedOtlp } from './otlp.js';
+import { startIntake, type Intake } from '../../test/intake.js';
+import { openOtlp, otlpLine, type OpenedOtlp } from './otlp.js';
 import type { OtlpDestination } from './otlp-options.js';
 
 // CORE-1128: the exporters `pharn-node-diagnostics serve` opens for one OTLP destination.
@@ -12,34 +11,28 @@ let target: Intake;
 let opened: OpenedOtlp | undefined;
 
 beforeEach(async () => {
-  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', undefined);
-  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY', undefined);
-  Reflect.deleteProperty(globalThis, Symbol.for('pharn-node-diagnostics.pharnKey'));
   target = await startIntake();
 });
 afterEach(async () => {
   await opened?.close();
   opened = undefined;
   await target.close();
-  vi.unstubAllEnvs();
 });
 
 function destinationOf(origin: string, overrides: Partial<OtlpDestination> = {}): OtlpDestination {
   return {
-    kind: 'endpoint',
     source: 'test',
     origin,
     metricsUrl: `${origin}/v1/metrics`,
     tracesUrl: `${origin}/v1/traces`,
     headers: {},
-    overridden: [],
     ...overrides,
   };
 }
 
-function open(kind: OtlpDestination['kind'], lines: string[] = []): OpenedOtlp {
+function open(lines: string[] = []): OpenedOtlp {
   const { origin } = new URL(target.url);
-  opened = openOtlp(destinationOf(origin, { kind }), (line) => lines.push(line));
+  opened = openOtlp(destinationOf(origin), (line) => lines.push(line));
   return opened;
 }
 
@@ -61,17 +54,16 @@ function emitSpan(otlp: OpenedOtlp): void {
 
 describe('openOtlp', () => {
   it('listens for windows and spans', () => {
-    const { listeners } = open('endpoint');
+    const { listeners } = open();
     expect(listeners.map((listener) => Object.keys(listener))).toEqual([['window'], ['span']]);
   });
 
-  it('asks for the metadata profile itself for the observatory, with no key in the process', async () => {
-    const otlp = open('observatory');
+  it('sends the request path, as the start line says', async () => {
+    const otlp = open();
     emitSpan(otlp);
     await otlp.close();
     expect(target.requests).toHaveLength(1);
-    expect(target.requests[0]?.body).not.toContain('/users/42');
-    expect(target.requests[0]?.body).not.toContain(hostname());
+    expect(target.requests[0]?.body).toContain('/users/42');
   });
 
   it('counts what a partial success rejected as dropped', async () => {
@@ -80,7 +72,7 @@ describe('openOtlp', () => {
       res.end(JSON.stringify({ partialSuccess: { rejectedSpans: '1', errorMessage: 'no' } }));
     });
     const lines: string[] = [];
-    const otlp = open('endpoint', lines);
+    const otlp = open(lines);
     emitSpan(otlp);
     emitSpan(otlp);
     await otlp.close();
@@ -94,7 +86,7 @@ describe('openOtlp', () => {
       res.writeHead(status).end();
     });
     const lines: string[] = [];
-    const otlp = open('endpoint', lines);
+    const otlp = open(lines);
     let settled = 0;
     // The queue sends a batch one second after its first item.
     const deliver = async (): Promise<void> => {
@@ -122,43 +114,12 @@ describe('openOtlp', () => {
 });
 
 describe('otlpLine', () => {
-  const KEY_SET = ': metadata only, because a pharn.dev key is set';
-  const ON_PHARN = ': metadata only, because the endpoint is on pharn.dev';
-  const EVERYTHING = ', with request paths, the host name and the pid';
-  it.each<[string, string | undefined, string]>([
-    ['https://backend.example', 'PHARN_NODE_DIAGNOSTICS_PHARN_KEY', KEY_SET],
-    ['https://backend.example', 'PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY', KEY_SET],
-    ['https://pharn.dev', undefined, ON_PHARN],
-    ['https://eu.pharn.dev', undefined, ON_PHARN],
-    ['https://backend.example', undefined, EVERYTHING],
-    ['https://notpharn.dev', undefined, EVERYTHING],
-  ])('for the endpoint %s with the key variable %s ends with "%s"', (origin, variable, end) => {
-    if (variable !== undefined) vi.stubEnv(variable, 'test-key');
-    const destination = destinationOf(origin);
-    expect(otlpLine(destination)).toBe(`sending OTLP metrics and traces to ${origin} (test)${end}`);
-    // The line says what the exporter does. Resolving the options sends nothing.
-    const { profile } = resolveOtlpExporterOptions({ url: destination.tracesUrl });
-    expect(profile).toBe(end === EVERYTHING ? 'default' : 'metadata');
-  });
-
-  it('for the observatory says metadata only', () => {
-    const line = otlpLine(destinationOf('https://pharn.dev', { kind: 'observatory' }));
-    expect(line).toBe(
-      'sending OTLP metrics and traces to https://pharn.dev (test): metadata only, no request paths, host name or pid',
+  it('names the origin, what chose it and the request data that leaves', () => {
+    const destination = destinationOf('https://backend.example');
+    expect(otlpLine(destination)).toBe(
+      'sending OTLP metrics and traces to https://backend.example (test), with request paths, the host name and the pid',
     );
-  });
-});
-
-describe('otlpWarning', () => {
-  const START = 'warning: test is on and OTLP goes to one destination: ';
-  it.each<[readonly string[], string | undefined]>([
-    [[], undefined],
-    [['OTEL_EXPORTER_OTLP_ENDPOINT'], `${START}OTEL_EXPORTER_OTLP_ENDPOINT is ignored`],
-    [
-      ['OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_EXPORTER_OTLP_HEADERS'],
-      `${START}OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_EXPORTER_OTLP_HEADERS are ignored`,
-    ],
-  ])('for %j', (overridden, line) => {
-    expect(otlpWarning(destinationOf('https://pharn.dev', { overridden }))).toBe(line);
+    // The line says what the exporter does. Resolving the options sends nothing.
+    expect(resolveOtlpExporterOptions({ url: destination.tracesUrl }).profile).toBe('default');
   });
 });

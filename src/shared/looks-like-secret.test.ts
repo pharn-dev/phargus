@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { looksLikeSecret } from './looks-like-secret.js';
 
-// CORE-1130: what the pharn.dev link and the OTLP metadata profile treat as a random token. The
-// tokens are built here, so no secret scanner reads them as credentials.
+// CORE-1130: what the OTLP metadata profile treats as a random token. The tokens are built here, so no secret scanner reads them as credentials.
 
 const LOWER = 'abcdefghijklmnopqrstuvwxyz';
 const UPPER = LOWER.toUpperCase();

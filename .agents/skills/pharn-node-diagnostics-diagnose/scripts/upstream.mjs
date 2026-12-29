@@ -4,8 +4,8 @@ import { join, resolve } from 'node:path';
 import { integer, object, positiveInteger, shorten } from './records.mjs';
 
 export const contract = {
-  tag: 'v0.9.0',
-  packageVersion: '0.9.0',
+  tag: 'v0.10.0',
+  packageVersion: '0.10.0',
   minimumNode: '22.18.0',
 };
 
@@ -82,7 +82,6 @@ export async function resolvePharnNodeDiagnostics(project, packageName = 'pharn-
       './dashboard',
       './plugin-runner',
       './otel',
-      './pharn',
     ].every((key) => Object.hasOwn(/** @type {object} */ (metadata.exports), key))
   )
     throw new Error(
@@ -92,7 +91,7 @@ export async function resolvePharnNodeDiagnostics(project, packageName = 'pharn-
         (object(metadata) && typeof metadata.version === 'string'
           ? metadata.version.slice(0, 64)
           : 'no version') +
-        ') and all seven subpath exports',
+        ') and all six subpath exports',
     );
   return {
     root,
@@ -115,7 +114,7 @@ export async function resolvePharnNodeDiagnostics(project, packageName = 'pharn-
 /** @param {string} project @param {string} [packageName] */
 export async function doctor(project, packageName) {
   const upstream = await resolvePharnNodeDiagnostics(project, packageName);
-  const exports = ['agent', 'collector', 'analyzer', 'dashboard', 'plugin-runner', 'otel', 'pharn'];
+  const exports = ['agent', 'collector', 'analyzer', 'dashboard', 'plugin-runner', 'otel'];
   const resolver = createRequire(join(upstream.root, 'package.json'));
   const paths = Object.fromEntries(
     exports.map((key) => [key, resolver.resolve(upstream.packageName + '/' + key)]),

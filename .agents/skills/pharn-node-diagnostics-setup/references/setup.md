@@ -5,24 +5,24 @@ if Pharn Node Diagnostics is already installed. Otherwise install the tested rel
 
 ```bash
 cd /app
-npm install pharn-node-diagnostics@0.9.0
+npm install pharn-node-diagnostics@0.10.0
 ```
 
 Respect the application's existing package manager and lockfile; for example
-pnpm add pharn-node-diagnostics@0.9.0 or yarn add pharn-node-diagnostics@0.9.0. If the registry
+pnpm add pharn-node-diagnostics@0.10.0 or yarn add pharn-node-diagnostics@0.10.0. If the registry
 is unavailable, build the release tag from source and install its tarball:
 
 ```bash
-git clone --branch v0.9.0 --depth 1 https://github.com/pharn-dev/pharn-node-diagnostics.git /chosen/source/pharn-node-diagnostics
+git clone --branch v0.10.0 --depth 1 https://github.com/pharn-dev/pharn-node-diagnostics.git /chosen/source/pharn-node-diagnostics
 cd /chosen/source/pharn-node-diagnostics
 npm ci
 npm pack
 cd /app
-npm install /chosen/source/pharn-node-diagnostics/pharn-node-diagnostics-0.9.0.tgz
+npm install /chosen/source/pharn-node-diagnostics/pharn-node-diagnostics-0.10.0.tgz
 ```
 
 The source Pharn Node Diagnostics repository itself uses npm. If the user already supplied a compatible
-tarball (version >=0.9.0 <0.10.0), use it.
+tarball (version >=0.10.0 <0.11.0), use it.
 
 Load the agent before application code. CommonJS: node --require pharn-node-diagnostics/agent app.cjs.
 ESM: node --import pharn-node-diagnostics/agent app.mjs. Adapt wrappers such as tsx or
@@ -43,8 +43,7 @@ RENDER_GIT_COMMIT, RAILWAY_GIT_COMMIT_SHA, HEROKU_BUILD_COMMIT and HEROKU_SLUG_C
 Configuration files are JSON only: pharn-node-diagnostics.config.json in the working directory or an
 explicit .json path in PHARN_NODE_DIAGNOSTICS_CONFIG (which never falls back). pharn-node-diagnostics.config.js is
 no longer read and emits a warning if present. Unknown PHARN_NODE_DIAGNOSTICS_* variables warn (except
-the CLI variables TOKEN, DEBUG, REPO_ROOT, REPO_SUBDIR, PHARN_KEY, PHARN_URL, PHARN_SCHEMA_VERSION,
-PHARN_MESSAGES, PHARN_CONTENT_URL, OBSERVATORY and OBSERVATORY_URL, each with that prefix). The CLI's
+the CLI variables TOKEN, DEBUG, REPO_ROOT and REPO_SUBDIR, each with that prefix). The CLI's
 PERSIST does warn when it reaches the agent; the warning is harmless. Invalid config values disable collection while the application
 continues. Check stderr as well as startup.
 
@@ -84,12 +83,14 @@ connections receive 503. An SSH tunnel to the loopback port needs no allowed hos
 
 Uncaught exceptions and unhandled rejections are recorded automatically. To record
 handled errors in frameworks, call `captureError(err)` from `pharn-node-diagnostics/agent`
-in an Express error handler, Fastify `onError` hook, or long-lived Next.js
-`instrumentation.ts` (`onRequestError`). On serverless Next.js (where no long-lived
-collector runs), only when the user opts into pharn.dev with `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`,
-wire `reportNextError` from `pharn-node-diagnostics/pharn` in `onRequestError` (inside
-`waitUntil` if the platform requires it) and `addNextServerSourceMapsToTraces` from
-`pharn-node-diagnostics/analyzer` in `next.config`.
+in an Express error handler or a Fastify `onError` hook, or use the integration for the
+framework (`pharn-node-diagnostics/express`, `/fastify`, `/hono`, `/nestjs`), which also records
+the route template. In a Next.js app that runs as a server, load the agent in `register()`
+of `instrumentation.ts` and call `reportNextError(error, request, context)` from
+`pharn-node-diagnostics/nextjs` in `onRequestError`, both only when `NEXT_RUNTIME` is `nodejs`.
+With `output: 'standalone'`, add `addNextServerSourceMapsToTraces` from
+`pharn-node-diagnostics/analyzer` in `next.config`, or error frames stay unmapped. A
+serverless function is not supported: nothing reads the agent's output there.
 
 Exercise an existing harmless application endpoint or its representative test workload,
 wait for samples, and capture /events. Check metrics and expected incoming request spans.

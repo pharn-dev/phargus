@@ -1,6 +1,6 @@
 {
   "name": "pharn-node-diagnostics",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "All-seeing runtime diagnostics for Node.js. Event loop lag, memory, GC, stream backpressure and request tracing from a single require — zero dependencies in the agent, no hosted account. An optional in-package collector and live dashboard turn the agent's output into windows, alerts and a browser view.",
   "keywords": [
     "nodejs",
@@ -92,16 +92,6 @@
         "default": "./dist/cjs/otel/index.js"
       }
     },
-    "./pharn": {
-      "import": {
-        "types": "./dist/esm/pharn/index.d.ts",
-        "default": "./dist/esm/pharn/index.js"
-      },
-      "require": {
-        "types": "./dist/cjs/pharn/index.d.ts",
-        "default": "./dist/cjs/pharn/index.js"
-      }
-    },
     "./express": {
       "import": {
         "types": "./dist/esm/express/index.d.ts",
@@ -120,16 +110,6 @@
       "require": {
         "types": "./dist/cjs/fastify/index.d.ts",
         "default": "./dist/cjs/fastify/index.js"
-      }
-    },
-    "./observatory": {
-      "import": {
-        "types": "./dist/esm/observatory/auto.d.ts",
-        "default": "./dist/esm/observatory/auto.js"
-      },
-      "require": {
-        "types": "./dist/cjs/observatory/auto.d.ts",
-        "default": "./dist/cjs/observatory/auto.js"
       }
     },
     "./hono": {
@@ -152,11 +132,20 @@
         "default": "./dist/cjs/nestjs/index.js"
       }
     },
+    "./nextjs": {
+      "import": {
+        "types": "./dist/esm/nextjs/index.d.ts",
+        "default": "./dist/esm/nextjs/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/nextjs/index.d.ts",
+        "default": "./dist/cjs/nextjs/index.js"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [
-    "dist",
-    "docs/schema"
+    "dist"
   ],
   "publishConfig": {
     "access": "public",
@@ -204,7 +193,6 @@
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
-    "ajv": "^8.20.0",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
     "express": "^5.3.0",

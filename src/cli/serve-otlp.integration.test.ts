@@ -1,26 +1,18 @@
 import { EventEmitter } from 'node:events';
 import { writeFileSync } from 'node:fs';
-import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, makeSample, tempDir, waitFor } from '../../test/support.js';
 import { encodeNdjsonLine } from '../agent/ndjson-exporter.js';
-import {
-  schemaErrors,
-  startIntake,
-  type Intake,
-  type IntakeRequest,
-} from '../pharn/fixtures/intake.js';
+import { startIntake, type Intake } from '../../test/intake.js';
 import { main, type MainIo } from './main.js';
 import { SHUTDOWN_TIMEOUT_MS } from './serve.js';
 
-// CORE-1128: `pharn-node-diagnostics serve` sends windows and spans over OTLP only with an endpoint or with the
-// observatory opt-in and the pharn.dev key. Every intake here listens on 127.0.0.1, and `fetch` to
-// any other host fails the test.
+// CORE-1128: `pharn-node-diagnostics serve` sends windows and spans over OTLP only with an endpoint. Every
+// intake here listens on 127.0.0.1, and `fetch` to any other host fails the test.
 
 /** Test values, not credentials: built so no secret scanner reads them as one. */
-const KEY = ['test', 'key', 'otlp'].join('-');
 const HEADER_VALUE = ['test', 'header', 'value=='].join(' ');
 const HEADERS = `x-backend-auth=${encodeURIComponent(HEADER_VALUE)}`;
 const BACKEND_AUTH = ['Bearer', 'test-backend-value'].join(' ');
@@ -44,15 +36,9 @@ beforeEach(() => {
     if (new URL(input).hostname !== '127.0.0.1') throw new Error(`fetch to a real host: ${input}`);
     return realFetch(input, init);
   });
-  // The exporters read these from the process, not from the `env` given to `main`.
-  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', undefined);
-  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY', undefined);
 });
 afterEach(async () => {
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
-  // The mark a key leaves on the process (`src/shared/pharn-key.ts`).
-  Reflect.deleteProperty(globalThis, Symbol.for('pharn-node-diagnostics.pharnKey'));
   await Promise.all(intakes.splice(0).map((intake) => intake.close()));
 });
 afterAll(cleanup, 60_000);
@@ -150,8 +136,6 @@ async function served(env: NodeJS.ProcessEnv, flags: readonly string[] = []): Pr
 
 const bodies = (target: Intake): string => target.requests.map(({ body }) => body).join('\n');
 const paths = (target: Intake): string[] => target.requests.map(({ url }) => url).sort();
-/** Everything a request carries, as one text. */
-const wholeRequests = (requests: readonly IntakeRequest[]): string => JSON.stringify(requests);
 
 type Traces = {
   resourceSpans: { scopeSpans: { spans: { name: string; spanId: string }[] }[] }[];
@@ -172,57 +156,17 @@ function expectBothSignals(target: Intake): void {
 }
 
 describe('pharn-node-diagnostics serve and OTLP', () => {
-  it.each(['--otlp-observatory', 'PHARN_NODE_DIAGNOSTICS_OBSERVATORY'])(
-    'AC-1: with the key and %s, sends metrics and traces to the intake',
-    async (source) => {
-      const [errors, observatory] = [await intake(), await intake()];
-      const env = {
-        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
-        PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
-        PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: baseOf(observatory),
-      };
-      const lines =
-        source === '--otlp-observatory'
-          ? await served(env, [source])
-          : await served({ ...env, [source]: '1' });
-
-      expectBothSignals(observatory);
-      for (const { headers } of observatory.requests) {
-        expect(headers['authorization']).toBe(`Bearer ${KEY}`);
-      }
-      expect(errors.requests).toHaveLength(1);
-      expect(lines).toContain(
-        `sending OTLP metrics and traces to ${originOf(observatory)} (${source}): metadata only, no request paths, host name or pid`,
-      );
-      expect(lines.at(-1)).toMatch(/ pharn\.dropped=0 otlp\.sent=3 otlp\.dropped=0$/);
-      expect(lines.join('\n')).not.toContain(KEY);
-    },
-    30_000,
-  );
-
-  it('AC-2: with only the key, nothing goes over OTLP and errors go out as today', async () => {
-    const [errors, observatory] = [await intake(), await intake()];
-    const lines = await served({
-      PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
-      PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
-      PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: baseOf(observatory),
-    });
-    expect(observatory.requests).toHaveLength(0);
-    expect(fetched).toEqual([errors.url]);
-    expect(errors.requests).toHaveLength(1);
-    expect(schemaErrors(JSON.parse(errors.requests[0]?.body ?? ''))).toEqual([]);
+  it('without an endpoint, sends nothing and says nothing of OTLP', async () => {
+    const lines = await served({ OTEL_EXPORTER_OTLP_HEADERS: HEADERS });
+    expect(fetched).toEqual([]);
     expect(lines.join('\n')).not.toMatch(/OTLP|otlp\./);
   }, 30_000);
 
   it.each(['--otlp-endpoint', 'OTEL_EXPORTER_OTLP_ENDPOINT'])(
-    'AC-3: an endpoint from %s works beside the key and never receives it',
+    'an endpoint from %s gets metrics, traces and the headers, and no header value is printed',
     async (source) => {
-      const [errors, backend] = [await intake(), await intake()];
-      const env = {
-        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
-        PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
-        OTEL_EXPORTER_OTLP_HEADERS: HEADERS,
-      };
+      const backend = await intake();
+      const env = { OTEL_EXPORTER_OTLP_HEADERS: `${HEADERS},${AUTH_HEADERS}` };
       const lines =
         source === '--otlp-endpoint'
           ? await served(env, [source, baseOf(backend)])
@@ -231,113 +175,26 @@ describe('pharn-node-diagnostics serve and OTLP', () => {
       expectBothSignals(backend);
       for (const { headers } of backend.requests) {
         expect(headers['x-backend-auth']).toBe(HEADER_VALUE);
-        expect(headers['authorization']).toBeUndefined();
+        expect(headers['authorization']).toBe(BACKEND_AUTH);
       }
-      expect(wholeRequests(backend.requests)).not.toContain(KEY);
       expect(lines).toContain(
-        `sending OTLP metrics and traces to ${originOf(backend)} (${source}): metadata only, because a pharn.dev key is set`,
+        `sending OTLP metrics and traces to ${originOf(backend)} (${source}), with request paths, the host name and the pid`,
       );
       expect(lines.at(-1)).toMatch(/ otlp\.sent=3 otlp\.dropped=0$/);
       expect(lines.join('\n')).not.toContain(HEADER_VALUE);
       expect(lines.join('\n')).not.toContain(encodeURIComponent(HEADER_VALUE));
+      expect(lines.join('\n')).not.toContain('backend-value');
     },
     30_000,
   );
 
-  it('AC-3, AC-4 control: without a key, an endpoint gets the request path and the host name', async () => {
+  it('sends the endpoint the request path and the host name', async () => {
     const backend = await intake();
-    const lines = await served({}, ['--otlp-endpoint', baseOf(backend)]);
+    await served({}, ['--otlp-endpoint', baseOf(backend)]);
     expectBothSignals(backend);
     expect(bodies(backend)).toContain('/users/42');
     expect(bodies(backend)).toContain('host.name');
-    expect(lines).toContain(
-      `sending OTLP metrics and traces to ${originOf(backend)} (--otlp-endpoint), with request paths, the host name and the pid`,
-    );
-  }, 30_000);
-
-  it('AC-4: raw paths, the host name and the pid never reach the observatory', async () => {
-    const [errors, observatory] = [await intake(), await intake()];
-    await served(
-      {
-        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
-        PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
-        PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: baseOf(observatory),
-      },
-      ['--otlp-observatory'],
-    );
-    expectBothSignals(observatory);
-    for (const text of ['/users/42', 'url.path', 'host.name', 'process.pid', hostname()]) {
-      expect(bodies(observatory)).not.toContain(text);
-    }
-    expect(spansAt(observatory).map(({ name }) => name)).toEqual(['GET', 'GET /users/:id']);
-  }, 30_000);
-
-  it('with OTEL_EXPORTER_OTLP_ENDPOINT also set, the observatory wins and gets the key only', async () => {
-    const [errors, observatory, backend] = [await intake(), await intake(), await intake()];
-    const lines = await served(
-      {
-        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
-        PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
-        PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: baseOf(observatory),
-        OTEL_EXPORTER_OTLP_ENDPOINT: baseOf(backend),
-        OTEL_EXPORTER_OTLP_HEADERS: `${HEADERS},${AUTH_HEADERS}`,
-      },
-      ['--otlp-observatory'],
-    );
-    expect(backend.requests).toHaveLength(0);
-    expectBothSignals(observatory);
-    for (const { headers } of observatory.requests) {
-      expect(headers['authorization']).toBe(`Bearer ${KEY}`);
-    }
-    expect(wholeRequests(observatory.requests)).not.toMatch(
-      /x-backend-auth|header value|backend-value/,
-    );
-    expect(lines.join('\n')).not.toContain('backend-value');
-    expect(lines.filter((line) => /^warning:.*OTLP/.test(line))).toEqual([
-      'warning: --otlp-observatory is on and OTLP goes to one destination: OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_EXPORTER_OTLP_HEADERS are ignored',
-    ]);
-  }, 30_000);
-
-  it.each(['--otlp-observatory', 'PHARN_NODE_DIAGNOSTICS_OBSERVATORY'])(
-    'refuses --otlp-endpoint next to %s with exit 2 and sends nothing',
-    async (source) => {
-      const [errors, observatory, backend] = [await intake(), await intake(), await intake()];
-      const isFlag = source === '--otlp-observatory';
-      const run = serve(
-        ['--otlp-endpoint', baseOf(backend), ...(isFlag ? [source] : []), writeCapture()],
-        {
-          PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
-          PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
-          PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: baseOf(observatory),
-          ...(isFlag ? {} : { [source]: '1' }),
-        },
-      );
-      await waitFor(() => run.lines.length > 0, TIMEOUT_MS, 'the first line');
-      expect(run.lines[0]).toMatch(/^--otlp-endpoint and \S+ cannot be used together: /);
-      expect(run.lines[0]).not.toContain(originOf(backend));
-      expect(await run.exited).toBe(2);
-      expect(fetched).toEqual([]);
-    },
-    30_000,
-  );
-
-  it('sends a typed endpoint the authorization of OTEL_EXPORTER_OTLP_HEADERS and never the key', async () => {
-    const [errors, backend] = [await intake(), await intake()];
-    const lines = await served(
-      {
-        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
-        PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
-        OTEL_EXPORTER_OTLP_HEADERS: AUTH_HEADERS,
-      },
-      ['--otlp-endpoint', baseOf(backend)],
-    );
-    expectBothSignals(backend);
-    for (const { headers } of backend.requests) {
-      expect(headers['authorization']).toBe(BACKEND_AUTH);
-    }
-    expect(wholeRequests(backend.requests)).not.toContain(KEY);
-    expect(errors.requests[0]?.headers['authorization']).toBe(`Bearer ${KEY}`);
-    expect(lines.join('\n')).not.toContain('backend-value');
+    expect(spansAt(backend).map(({ name }) => name)).toEqual(['GET /users/42', 'GET /users/42']);
   }, 30_000);
 
   it('with the endpoint down, counts the loss, reports it once per signal and exits 0', async () => {
@@ -356,51 +213,32 @@ describe('pharn-node-diagnostics serve and OTLP', () => {
   it('with an endpoint that never answers, still shuts down in time and counts the loss', async () => {
     const backend = await intake();
     backend.respond(() => undefined);
-    const lines = await served({}, ['--otlp-endpoint', baseOf(backend)]);
-    expect(lines.join('\n')).not.toContain('forcing exit');
-    expect(lines.at(-1)).toMatch(/ otlp\.sent=0 otlp\.dropped=3$/);
-  }, 30_000);
-
-  it('with both links hung, closes them together: exits in time and counts both losses', async () => {
-    const [errors, observatory] = [await intake(), await intake()];
-    for (const hung of [errors, observatory]) hung.respond(() => undefined);
-    const run = await replayed(
-      {
-        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
-        PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
-        PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: baseOf(observatory),
-      },
-      ['--otlp-observatory'],
-    );
+    const run = await replayed({}, ['--otlp-endpoint', baseOf(backend)]);
     const stoppedAt = performance.now();
     expect(await run.stop()).toBe(0);
-    // Each link may take 2 s: one after the other would need 4 s or more, and the bound is 3.5 s.
+    // The two exporters may take 2 s each and close together: the bound is 3.5 s.
     expect(performance.now() - stoppedAt).toBeLessThan(SHUTDOWN_TIMEOUT_MS - 1500);
     expect(run.lines.join('\n')).not.toContain('forcing exit');
-    expect(errors.requests).toHaveLength(1);
-    expect(run.lines.at(-1)).toMatch(/ pharn\.dropped=1 otlp\.sent=0 otlp\.dropped=3$/);
+    expect(paths(backend)).toEqual([METRICS_PATH, TRACES_PATH]);
+    expect(run.lines.at(-1)).toMatch(/ otlp\.sent=0 otlp\.dropped=3$/);
   }, 30_000);
 
-  it('does not follow a redirect from the observatory: its target gets nothing, the loss is counted', async () => {
-    const [errors, observatory, target] = [await intake(), await intake(), await intake()];
-    observatory.respond((res) => {
+  it('does not follow a redirect: its target gets nothing, the loss is counted', async () => {
+    const [backend, target] = [await intake(), await intake()];
+    backend.respond((res) => {
       res.writeHead(307, { location: `${originOf(target)}/redirect-target` }).end();
     });
-    const lines = await served(
-      {
-        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
-        PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
-        PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: baseOf(observatory),
-      },
-      ['--otlp-observatory'],
-    );
+    const lines = await served({ OTEL_EXPORTER_OTLP_HEADERS: AUTH_HEADERS }, [
+      '--otlp-endpoint',
+      baseOf(backend),
+    ]);
     expect(target.requests).toHaveLength(0);
     // One request per signal: a redirect is not retried.
-    expectBothSignals(observatory);
-    const failure = `OTLP export to ${originOf(observatory)} failed: redirect (status 307) not followed`;
+    expectBothSignals(backend);
+    const failure = `OTLP export to ${originOf(backend)} failed: redirect (status 307) not followed`;
     expect(lines.filter((line) => line.startsWith('OTLP export'))).toEqual([failure, failure]);
-    expect(lines.at(-1)).toMatch(/ pharn\.dropped=0 otlp\.sent=0 otlp\.dropped=3$/);
-    expect(lines.join('\n')).not.toContain(KEY);
+    expect(lines.at(-1)).toMatch(/ otlp\.sent=0 otlp\.dropped=3$/);
+    expect(lines.join('\n')).not.toContain('backend-value');
     expect(lines.join('\n')).not.toContain('redirect-target');
   }, 30_000);
 

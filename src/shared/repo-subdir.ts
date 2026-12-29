@@ -1,19 +1,15 @@
 import type { ErrorFrame } from '../agent/error-record.js';
 
 // An app below the repository root (a monorepo, CORE-1148): its error frames are named relative to
-// the app, and a receiver looks them up from the root. String work only, no `fs`, `resolve` or
-// `join`: a bundler's file tracer reads those as file access (see src/pharn/next.ts).
+// the app, and whoever reads them looks them up from the root. String work only, no `fs`.
 
-/** The app's folder in the repository, as `pharn-node-diagnostics serve` and `reportNextError` read it. */
+/** The app's folder in the repository, as `pharn-node-diagnostics serve` reads it. */
 export const REPO_SUBDIR_VARIABLE = 'PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR';
 
 const MAX_LENGTH = 200;
-/** The longest frame path the collector and the pharn.dev payload accept. */
+/** The longest frame path the collector accepts. */
 const MAX_PATH_LENGTH = 512;
-/**
- * A folder name the pharn.dev payload accepts (`SCHEMA_PATTERNS.path`); with any other, no frame
- * would keep its path.
- */
+/** A folder name that can start a frame path: the characters of a path in a Node.js project. */
 const FOLDER = /^@?[A-Za-z0-9_.+()[\]~-]+$/;
 
 /** `apps/web/`, '' when no folder is named (unset, empty, `.`), or undefined when refused. */
@@ -42,7 +38,7 @@ export function repoSubdirPrefixer(
       `${REPO_SUBDIR_VARIABLE} (or --repo-subdir) must be a folder inside the repository, such as ` +
         `apps/web: no leading "/", no "..", at most ${String(MAX_LENGTH)} characters, and only ` +
         `letters, digits and _ . + ( ) [ ] ~ - (a name may start with @); got ` +
-        `${JSON.stringify(value?.slice(0, MAX_LENGTH))}. Frame paths are sent without the folder`,
+        `${JSON.stringify(value?.slice(0, MAX_LENGTH))}. Frame paths stay without the folder`,
     );
   }
   return (frames) =>

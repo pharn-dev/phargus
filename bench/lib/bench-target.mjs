@@ -2,8 +2,7 @@
 // bench/overhead.mjs; measures itself between the parent's 'start' and 'stop' requests.
 //
 // Variants that preload the agent (`idle`, `full`, `notrace`, `pipe`) get
-// `--import pharn-node-diagnostics/agent` from the parent, and `observatory` gets
-// `--import pharn-node-diagnostics/observatory`. `tracing` and `samplers` load the agent's
+// `--import pharn-node-diagnostics/agent` from the parent. `tracing` and `samplers` load the agent's
 // built internal files (no auto-start) here, from the directory of BENCH_AGENT_INDEX: the public
 // entry does not export the exporter, the sampler controller or the HTTP tracing pieces.
 import http from 'node:http';

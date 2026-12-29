@@ -3,19 +3,17 @@ import { createReadStream, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cleanup, cliEnv, repoRoot, tempDir, waitFor } from '../../test/support.js';
+import { startIntake, type Intake } from '../../test/intake.js';
+import { cleanup, cliEnv, repoRoot, tempDir } from '../../test/support.js';
 import { createCollector, createNdjsonDecoder } from '../collector/index.js';
 import type { CollectorListener } from '../collector/index.js';
 import { createOtlpMetricsExporter, createOtlpTraceExporter } from '../otel/index.js';
-import { schemaErrors, startIntake, type Intake } from '../pharn/fixtures/intake.js';
-import { createPharnExporter, reportNextError } from '../pharn/index.js';
 
 // CORE-1132: a real process under the built agent, and the exporters behind it, run with an
 // environment, host and pod name in OTEL_RESOURCE_ATTRIBUTES. They are in nothing written or sent.
 
 const SHA = 'fa1eade47b73733d6312d5abfad33ce9e4068081';
 const PLATFORM_SHA = 'abcdef1';
-const KEY = ['test', 'key', 'otel'].join('-');
 const NAME = 'orders-api';
 const VERSION = '4.2.0-rc.7';
 const OTEL = {
@@ -110,8 +108,6 @@ async function replay(...listeners: CollectorListener[]): Promise<void> {
 function stubOtel(): void {
   for (const [name, value] of Object.entries(OTEL)) vi.stubEnv(name, value);
   vi.stubEnv('PHARN_NODE_DIAGNOSTICS_COMMIT', '');
-  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', '');
-  vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY', '');
 }
 
 beforeAll(() => {
@@ -119,8 +115,6 @@ beforeAll(() => {
 }, 60_000);
 afterEach(async () => {
   vi.unstubAllEnvs();
-  // The mark a key leaves on the process (`src/shared/pharn-key.ts`).
-  Reflect.deleteProperty(globalThis, Symbol.for('pharn-node-diagnostics.pharnKey'));
   await Promise.all(intakes.splice(0).map((started) => started.close()));
 });
 afterAll(cleanup, 60_000);
@@ -153,44 +147,6 @@ describe('an environment, host or pod name in OTEL_RESOURCE_ATTRIBUTES', () => {
         for (const request of requests) {
           for (const part of [NAME, VERSION, SHA]) expect(request.body).toContain(part);
         }
-      }
-    },
-  );
-
-  it.each([1, 2] as const)(
-    'is in no production-errors request with schema version %i, nor the service name or version',
-    async (version) => {
-      stubOtel();
-      const collected = await intake();
-      const link = createPharnExporter({ key: KEY, url: collected.url, schemaVersion: version });
-      await replay(link.listener);
-      await link.close();
-
-      const inProcess = await intake();
-      const failures: Error[] = [];
-      vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', KEY);
-      vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_URL', inProcess.url);
-      vi.stubEnv('VERCEL_ENV', undefined);
-      reportNextError(new Error('boom'), undefined, undefined, {
-        schemaVersion: version,
-        onError: (error) => failures.push(error),
-      });
-      await waitFor(
-        () => inProcess.requests.length > 0 || failures.length > 0,
-        10_000,
-        'one request',
-      );
-      expect(failures).toEqual([]);
-
-      for (const { requests } of [collected, inProcess]) {
-        expect(requests).toHaveLength(1);
-        const body = requests[0]?.body ?? '';
-        expect(schemaErrors(JSON.parse(body), version)).toEqual([]);
-        expect(body).toContain(SHA);
-        const text = JSON.stringify(requests);
-        expectNoEnvironment(text);
-        expect(text).not.toContain(NAME);
-        expect(text).not.toContain(VERSION);
       }
     },
   );

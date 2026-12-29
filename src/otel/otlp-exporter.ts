@@ -1,5 +1,4 @@
 import type { AggregatedWindow, CollectorListener, SpanRecord } from '../collector/index.js';
-import { pharnKeySeen } from '../shared/pharn-key.js';
 import { createOtlpBatchQueue } from './otlp-batch-queue.js';
 import {
   resolveOtlpExporterOptions,
@@ -86,13 +85,7 @@ function createOtlpExporter<T>(
     resolveOtlpExporterOptions(options);
   const queue = createOtlpBatchQueue<T>({
     ...queueOptions,
-    // Asked again for each batch: a key can reach the process after the exporter was created.
-    encode: (batch) =>
-      encode(batch, {
-        serviceName,
-        serviceVersion,
-        profile: pharnKeySeen() ? 'metadata' : profile,
-      }),
+    encode: (batch) => encode(batch, { serviceName, serviceVersion, profile }),
   });
 
   function exportItems(items: T | readonly T[]): void {

@@ -14,11 +14,10 @@ export async function register() {
 // Next calls this with the error it caught while serving a request (a Server Component render, a
 // route handler, a Server Action), then the request and where it happened. reportNextError writes the
 // error to the agent's queue, with `context.routePath` as the route template, and returns at once:
-// nothing here waits on I/O, so the error response is not slowed. It sends the error to pharn.dev too
-// when PHARN_NODE_DIAGNOSTICS_PHARN_KEY is set in this process.
+// nothing here waits on I/O, so the error response is not slowed.
 export async function onRequestError(error, request, context) {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
-    const { reportNextError } = await import('pharn-node-diagnostics/pharn');
+    const { reportNextError } = await import('pharn-node-diagnostics/nextjs');
     reportNextError(error, request, context);
   }
 }

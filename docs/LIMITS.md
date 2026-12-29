@@ -1,17 +1,17 @@
 # Pharn Node Diagnostics — Limits
 
-What Pharn Node Diagnostics does **not** guarantee, stated plainly. Roadmap steps S0 to S7 are
-implemented. These are the design's inherent limits and the known gaps in what is built. For the security design see [`THREAT-MODEL.md`](./THREAT-MODEL.md).
+What Pharn Node Diagnostics does **not** guarantee, stated plainly. These are the design's inherent
+limits and the known gaps in what is built. For the security design see
+[`THREAT-MODEL.md`](./THREAT-MODEL.md).
 
 ## 1. Cost and overhead
 
 - **Overhead is measured, never zero.** `bench/overhead.mjs` compares agent-off with the agent
   loaded but disabled, the full agent, the agent with tracing off (`notrace`), the full agent
   writing into a pipe (`pipe`), tracing only and samplers only, on HTTP workloads
-  (`trivial`, `promise`, `cpu`, `stream`, `large`, `outbound`). A nightly workflow runs it against three
-  soft budgets, in `bench/lib/budget.mjs`: the full agent on `trivial` and on `outbound`, and the
-  `observatory` variant (below) on `trivial`, may each cost at most 25% more CPU per request than
-  agent-off. A run fails the nightly workflow
+  (`trivial`, `promise`, `cpu`, `stream`, `large`, `outbound`). A nightly workflow runs it against two
+  soft budgets, in `bench/lib/budget.mjs`: the full agent on `trivial` and on `outbound` may each cost
+  at most 25% more CPU per request than agent-off. A run fails the nightly workflow
   (exit 2) only when at least two rounds ran and every round of one of them is over every agent-off
   round by more than the budget. The
   workflow is not a required check, so an exceeded budget alerts and blocks no merge or release (see
@@ -155,17 +155,6 @@ implemented. These are the design's inherent limits and the known gaps in what i
 - **Analysis in Worker Threads is isolated from the event loop, not free.** Workers use CPU and memory
   of the same machine and can still slow the host through contention. Each analyzer worker may use
   up to its `resourceLimits` (default 512 MiB old generation, 64 MiB young generation).
-- **The observatory entry keeps one worker thread for the life of the process.** It has the same
-  `resourceLimits`, takes memory of its own (about 25 MiB of RSS more than the agent alone in an
-  idle app and about 35 MiB more under load, on Node 24 and macOS) and shares the
-  machine's CPU. Your app's event loop pays for the agent, as in every mode, and for handing over a
-  batch of lines, usually one a second. The benchmark's `observatory` variant measures it
-  ([`bench/README.md`](../bench/README.md)).
-  On an Apple M2 with Node 24.13.1, in the rounds no other work disturbed, it cost between 3% less and
-  22% more CPU per request than agent-off (median +3% over 15-second cells, each with one send), against
-  +2% to +20% for the full agent: within the budget, and not told apart from the full agent there.
-  The thread reads a built file or source map of at most 8 MiB (`DEFAULT_MAX_IN_PROCESS_MAP_BYTES`;
-  `pharn-node-diagnostics serve` reads up to 32 MiB); a larger one leaves its frames unmapped.
 
 ## 2. In-process, so shared fate
 
@@ -194,17 +183,6 @@ implemented. These are the design's inherent limits and the known gaps in what i
   failures is reported as one `PharnNodeDiagnosticsPersistenceWarning` process warning, and the windows, alerts
   and `consume()` carry on. When compaction keeps failing, nothing more is appended, so the file
   stays within `maxBytes`.
-- **With the observatory entry, how the process ends decides what is still sent.** After an uncaught
-  error, on `process.exit()` and when nothing is left to do, the exit waits up to 2 seconds for the
-  errors and request counts of the last 10-second interval; what cannot be sent by then is lost, and
-  one line on stderr says so. A crash while the app starts can miss that limit on a very slow machine.
-  - `SIGKILL`, running out of memory, and `SIGTERM` or `SIGINT` without a handler end the process at
-    once: that interval is lost. Handle the signal and await `close()`.
-  - An error passed to `captureError` in the same tick as `process.exit()` is lost, without a line.
-    Await `close()` first.
-  - Requests after the last sample (one a second by default) are not counted.
-  - `[pharn-node-diagnostics]` lines go to `process.stderr`, like the agent's own. When stderr is a pipe whose reader
-    is gone, such a line fails as the app's own writes there do: an uncaught `EPIPE` ends the process.
 - **Data is dropped, not queued without limit.** The agent's sample and span output lanes each
   hold `queueBound` lines (default 1024) and drop the oldest; the span buffer holds `spanBuffer`
   spans between ticks (`PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER`, default 1024; `0` records none). Above that many
@@ -220,18 +198,6 @@ implemented. These are the design's inherent limits and the known gaps in what i
   `collector.persistFailed`, and the dashboard does not show it yet.
   `close()` stops accepting windows, then waits for the queued appends with no time limit, so a
   disk that never completes an append stalls it.
-- **The OTLP `metadata` profile is forced only by what the exporter can see.** That is an endpoint on
-  `pharn.dev`, `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` or `PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY` in its process's environment, or a key
-  passed to `createPharnExporter`, `createPharnContentExporter`, `createPharnSender`, `reportNextError`,
-  `reportError` or `wrapHandler` in that process. It looks
-  when it is created and each time it encodes a batch, and a key once seen counts until the process
-  ends. A pharn.dev key passed only in `headers`, with a proxy or a custom domain as the endpoint, is
-  not recognized: set `profile: 'metadata'`. Set it too when only the options of
-  `reportNextError`, `reportError` or `wrapHandler` hold the key, which are seen from the first request
-  they start, or when the key is in another thread: a worker
-  thread does not see a key the main thread's code was given, nor the reverse. A batch encoded before
-  the key was seen keeps its profile, its retries included. A key applies to every OTLP exporter in the
-  process, so one that sends to another backend also loses `url.path`, `host.name` and `process.pid`.
 - **The OTLP `metadata` profile hides `serviceInstanceId`, it does not make it secret.** A value that
   is not a UUID of version 4, 5, 7 or 8 is sent as a UUID made from its SHA-256 (versions 1 and 6 can
   hold the machine's MAC address), and someone who guesses the value (host names often follow a
@@ -259,8 +225,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
 - **OTLP from `pharn-node-diagnostics serve`** is HTTP with JSON only: a gRPC endpoint (usually port 4317) fails. The
   variables for one signal, `OTEL_EXPORTER_OTLP_PROTOCOL` and `OTEL_EXPORTER_OTLP_TIMEOUT` are not read.
   `OTEL_EXPORTER_OTLP_ENDPOINT` in its environment is enough to turn it on, so one set for the app makes
-  `pharn-node-diagnostics serve` export too, with request paths, the host name and the pid unless a pharn.dev key is set
-  or the endpoint is on pharn.dev. A value there that is not an `http:` or `https:` URL
+  `pharn-node-diagnostics serve` export too. It always sends request paths, the host name and the pid: the
+  `metadata` profile is an option of the exporters in code, not of `serve`. A value there that is not an `http:` or `https:` URL
   (`collector:4317`), or a header list in `OTEL_EXPORTER_OTLP_HEADERS` that cannot be parsed, stops it
   with exit code 2. When the app runs an OpenTelemetry SDK, the agent writes no request spans (section 3),
   so no traces are exported, only the `pharn_node_diagnostics.*` metrics, on top of the SDK's. With
@@ -297,7 +263,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   stopped. To choose the process, enable the agent only there: load it in the primary, or set
   `PHARN_NODE_DIAGNOSTICS_ENABLED=false` in the environment of the processes you do not want to see. Then their
   errors and requests are not seen either. The runtime figures, the waterfall, the request time per
-  route (section 10) and the OTLP metrics and traces show the followed process only. In a
+  route (section 9) and the OTLP metrics and traces show the followed process only. In a
   `node:cluster` app the primary usually writes first and serves no HTTP, so no span is kept. Until the
   warning comes, the sign is a waterfall that stays empty (`No requests yet`) while the app serves
   requests. To see one worker's, enable the agent only there, by starting the app with
@@ -307,7 +273,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   process is not built yet.
   - An error goes into the followed process's open window, whatever process wrote it, and a window
     closes only on that process's samples. Once it has ended, the open window closes only when the
-    input ends: until then the dashboard does not list later errors. `error` listeners and pharn.dev
+    input ends: until then the dashboard does not list later errors. `error` listeners
     still get each one as it arrives.
   - The collector remembers the commit and the request count of 1024 processes besides the followed
     one. Past that it forgets the one it heard from least recently; if that one writes again, its
@@ -389,9 +355,6 @@ implemented. These are the design's inherent limits and the known gaps in what i
     `dropped.spans` grows.
   - With `PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS=1` the host is recorded as the app named it, an IPv6 address without
     brackets. For a request to a forward proxy it is the host in the URL, and no path is recorded.
-  - What Pharn Node Diagnostics itself sends from inside a request, such as `reportError` to pharn.dev, is one too: one
-    span per send, and a header only when its host is listed. `pharn-node-diagnostics serve` and the observatory send
-    from outside any request, so theirs get neither.
 - **An OpenTelemetry SDK is detected by its registered tracer provider, nothing more** (CORE-1133).
   Pharn Node Diagnostics looks for the global that `@opentelemetry/api` 1.x sets when a tracer provider is
   registered. Then it writes no request spans, whatever that provider does with requests, and prints one
@@ -439,8 +402,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   without a warning when a platform variable is set, and ignored and counted when none is. The
   commit travels in one header line, written before the process's samples: a collector
   that starts reading partway through the output (a rotated `<file>.1`, a `tail` of a running
-  app's log) never sees it: its windows and spans carry no commit, and a version 2 pharn.dev body names no Node.js
-  version. An OTLP request carries
+  app's log) never sees it: its windows and spans carry no commit. An OTLP request carries
   `vcs.ref.head.revision` only when all of its windows (or spans) name the same commit.
 - **Windows are aggregates.** Percentiles over a time window hide what happened inside it, and
   counters use integer math, so very small or very large values are bounded by the unit chosen.
@@ -494,8 +456,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
   restart nothing is raised for the new commit while the followed process still runs the old one. The
   alert is raised when a window closes, so never after the followed process has ended, except for the
   last window, when the input ends. Whether
-  another instance of the service raised the error on the old commit only the receiver knows
-  (pharn.dev sees every instance's per-commit counts; nothing new is sent to it). Its memory holds
+  another instance of the service raised the error on the old commit, it cannot know. Its memory holds
   two commits: an error seen two commits ago, not on the previous one, fires again, and so does one
   that returns after a rollback and a redeploy. Without `persist` a restart forgets both commits:
   the first commit after it is a baseline that raises nothing, and an alert after that says
@@ -505,6 +466,29 @@ implemented. These are the design's inherent limits and the known gaps in what i
   100 requests when the collector stopped is not raised after the restart. Processes on
   different commits, each on its own stream into one collector, read as commit changes. Each commit
   remembers at most 1000 signatures; one past that is not remembered and never fires.
+- **A request count is what the agent's counter saw.** The requests per commit, which the collector's
+  `requests` listeners get and the alert above waits for, count the HTTP/1 requests to `node:http` and
+  `node:https` servers on the main thread of every process on the stream (section 2), from the agent's
+  start, with or without tracing (CORE-1147).
+  - HTTP/2, `CONNECT` and upgrades the app handles are not counted.
+  - A process that serves no HTTP (a worker, a queue consumer), or received no request, gives no
+    count: no request data, not zero requests.
+  - The count comes with each sample line. Requests after the last sample line are missed when the
+    process is killed, when tracing is off, or when no spans are written next to an OpenTelemetry SDK:
+    at most one interval's requests. Any other clean exit still writes their spans, which are counted.
+    Then only the requests whose spans the agent dropped, or that started in the same millisecond as
+    that line, are missed.
+  - A clock set back near a sample line can make the count a little too high or too low. The next
+    requests correct it, unless the process exits first.
+  - Without a header line (the collector joined the stream late), the count starts at the first
+    sample line the collector reads, and names no commit. Of the requests before that line, only
+    those whose span the collector read are counted.
+  - A process restarted with the same `pid` on the same stream (a container) counts from 0 again at
+    its header line. Without one it is seen by its counter going down; when its first count is
+    already at or above the old one, up to the old total is missed.
+  - An older agent writes no counter. Its spans are counted instead, and the spans it dropped are given
+    as `dropped`, so its count is a lower bound. A collector that joins late counts all the spans dropped
+    until then at once.
 - **GC and deoptimization detail depend on Node and V8.** GC data comes from `PerformanceObserver`
   `gc` entries, whose detail varies by Node version. Deoptimization support is a parser for
   `node --trace-deopt` output: `pharn-node-diagnostics serve` (or `createNdjsonDecoder({ deopts: true })`) reads the
@@ -573,9 +557,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   512 characters. An error goes to the window that is open when it arrives, so a crash lands in the
   window of the last samples, not the window its timestamp falls in. The error line is written at once and the header line
   is queued, so an error that comes before the header reaches the output (one thrown before the
-  agent has read its config, or a crash before the first queued line is written) carries no commit, and
-  a version 2 pharn.dev body with only such errors names no Node.js version. With no commit
-  set the header line waits for the process's first sample, span or handled error, so a crash in the
+  agent has read its config, or a crash before the first queued line is written) carries no commit. With no
+  commit set the header line waits for the process's first sample, span or handled error, so a crash in the
   first interval (1 s by default) is usually such an error.
 - **Errors of worker threads: what the main thread sees.** No agent runs in a worker thread. When an
   error ends one, the main thread's agent writes one `error` line with the worker's frames, whether or
@@ -597,15 +580,15 @@ implemented. These are the design's inherent limits and the known gaps in what i
     origin `uncaught`.
 - **Causes: class names only.** `causes` names the classes of at most 3 errors behind an error, never
   their messages or frames. Only the first error of an `AggregateError` is followed. A cause does not
-  change an error's signature, and is not sent to pharn.dev.
+  change an error's signature.
 - **A frame names its source file and line only when the maps and the layout match.** The agent
   writes built positions; a collector given a repository root (`pharn-node-diagnostics serve --repo-root`, or
   `symbolizeErrorFrames` with `createErrorFrameSymbolizer`) maps each frame on a Worker Thread. For
   a frame to name the right repository path and source line, it needs:
   - **source maps deployed next to the code**: the built file's last `//# sourceMappingURL=`
     comment names an inline map or a `.map` file inside the root, as `tsc --sourceMap` and Next.js
-    server builds write them. A standalone or serverless bundle that leaves the maps out reports
-    unmapped frames (for Next.js, section 8 says how to ship them);
+    server builds write them. A standalone bundle that leaves the maps out reports unmapped frames (for
+    Next.js, section 7 says how to ship them);
   - **the same repository layout as the commit**: the root is the checkout the app was built from,
     with the built files at the paths the frames name (the collector reads them from its own disk,
     so it runs on the same host or a copy of the same tree), and the map's `sources` resolve, as
@@ -651,8 +634,8 @@ implemented. These are the design's inherent limits and the known gaps in what i
   a 4xx status from an upstream call is left out even when the app answers 500, and an error with no
   status is reported even when the app answers 400. Hono's `HTTPException` and
   NestJS's `HttpException` carry their `status`, so one with a 4xx status is left out, in NestJS also
-  outside HTTP. The rule does not apply to your own `captureError` call, `reportNextError`, `reportError` or
-  `wrapHandler`.
+  outside HTTP. The rule does not apply to your own `captureError` call or to
+  `reportNextError`.
 - **The same handled error is written once per trace, by object.** A trace is one request or one
   `runWithTrace` call, so in a long `runWithTrace` later repeats of one error object are neither
   written nor counted. An error object shared between requests is written once for each. These repeats
@@ -665,10 +648,10 @@ implemented. These are the design's inherent limits and the known gaps in what i
   - an error wrapped in a new one.
 - **Route templates: what `route` can and cannot say.** Only an app that uses a framework integration
   has them; today those are `pharn-node-diagnostics/express`, `pharn-node-diagnostics/fastify`,
-  `pharn-node-diagnostics/hono` and `pharn-node-diagnostics/nestjs` (`API.md` has the rule for each kind of route:
-  [Express](./API.md#pharn-node-diagnosticsexpress), [Fastify](./API.md#pharn-node-diagnosticsfastify),
-  [Hono](./API.md#pharn-node-diagnosticshono), [NestJS](./API.md#pharn-node-diagnosticsnestjs)), and, for Next.js, `reportNextError`
-  ([its rules](./API.md#pharn-node-diagnosticspharn)).
+  `pharn-node-diagnostics/hono`, `pharn-node-diagnostics/nestjs` and `pharn-node-diagnostics/nextjs` (`API.md` has
+  the rule for each kind of route: [Express](./API.md#pharn-node-diagnosticsexpress),
+  [Fastify](./API.md#pharn-node-diagnosticsfastify), [Hono](./API.md#pharn-node-diagnosticshono),
+  [NestJS](./API.md#pharn-node-diagnosticsnestjs), [Next.js](./API.md#pharn-node-diagnosticsnextjs)).
   - **In Express, the mount path of a mounted router is left out of `route`.** `router.get('/:id')`
     mounted at `/users` and at `/orders` reads `/:id` in both, so `route` alone does not tell them
     apart; the span's raw `path` does. `req.baseUrl` gives the mount path only as request text, which
@@ -725,12 +708,12 @@ implemented. These are the design's inherent limits and the known gaps in what i
     file's entry (`/blog/[slug]/page`), and the two cannot be told apart.
   - **An error thrown in the Next.js proxy is missed.** On Next.js 16.4.6 a `proxy.ts` that threw, in the
     Node.js runtime (the default), answered 500 and Next.js did not call `onRequestError`. There is no error
-    line, and `reportNextError` sends nothing.
+    line.
   - The Next.js route was checked by hand in one app on Next.js 16.4.6 (Turbopack build, `next start`,
     Node 24, macOS, 2026-12-24): App Router pages and route handlers with dynamic, catch-all and grouped
     segments, a parallel slot, an intercepting route, a background revalidation, and a Pages Router page and
     API route. The hook ran in the request's async context each time. Not run: Next.js 15, webpack builds,
-    `output: 'standalone'`, Windows, Server Actions, and the observatory entry under Next.js. CI runs no
+    `output: 'standalone'`, Windows and Server Actions. CI runs no
     Next.js: its tests pass arguments of the same shape.
 - **An error's signature groups by function, not by line, and can merge or split bugs.** Each error
   a window lists carries a `signature` (`errorSignature`, docs/API.md "Error signature"): the
@@ -770,7 +753,7 @@ implemented. These are the design's inherent limits and the known gaps in what i
 - **Error messages are off by default, frames are not.** An `error` line never carries the error's
   message unless `PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES=1`, since a message can hold user data; with it on, the
   message (cut to 1024 characters) reaches the output, the collector's windows and the dashboard, as
-  it is. It is redacted only on its way to a content endpoint, off by default (section 6).
+  it is.
   The class name, the `code` (only letters, digits and `_`) and the frames' file paths and function
   names are always recorded, so a file path that holds a secret is recorded as is.
 - **Sandboxed rules are limited, not safe.** `isolated-vm` constrains memory, time, result size and
@@ -799,16 +782,13 @@ implemented. These are the design's inherent limits and the known gaps in what i
   collector's windows follow one process per stream (see "Windows and spans are for one process per
   stream" in section 2). An error that ends a worker thread is recorded by the main thread (see "Errors
   of worker threads" in section 3).
-- **The observatory entry follows the same rule.** It starts on the main thread only. Each cluster
-  process, the primary too, has its own worker thread and sends its own errors and counts. Do not
-  bundle the entry: its worker is a file of its own, found next to the installed module.
 - **ESM and CJS can both be loaded.** The package ships both formats. If an application loads
   `pharn-node-diagnostics/agent` once through `import` and once through `require`, it gets two copies of the module
   (the "dual package hazard"). The agent itself starts only once per process, and only the copy
   that started it patches `write` and `emit`, once. The patches are never removed and are inert
   when disabled: they pass every call straight through, so `write` and `emit` keep working. Each
   copy still keeps its own trace context. `captureError`, the Express middlewares, the Fastify plugin,
-  the Hono handler and the NestJS filter reach the running agent from either copy, so the two formats can be mixed
+  the Hono handler, the NestJS filter and `reportNextError` reach the running agent from either copy, so the two formats can be mixed
   there. Pick one format per process otherwise.
 - **Platform.** Pharn Node Diagnostics is developed on Linux and macOS. The required CI checks run on Linux; a
   non-required smoke job runs the build, the exports check and the test suite on Windows and macOS.
@@ -845,315 +825,66 @@ implemented. These are the design's inherent limits and the known gaps in what i
   writable on Windows, so the test that a heap snapshot into a non-writable directory is refused is
   skipped there.
 
-## 6. The pharn.dev link
-
-The link to pharn.dev (`pharn-node-diagnostics/pharn`, or `pharn-node-diagnostics serve` or
-`pharn-node-diagnostics/observatory` with `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`) is
-decided in [`decisions/0001-PHARN-DEV-LINK.md`](./decisions/0001-PHARN-DEV-LINK.md). It is off
-until a key is set, and it sends error locations and request counts only. Redacted error messages go
-apart from it, only with `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` on under `pharn-node-diagnostics serve`, or from a
-`createPharnContentExporter` of your own (the last item of this section). Metrics and traces go to
-pharn.dev only over OTLP (section 2): with `pharn-node-diagnostics serve --otlp-observatory` or
-`PHARN_NODE_DIAGNOSTICS_OBSERVATORY=1`, or when an OTLP endpoint names pharn.dev. The address the first two send to is
-provisional until pharn.dev's OTLP intake exists
-([`decisions/0003-OBSERVATORY-CLIENT.md`](./decisions/0003-OBSERVATORY-CLIENT.md)). So by design the link
-cannot tell some things:
-
-- **Errors that differ only by message look like one error.** The link never sends the message, so two
-  errors with the same class, code and frames are the same error to the receiver.
-- **No grouping by route.** The request path, the query and the `route` template are never sent,
-  so the receiver cannot say which endpoint an error came from, only which code raised it.
-- **Where, not why.** No variable values, request data or source code are sent: the link points at
-  the line, not at the input that broke it.
-- **The commit is what the deploy says it is.** The commit sha comes from the application's
-  configuration; a wrong value gives a wrong commit, and the frames then point into that commit.
-- **Frames are only as good as the source maps.** Code that is built or bundled without source maps
-  reports locations in the built files. Frames are those V8 records: `Error.stackTraceLimit`
-  (10 by default) caps their number, and async callers that V8 does not keep are missing.
-- **A secret in a name is caught only when it looks random.** An error's class name, code and
-  function names are text the application writes. One with 20 or more letters and digits in a row,
-  digits in at least two places, is not sent, unless the run is words and numbers
-  (`Base64ToUtf8ConversionError`): that is most long tokens and hex digests, not all. A name with a
-  small letter after a digit (`Secp256k1InvalidSignatureV2Error`) or many capitals still counts as
-  one. A short or word-like secret (`hunter2`) is sent, and so is one in an in-app frame's file path,
-  which is not checked because bundlers put hashes there. An error whose class name is caught is not
-  sent at all, and counts in `pharn.dropped`. The signature is still a hash over those names.
-- **The environment comes from the key.** No environment name is sent; one key used in two
-  environments merges their errors.
-- **In version 1 the runtime version is the sender's.** Under `pharn-node-diagnostics serve` that is the Node.js
-  running `pharn-node-diagnostics serve`, not necessarily the app's. Version 2 sends the version in the app's header
-  line and none when it has not seen one. With several processes on one stream, that is the followed
-  process's version (section 2), also for the errors of the others. An exporter knows only the last header line: a collector of
-  your own that reads several processes into one exporter at the same time, or a process that wrote no
-  header line (an older agent, a crash in the first interval) after one that did, can give an error the
-  wrong version. So can a process restarted
-  into the same stream with the same pid on another Node.js version, for an error whose frames were
-  still being symbolized.
-- **Frames come from a group's first error.** Errors are grouped by signature, origin, code and
-  commit within one interval (10 s under `pharn-node-diagnostics serve`); the frames sent are the first error's,
-  so another error of the group that differs only in a line number inside the same functions is
-  counted, not shown.
-- **A request count is what the agent's counter saw.** The per-commit `traffic` counts the HTTP/1
-  requests to `node:http` and `node:https` servers on the main thread of every process on the stream
-  (section 2), from the agent's start, with or without tracing (CORE-1147).
-  - HTTP/2, `CONNECT` and upgrades the app handles are not counted.
-  - A process that serves no HTTP (a worker, a queue consumer), or received no request in the
-    interval, sends no entry: no request data, not zero requests.
-  - The count comes with each sample line, so it can land in the interval after the requests.
-    Requests after the last sample line are missed when the process is killed, when tracing is off,
-    or when no spans are written next to an OpenTelemetry SDK (section 3): at most one interval's
-    requests. Any other clean exit still writes their spans, which are counted. Then only the requests
-    whose spans the agent dropped, or that started in the same millisecond as that line, are missed.
-  - A clock set back near a sample line can make the count a little too high or too low. The next
-    requests correct it, unless the process exits first.
-  - Without a header line (the collector joined the stream late), the count starts at the first
-    sample line the collector reads, and names no commit. Of the requests before that line, only
-    those whose span the collector read are counted.
-  - A process restarted with the same `pid` on the same stream (a container) counts from 0 again at
-    its header line. Without one it is seen by its counter going down; when its first count is
-    already at or above the old one, up to the old total is missed.
-  - An older agent writes no counter. Its spans are counted instead, and the spans it dropped are
-    sent as `dropped` and mark the count as a lower bound (`lowerBound: true`). A collector that joins
-    late counts all the spans dropped until then in its first interval.
-  - On a serverless function the count is one of `countRequest` calls, or of invocations of a handler
-    in `wrapHandler`, instead (section 7).
-- **Without `--repo-root`, no frame has a location.** A frame is sent with a path only when the
-  collector marked it in-app; without a repository root every frame is sent with its function name
-  alone, and the signature falls back to file basenames (section 3). `pharn-node-diagnostics serve` warns about it
-  once at start. The dashboard counts the accepted requests whose errors had no in-app frame, with or
-  without a root; an error raised wholly in a dependency or in Node's own code also has none, so the
-  count alone does not prove the root is wrong. Requests sent while `pharn-node-diagnostics serve` shuts down are
-  not shown: the dashboard has closed by then.
-- **Do not combine the observatory entry with `countRequest`, `reportError` or `wrapHandler`.** Each sends
-  on its own, so the same requests would be counted twice, and an error passed to `captureError` too.
-  Unlike them, the observatory reads only `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`: on a Vercel preview it uses that key as well.
-- **`reportNextError` leaves the send to the observatory while its agent takes errors.** The error is then
-  sent once, within the agent's limit of 10 handled errors a second (section 3). Before the agent has read its
-  config, after `close()`, after the worker thread failed, or when a config file turns the agent off,
-  `reportNextError` sends the error itself, by its own rules: paths are relative to its `root` option, not to
-  `PHARN_NODE_DIAGNOSTICS_REPO_ROOT`, and a Vercel preview needs the preview key. Neither `close()` nor `process.exit()`
-  waits for that send. Errors the worker thread had not sent when it failed are lost.
-- **One key in two places counts a Next.js error twice.** `reportNextError` sends from the app when
-  `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` is set there, and so does a `pharn-node-diagnostics serve` that has a key and reads the output of the
-  app's agent. Set the key for one of them. `pharn-node-diagnostics serve` also sends the request counts.
-- **A failed background revalidation counts twice when `reportNextError` sends it.** Next.js 16.4.6 was seen
-  to call `onRequestError` twice for that one error. The agent records it once, so `pharn-node-diagnostics serve` and the
-  observatory count it once. `reportNextError`'s own send takes each call, so it counts 2 there. That count
-  follows from the code and was not seen at an intake.
-- **The observatory entry has no dashboard.** It writes nothing to stdout, so a `pharn-node-diagnostics serve` at the
-  end of a pipe gets no agent lines.
-- **Delivery is best-effort and bounded.** The exporter keeps at most 100 groups per interval and
-  10 requests; past that, errors are dropped and counted in `pharn.dropped`, as are errors still
-  failing after 3 retries, refused by the intake, or waiting when `pharn-node-diagnostics serve` stops (it tries
-  for 2 seconds at shutdown). A process killed without a signal loses what it had queued. After a
-  401 or 403 nothing is sent for 5 minutes.
-- **Per-commit request counts are counts, not traces** (from phase 3). Requests an older agent
-  dropped the spans of are sent as their own count, so an error rate per commit is a bound, not an
-  exact figure, whenever that count is above 0.
-- **Redaction of error messages is best effort.** It is off by default, and there are two ways to turn
-  it on: `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES` for `pharn-node-diagnostics serve`, and `createPharnContentExporter` in code, which
-  does not read that switch. Redaction works on the shape of words, and knows no names. The rules are in
-  [`API.md`](./API.md#pharn-node-diagnosticspharn).
-  - Sent as they are:
-    - names of people and places;
-    - a user name, host name or secret of letters only, also joined by `_` or `-`, with no label or
-      known prefix, unless its letters look random: `alice`, `db-internal`, `opensesame`,
-      `abcd-efgh-ijkl-mnop`;
-    - a secret after a label with no `:`, `=` or `->` right after it: `password is hunter`,
-      `password 'hunter'`, `password for alice: hunter`, `<password>hunter</password>`;
-    - plain words after the closing quote of a labelled value, or on a next line that is not indented;
-    - a value whose label is spelled with a look-alike letter of another script;
-    - the second and later words of a quoted value after `Bearer` or `Basic`, and the value of a label
-      the rules do not know, such as `oauth: opensesame`;
-    - numbers of up to 5 digits, also with a fraction, and fewer than nine digits in spaced groups: a
-      PIN, a postcode, `555 0104`, coordinates such as `52.22977`;
-    - plain words of user text that an error quotes, such as a JSON parse error.
-  - An id (`[id:…]`) is a pseudonym, not anonymous. The endpoint gets the key as the bearer token of the
-    same request. So whoever runs it can recover any value from a small set by trying them all: an IPv4
-    address, a numeric id or a short phone number, an email from a list.
-  - Masked without need:
-    - the rest of the line after a label and a sign, and the indented lines after it. This also hits
-      words that only contain a label: `author:`, `keyword:`, `passed:`, `side:`, `ping:`,
-      `TokenExpiredError: jwt expired`, and a line with a URL that has `?user=` in it;
-    - names with a dot: `this.foo.bar`, `JSON.parse`, `Node.js`;
-    - class names with many capitals (`DOMException`, `XMLHttpRequest`) and words of 20 letters or more;
-    - the word after `Basic`, as in "Basic validation failed", and lists such as `404,500,503`;
-    - `utf8`, `P2002`, `application/json`, versions, dates and file paths become ids, and a long hex id
-      becomes `[secret]`, so two of them cannot be told apart.
-  - Only the first message of each error group in each 10 s window leaves, and it stands for the others.
-    The window is one for all groups, so a group seen at the end of one and at the start of the next
-    sends two.
-  - The observatory entry, `reportNextError`, `reportError` and `wrapHandler` never send a message.
-
-## 7. Serverless platforms
+## 6. Serverless platforms
 
 Checked on Next.js 16.4.6 and Node 24, run locally; see
 [`reviews/SPIKE-SERVERLESS-NEXTJS-2026-11-29.md`](./reviews/SPIKE-SERVERLESS-NEXTJS-2026-11-29.md).
-Only the frame mapping in section 8 was checked on Vercel itself.
 
 - **A Next.js app run as a server is supported.** Under `next start` or the `output: 'standalone'`
   `server.js`, the agent loads from `instrumentation.ts` `register()` (dynamic import, guarded by
   `NEXT_RUNTIME === 'nodejs'`), samples, and traces requests like any `node:http` server.
-- **On a serverless function (Vercel, AWS Lambda and the like) only errors, and request counts where
-  the code calls `countRequest` or wraps its handler with `wrapHandler`, are supported.** There is
-  no pipe into `pharn-node-diagnostics serve`: sample and span lines go to the function's log. A suspended instance
-  runs no timer; the first sample after it resumes reports the suspension as `suspendedMs`, not as
-  event-loop delay, when it lasted longer than the bound in section 9 (5 s at the default
-  interval), and a shorter one still shows as delay. Lines still queued when the platform stops an
-  instance are lost.
-- **Errors need the send to finish before the instance is suspended.** Next.js awaits
-  `onRequestError` before a route handler's response, so a slow send delays the 500, and does not
-  await it for a Server Component error, so the send outlives the response. `reportNextError`
-  (`pharn-node-diagnostics/pharn`, CORE-548) therefore never makes the hook wait: it hands its
-  requests to the platform's `waitUntil` (`@vercel/request-context`). Where a platform offers no
-  `waitUntil`, a request runs on its own for at most 5 s and an instance frozen first loses it.
-  It maps its frames in-process through the `.map` next to each chunk, which the function has only when
-  `addNextServerSourceMapsToTraces` ran at build time; without it every chunk frame is sent at its
-  built position, flagged `unmapped` (section 8). From a Vercel
-  deployment whose `VERCEL_ENV` is not `production` it sends nothing without a separate preview key.
-  Checked locally under `next start` (examples/nextjs-app); the send and the mapping were also run
-  on a Vercel preview (section 8).
-- **A burst of errors is counted, within limits (CORE-1142).** Each instance sends an error at once
-  and its repeats within a second as one group with their count, keeps at most 10 requests in flight,
-  and pauses after a network error, a timeout, a 5xx, a 408 or a 429: for 5 s, or for a 429's
-  `retry-after` (1 s to 60 s).
-  - **A repeat can hold the function up to 1 s longer**, plus its send, through `waitUntil`. So can an
-    error held back by the 10 requests in flight or by a pause.
-  - **Held errors can be lost.** No timer runs across a pause, so what was held waits for the first
-    error or counted request after it. An instance reclaimed before that loses it.
-  - **At most 50 different errors are held.** One past that is reported on the instance (`onError` or
-    a process warning, once per failure streak) and not sent. Its count is not sent either: the
-    payload schema has no field for it, so pharn.dev cannot tell that errors are missing.
-  - **Some failures lose the errors.** After a network error, a timeout, a 5xx, a 408 or a 429 the
-    errors of that request are held and sent again, unless 50 other errors are waiting by then: those
-    that no longer fit are lost, and the report of the failure says how many. After any other failure
-    (a redirect, a 400, a 401 or another 4xx) they are lost.
-  - **A request that timed out can be counted twice.** The instance cannot tell whether the intake
-    took it first, so its errors and counts are sent again, in a new body.
-- **Which deploys have an error rate.** One whose request counts are sent: a server that loads
-  `pharn-node-diagnostics/observatory`, or is piped into `pharn-node-diagnostics serve`, with a key (section 6), a Next.js
-  app on a function whose code calls
-  `countRequest` (`pharn-node-diagnostics/pharn`, CORE-1140), and a function without Next.js whose handler
-  is in `wrapHandler` (CORE-1152). With `reportNextError` or `reportError` alone, or in the Edge
-  runtime, no count is sent and there is no error rate. On a
-  function the rate is approximate:
-  - **The last counts of an instance are lost.** There is no timer to rely on, so counts wait for the
-    next error, or for a request counted a minute or more after the first unsent one. An instance
-    that is reclaimed first loses them; one that served a single healthy request reports nothing.
-    Errors are sent at once, so the rate reads high, most of all with many short-lived instances.
-    The loss is not known to the instance, so it is not marked as a lower bound.
-  - **Only code that calls it is counted.** Static and cached responses, a CDN's, and the Edge
-    runtime's are not. An error from code that does not call it is still sent, so the rate can
-    pass 100 %.
-  - **It counts calls, not requests.** Call it once per request, in code that runs per request: a
-    route handler, a Server Action, a page with `dynamic = 'force-dynamic'` or after
-    `await connection()`. Elsewhere it counts renders. During `next build` it counts nothing.
-    Two calls in one request count it twice, and the rate reads low: a Server Action that calls
-    `revalidatePath` or sets a cookie renders its page again in the same request, so leave the call
-    out of that action when the page has it.
-  - **Delivery is one attempt.** Counts of a send that failed with a network error, a timeout, a
-    5xx, a 408 or a 429 go with a later one, and are counted twice when the intake had stored them
-    before the timeout. Counts of a refused send (a 401, another 4xx) are lost with it.
-  - The counts are tested against a local intake and were checked under `next start`, not on Vercel.
-- **AWS Lambda: `wrapHandler` and `reportError` (CORE-1152).** Tested with Lambda-style handlers against
-  a local intake, not measured on AWS itself.
-  - **The last minute's counts are lost when the instance is retired.** Nothing is sent then: there is
-    no Lambda extension and no SIGTERM handler.
-  - **Each failing invocation sends its own request.** The instance is frozen after it, so the second
-    that groups repeats ends early. In `wrapHandler` it sends two when something was already due: errors
-    held through a pause, or counts that have waited a minute. Those leave when the invocation is
-    counted, before its own error.
-  - **An intake that is slow or down delays an invocation that sends**, by up to `timeoutMs` (default
-    5 s). `wrapHandler` stops waiting 500 ms before the time the context says is left, also for an
-    error reported with `reportError` inside it. A request cut off then goes on when the instance runs
-    again, and the next invocation waits for it within the same limits; it is lost if the instance is
-    retired first. `reportError` without the wrapper has no such limit: set `timeoutMs` below the
-    function's timeout, which is 3 s by default. Where one process runs several invocations at once,
-    `reportError` in an unwrapped handler also resolves at once while a wrapped one is running.
-  - **Only what the handler throws, or the code reports, is sent.** An error while the module loads, a
-    timeout and a crash of the process are not.
-  - **An invocation that Lambda retries is counted again**, and so is its error.
-  - **Async handlers only.** One that answers through a callback is not supported.
-  - **Source maps.** Frames are mapped through the `.map` next to the bundle, as in section 8. A map
-    whose sources lie outside the root (`process.cwd()`) is refused and the frame stays `unmapped`: a
-    bundle built from `src/` into `dist/` and deployed without its `dist/` folder names `../src/`. Under
-    `node --enable-source-maps` the stack names source files, which have no map, so every frame is sent
-    `unmapped`.
-- **Frames point into bundled chunks.** They map back to the source file and line only through the
-  chunk's `.map` file. Next.js writes server maps by default, but the standalone output and a Vercel
-  function leave the chunk maps out unless a build step adds them (section 8).
+- **A serverless function (Vercel, AWS Lambda and the like) is not supported.** There is no pipe into
+  `pharn-node-diagnostics serve`: sample, span and error lines go to the function's log, where nothing reads
+  them. A suspended instance runs no timer; the first sample after it resumes reports the suspension as
+  `suspendedMs`, not as event-loop delay, when it lasted longer than the bound in section 8 (5 s at the
+  default interval), and a shorter one still shows as delay. Lines still queued when the platform stops
+  an instance are lost.
 
-## 8. Next.js server frames, mapped in-process
+## 7. Source maps of a Next.js standalone server
 
-Decided and checked in CORE-550 on Next.js 16.4.6 (Turbopack), under `output: 'standalone'` and on
-a Vercel preview deployment; the evidence is in
+The build step was checked in CORE-550 on Next.js 16.4.6 (Turbopack), under `output: 'standalone'`; the
+evidence is in
 [`reviews/SPIKE-SERVERLESS-NEXTJS-2026-11-29.md`](./reviews/SPIKE-SERVERLESS-NEXTJS-2026-11-29.md).
 
-- **The supported path: the maps ship with the function and the frames are mapped there.** Add
-  `addNextServerSourceMapsToTraces` (from `pharn-node-diagnostics/analyzer`) to `next.config` as
-  `compiler.runAfterProductionCompile` (the snippet is in [`API.md`](./API.md), "Error frames on a
-  serverless function"). `reportNextError` (section 7) then maps each error's frames with
-  `mapErrorFramesInProcess`, which reads the `.map` next to each chunk in the function's own
-  process (no worker pool, no `pharn-node-diagnostics serve`) and returns the repository path and line; it runs
-  after the hook has returned, inside the promise handed to `waitUntil`. Sending
-  unmapped frames for a receiver to map from uploaded maps is not supported: it would need a
-  receiver that holds every build's maps.
-- **Why a build step.** Next.js writes a `.map` next to every server chunk, but the file traces
-  (`.next/server/**/*.nft.json`) that `output: 'standalone'` and Vercel package a function from list
-  the chunks without their maps: a Vercel function had no `.map` at all, the standalone folder only
-  the route entries'. A Turbopack build ignores `outputFileTracingIncludes` globs under `.next`
-  (a glob outside `.next` is added; `./.next/server/**/*.js.map`, `.next/**/*.map` and
-  `./.next/BUILD_ID` are not). The step runs after compilation, before Next copies the standalone
-  folder and before Vercel's adapter reads the traces, and appends each traced chunk's map to the
-  trace. It relies on two things Next.js could change: the `runAfterProductionCompile` hook, and the
-  trace file's `files` list.
-- **No source leaves the build, and none is sent.** The step rewrites every map it ships without
-  `sourcesContent`, so the function carries mappings and file names, not source text; the mapper
-  reads only `sources` and `mappings` and never copies anything else into a frame. Maps nothing
-  traces keep their `sourcesContent` in `.next` on the build machine. Without the step, nothing is
-  shipped and every chunk frame is unmapped.
-- **A frame that cannot be mapped says so.** No map next to the chunk (the step was not run), a
-  position the map does not cover, a malformed map, a built file or map over 8 MiB
-  (`DEFAULT_MAX_IN_PROCESS_MAP_BYTES`), or a file outside the root: the frame keeps its built
-  position and is `unmapped: true`, never a line guessed from a neighbouring one. An unmapped chunk
-  frame is in-app with the chunk's path (`.next/server/chunks/...`), so its signature changes with
-  every build (section 3).
-- **The root is the working directory.** Reads are confined to `repoRoot`, default
-  `process.cwd()`: `/var/task` on a Vercel function, the standalone folder under its `server.js`
-  (which changes into its own directory). The map's `sources` (`../../../lib/thrower.ts`, relative
-  to the chunk) resolve inside it to the repository path. A server started from another directory
-  needs `repoRoot` set.
+- **Why a build step.** `pharn-node-diagnostics serve --repo-root` maps a frame through the `.map` next to the
+  built chunk (section 3). Next.js writes a `.map` next to every server chunk, but the file traces
+  (`.next/server/**/*.nft.json`) that `output: 'standalone'` copies from list the chunks without their
+  maps: the standalone folder had only the route entries'. A Turbopack build ignores
+  `outputFileTracingIncludes` globs under `.next` (a glob outside `.next` is added;
+  `./.next/server/**/*.js.map`, `.next/**/*.map` and `./.next/BUILD_ID` are not). Under `next start` the
+  maps are in `.next` and no step is needed.
+- **The step.** Add `addNextServerSourceMapsToTraces` (from `pharn-node-diagnostics/analyzer`) to
+  `next.config` as `compiler.runAfterProductionCompile` (the snippet is in [`API.md`](./API.md), under the
+  collector). It runs after compilation and before Next copies the standalone folder, and appends each
+  traced chunk's map to the trace. It relies on two things Next.js could change: the
+  `runAfterProductionCompile` hook, and the trace file's `files` list. The maps add to the size of the
+  folder (66 maps for the 6 traces of the test app; a real app's chunks have larger maps).
+- **No source leaves the build.** The step rewrites every map it ships without `sourcesContent`, so the
+  folder carries mappings and file names, not source text. Maps nothing traces keep their
+  `sourcesContent` in `.next` on the build machine.
+- **The root is the folder the app runs from.** For a standalone server that is the standalone folder:
+  the map's `sources` (`../../../lib/thrower.ts`, relative to the chunk) resolve inside it to the
+  repository path. `serve --repo-root` is tested on a fixture of such a chunk and its map, not on a real
+  standalone server.
+- **An unmapped chunk frame changes with every build.** It is in-app with the chunk's path
+  (`.next/server/chunks/...`), so its signature changes too (section 3).
 - **In a monorepo, name the app's folder.** Paths are relative to the root, so for an app in
-  `apps/web` they lack that folder. `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR=apps/web` puts it before every in-app path
-  that `reportNextError`, `reportError`, `wrapHandler` and the observatory entry send, and that
-  `pharn-node-diagnostics serve` keeps and sends (there also `--repo-subdir`). Pharn Node Diagnostics does not check that the folder exists or that it is the right one.
+  `apps/web` they lack that folder. `--repo-subdir apps/web` (or `PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR`) puts it
+  before every in-app path that `pharn-node-diagnostics serve` keeps. Pharn Node Diagnostics does not check that the
+  folder exists or that it is the right one.
   - The folder is always added, also when a path already starts with it. When the root is already
     the root of the repository, leave the setting unset, or the folder appears twice.
-  - A path that is over 512 characters with the folder is left out: its frame is kept and sent as
-    not in-app (`inApp: false`). The other frames keep their paths.
+  - A path that is over 512 characters with the folder is left out: its frame is kept as not in-app
+    (`inApp: false`). The other frames keep their paths.
   - A source outside the root, such as a shared package in `../../packages/x`, is still refused
     (unmapped). To map such code, use the repository as the root and leave the setting unset.
   - Checked by tests on a fixture: a built Next.js chunk with its map, in `apps/web` of a temporary
-    repository. It was not checked on a real Vercel deployment with a Root Directory, where the
-    working directory decides what the paths start with. Look at the paths of the first error there.
-- **The cost is on the function's event loop, once per chunk per instance.** The first error that
-  needs a chunk reads and parses its map on the calling thread: 12 to 22 ms under the standalone
-  server on a laptop, about 55 ms on a cold Vercel instance (the dynamic import included). The
-  decoded map is then kept in the process (CORE-601): a later error, or one that arrives while the
-  map loads, reuses it. A repeat costs a `stat` of the built file and the position lookup: on a
-  laptop, two frames of one built file took 10 ms then 0.1 to 0.2 ms for a 283 KiB map, and 26 ms
-  then 0.1 to 0.2 ms for a 1,403 KiB one (not measured on a Vercel preview yet). The cache is keyed
-  by resolved root, `maxFileBytes` and built file, and holds at most 128 maps and an estimated
-  32 MiB of heap (20 bytes per byte of `mappings`, section 4), least recently used out first; a
-  map above 32 MiB of estimate is used for the call and not kept. A built file whose size or
-  modification time changed is read again; a missing or unusable map is remembered as unmapped
-  until then. The maps add to the function's size (66 maps for the 6 traces of the test app; a
-  real app's chunks have larger maps).
+    repository.
 - **Only the chunk's own frames.** The Next.js runtime frames (`node_modules/next/...`) and Node's
-  are not in-app and are sent with their function name only. A Server Component's frame is often
-  inlined by the minifier into the throw site, so the one in-app frame is the line that threw.
+  are not in-app. A Server Component's frame is often inlined by the minifier into the throw site, so the
+  one in-app frame is the line that threw.
 
-## 9. A stopped process
+## 8. A stopped process
 
 - **A stopped process is not sampled.** A process stopped by `SIGSTOP`, a paused container, a
   suspended serverless instance or a sleeping machine runs no timer, so it writes no sample while
@@ -1184,7 +915,7 @@ a Vercel preview deployment; the evidence is in
   does not schedule for longer than the bound while its loop waits for I/O shows as a suspension:
   it was not running, but its requests waited.
 
-## 10. A regression tied to a commit
+## 9. A regression tied to a commit
 
 - **Advisory, never proof.** `collector.regression` (docs/API.md "Commit comparison") says that a
   measure rose between the previous commit and the running one. How often a real deploy moves

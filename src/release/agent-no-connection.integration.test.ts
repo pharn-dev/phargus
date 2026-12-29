@@ -116,6 +116,21 @@ describe('the built agent holds no code that opens a connection', () => {
     });
   }
 
+  // CORE-1928: the Next.js hook used to send. It reaches the agent's files alone, read above.
+  for (const format of ['esm', 'cjs']) {
+    it(`dist/${format}/nextjs/** imports agent files only and opens no connection`, () => {
+      const files = builtFiles(join(repoRoot, 'dist', format, 'nextjs'));
+      expect(files).toHaveLength(1);
+      expect(files.flatMap(connectionCodeIn)).toEqual([]);
+      const imported = files.flatMap((file) =>
+        [
+          ...readFileSync(file, 'utf8').matchAll(/(?:\bfrom\s*|\brequire\()\s*['"]([^'"]+)['"]/g),
+        ].map((match) => match[1]),
+      );
+      expect(imported.sort()).toEqual(['../agent/capture-error.js', '../agent/record-route.js']);
+    });
+  }
+
   // A test of the two tests above: the same scan, over a copy of the built agent with one import added.
   for (const [format, specifier, planted] of [
     ['esm', 'node:child_process', "import { spawn } from 'node:child_process';"],

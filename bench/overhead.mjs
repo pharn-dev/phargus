@@ -3,7 +3,7 @@
 //
 //   node bench/overhead.mjs [--duration 5] [--warmup 1.5] [--connections 32] [--rounds 3]
 //                           [--workloads trivial,promise,cpu,stream,large,outbound]
-//                           [--variants none,idle,full,notrace,pipe,observatory,tracing,samplers]
+//                           [--variants none,idle,full,notrace,pipe,tracing,samplers]
 //                           [--out results.json] [--node-arg=--some-flag ...]
 //
 // Every cell (workload x variant x round) gets a fresh target process; variants are interleaved
@@ -25,16 +25,16 @@ import {
   resolveAgent,
   sleep,
 } from './lib/common.mjs';
-import { startIntake } from './lib/intake.mjs';
 import { createLoad } from './lib/load.mjs';
 import { countNdjson } from './lib/ndjson-count.mjs';
 import { judgeBudgets } from './lib/budget.mjs';
 import { delta, fmtNumber, fmtPct, spread, table, withDelta } from './lib/stats.mjs';
+import { startUpstream } from './lib/upstream.mjs';
 import { WORKLOADS } from './lib/workloads.mjs';
 
 const TARGET = fileURLToPath(new URL('./lib/bench-target.mjs', import.meta.url));
 const PIPE_READER = fileURLToPath(new URL('./lib/pipe-reader.mjs', import.meta.url));
-const VARIANTS = ['none', 'idle', 'full', 'notrace', 'pipe', 'observatory', 'tracing', 'samplers'];
+const VARIANTS = ['none', 'idle', 'full', 'notrace', 'pipe', 'tracing', 'samplers'];
 const PATHS = 50;
 const READY_TIMEOUT_MS = 20_000;
 const REPLY_TIMEOUT_MS = 10_000;
@@ -91,7 +91,7 @@ function parseCli() {
   };
 }
 
-function variantSpec(variant, { agentUrl, indexUrl, observatoryUrl }, intake) {
+function variantSpec(variant, { agentUrl, indexUrl }) {
   switch (variant) {
     case 'none':
       return { execArgv: [], env: {} };
@@ -107,17 +107,6 @@ function variantSpec(variant, { agentUrl, indexUrl, observatoryUrl }, intake) {
     case 'notrace':
       // The agent with PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER=0: every sampler and the request counter, no HTTP tracing.
       return { execArgv: ['--import', agentUrl], env: { PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER: '0' } };
-    case 'observatory':
-      // The agent, the collector and the pharn.dev exporter in the target's process (in a worker
-      // thread), sending to a loopback intake in the harness.
-      return {
-        execArgv: ['--import', observatoryUrl],
-        env: {
-          PHARN_NODE_DIAGNOSTICS_PHARN_KEY: 'bench',
-          PHARN_NODE_DIAGNOSTICS_PHARN_URL: intake.url,
-          PHARN_NODE_DIAGNOSTICS_COMMIT: '0'.repeat(40),
-        },
-      };
     case 'tracing':
     case 'samplers':
       return { execArgv: [], env: { BENCH_AGENT_INDEX: indexUrl } };
@@ -143,8 +132,8 @@ async function stopChild(child, name, cell) {
   if ((await child.waitExit(EXIT_TIMEOUT_MS)) === undefined) await child.kill();
 }
 
-async function measureCell(opts, agent, { intake, upstream }, workload, variant, round) {
-  const spec = variantSpec(variant, agent, intake);
+async function measureCell(opts, agent, upstream, workload, variant, round) {
+  const spec = variantSpec(variant, agent);
   const cwd = await mkdtemp(path.join(os.tmpdir(), 'pharn-node-diagnostics-bench-'));
   const cell = { round, workload, variant, ok: false };
   // The target's stdout (the agent's NDJSON): a pipe into a reader process for `pipe`, a file in
@@ -235,14 +224,6 @@ async function measureCell(opts, agent, { intake, upstream }, workload, variant,
       failCell(cell, `counting the agent output failed: ${describe(err)}`);
     }
     if (reader !== undefined) await stopChild(reader, 'pipe reader', cell);
-    if (intake !== undefined) {
-      // An observatory that is off, or writes to stdout, would be measured as something it is not.
-      cell.intakeRequests = intake.requests();
-      if (cell.intakeRequests === 0) failCell(cell, 'the observatory sent nothing to the intake');
-      if (cell.output !== undefined && cell.output.bytes > 0) {
-        failCell(cell, `the observatory wrote ${cell.output.bytes} bytes to stdout`);
-      }
-    }
     if (upstream !== undefined) {
       cell.upstreamRequests = upstream.requests();
       if (cell.upstreamRequests === 0) failCell(cell, 'the target sent nothing to the upstream');
@@ -253,15 +234,12 @@ async function measureCell(opts, agent, { intake, upstream }, workload, variant,
 }
 
 async function runCell(opts, agent, workload, variant, round) {
-  const servers = {};
+  const upstream = workload === 'outbound' ? await startUpstream() : undefined;
   try {
-    if (variant === 'observatory') servers.intake = await startIntake();
-    if (workload === 'outbound') servers.upstream = await startIntake();
-    return await measureCell(opts, agent, servers, workload, variant, round);
+    return await measureCell(opts, agent, upstream, workload, variant, round);
   } finally {
     // Also when the cell's setup failed: an open server would keep the harness alive.
-    await servers.intake?.close();
-    await servers.upstream?.close();
+    await upstream?.close();
   }
 }
 

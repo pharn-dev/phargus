@@ -14,19 +14,17 @@ export function sleep(ms) {
 }
 
 /**
- * Resolve the built `pharn-node-diagnostics/agent` and `/observatory` entries through the package's own `exports` (self-reference by
- * package name), so the harness measures exactly what `--import` of each loads for a user.
+ * Resolve the built `pharn-node-diagnostics/agent` entry through the package's own `exports`
+ * (self-reference by package name), so the harness measures exactly what `--import` loads for a user.
  * Throws with a hint when `dist/` has not been built.
  */
 export function resolveAgent() {
   let agentUrl;
-  let observatoryUrl;
   try {
     agentUrl = import.meta.resolve('pharn-node-diagnostics/agent');
-    observatoryUrl = import.meta.resolve('pharn-node-diagnostics/observatory');
   } catch (err) {
     throw new Error(
-      `cannot resolve the built pharn-node-diagnostics entries; run \`npm run build\` first (${describe(err)})`,
+      `cannot resolve the built pharn-node-diagnostics/agent; run \`npm run build\` first (${describe(err)})`,
       {
         cause: err,
       },
@@ -36,12 +34,12 @@ export function resolveAgent() {
   // It is not an `exports` subpath, so it is derived from the resolved entry:
   // dist/esm/agent/index.js sits next to dist/esm/agent/auto.js.
   const indexUrl = new URL('./index.js', agentUrl).href;
-  for (const url of [agentUrl, indexUrl, observatoryUrl]) {
+  for (const url of [agentUrl, indexUrl]) {
     if (!existsSync(fileURLToPath(url))) {
       throw new Error(`${fileURLToPath(url)} is missing; run \`npm run build\` first`);
     }
   }
-  return { agentUrl, indexUrl, observatoryUrl };
+  return { agentUrl, indexUrl };
 }
 
 /** The parent environment without any PHARN_NODE_DIAGNOSTICS_* variable (an unknown one disables the agent). */

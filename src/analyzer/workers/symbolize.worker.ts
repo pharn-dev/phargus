@@ -1,7 +1,7 @@
 // Symbolization worker: built files and source maps are read and parsed here, through
-// ../source-map-file.ts (shared with the in-process error frame mapper), never on the caller's
-// event loop. Node core only; erasable TypeScript only (Node type stripping loads this source under
-// vitest, which is why the shared file is imported by its .ts name: the build rewrites it to .js).
+// ../source-map-file.ts, never on the caller's event loop. Node core only; erasable TypeScript only
+// (Node type stripping loads this source under vitest, which is why that file is imported by its .ts
+// name: the build rewrites it to .js).
 //
 // Every read is capped at `maxFileBytes`, and when the caller names `roots` every file read (built
 // file and source map) must resolve, through realpath, inside one of them. Parse failures carry

@@ -1,26 +1,16 @@
 import { hostname } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AggregatedWindow, SpanRecord } from '../collector/index.js';
-import { startIntake, type Intake } from '../pharn/fixtures/intake.js';
-import {
-  createPharnExporter,
-  reportNextError,
-  type NextErrorReporterOptions,
-} from '../pharn/index.js';
-import { PHARN_KEY_VARIABLE, PHARN_PREVIEW_KEY_VARIABLE } from '../pharn/next.js';
-import { resolveOtlpExporterOptions } from './otlp-exporter-options.js';
+import { startIntake, type Intake } from '../../test/intake.js';
 import {
   createOtlpMetricsExporter,
   createOtlpTraceExporter,
   toOtlpMetrics,
   toOtlpTraces,
   type OtlpProfile,
-  type OtlpTracesRequest,
 } from './index.js';
 
-// CORE-1130: the metadata profile, what forces it, and the default profile left as it was.
-
-const KEY = ['test', 'key', 'profile'].join('-');
+// CORE-1130: the metadata profile, and the default profile left as it was.
 
 const SPAN: SpanRecord = {
   type: 'span',
@@ -52,13 +42,9 @@ const WINDOW: AggregatedWindow = {
   dropped: { samples: 0, spans: 0 },
 } as unknown as AggregatedWindow;
 
-/** Where the process is marked as having a key (`src/shared/pharn-key.ts`): cleared after each test. */
-const KEY_MARK = Symbol.for('pharn-node-diagnostics.pharnKey');
-
 const intakes: Intake[] = [];
 afterEach(async () => {
   vi.unstubAllEnvs();
-  Reflect.deleteProperty(globalThis, KEY_MARK);
   await Promise.all(intakes.splice(0).map((intake) => intake.close()));
 });
 
@@ -76,11 +62,6 @@ async function sent(profile?: OtlpProfile): Promise<string> {
   return intake.requests.map((request) => request.body).join('\n');
 }
 
-/** Reports an error; the link's own request does not matter here, so its failure is ignored. */
-function reportNext(options: NextErrorReporterOptions): void {
-  reportNextError(new Error('x'), undefined, undefined, { ...options, onError: () => undefined });
-}
-
 const PRIVATE = ['url.path', '/users/42', 'host.name', 'process.pid'];
 
 function expectMetadata(text: string): void {
@@ -91,24 +72,6 @@ function expectMetadata(text: string): void {
 function spanOf(record: SpanRecord, profile?: OtlpProfile) {
   const request = toOtlpTraces(record, profile === undefined ? {} : { profile });
   return request.resourceSpans[0].scopeSpans[0].spans[0];
-}
-
-function noKeyInEnvironment(): void {
-  vi.stubEnv(PHARN_KEY_VARIABLE, undefined);
-  vi.stubEnv(PHARN_PREVIEW_KEY_VARIABLE, undefined);
-}
-
-/** Creates a trace exporter now; each call then sends one batch and gives the span name it carried. */
-async function traceSender(): Promise<() => Promise<string | undefined>> {
-  const intake = await startIntake();
-  intakes.push(intake);
-  const exporter = createOtlpTraceExporter({ url: intake.url });
-  return async () => {
-    exporter.export(ROUTED);
-    await exporter.flush();
-    const body = JSON.parse(intake.requests.at(-1)?.body ?? '') as OtlpTracesRequest;
-    return body.resourceSpans[0].scopeSpans[0].spans[0]?.name;
-  };
 }
 
 function instanceIdOf(serviceInstanceId: string, profile: OtlpProfile): unknown {
@@ -173,13 +136,16 @@ describe('the default profile is unchanged', () => {
     expect(instanceIdOf(id, 'default')).toEqual({ stringValue: id });
   });
 
-  it('is what both exporters send with no key, or an empty one', async () => {
-    vi.stubEnv(PHARN_KEY_VARIABLE, '');
-    vi.stubEnv(PHARN_PREVIEW_KEY_VARIABLE, undefined);
-    const text = await sent();
-    for (const part of PRIVATE) expect(text).toContain(part);
-    expect(text).not.toContain('http.route');
-  });
+  // CORE-1928: before 0.10.0 this variable forced the metadata profile.
+  it.each([undefined, 'test-key'])(
+    'is what both exporters send, with an old key %s',
+    async (key) => {
+      vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', key);
+      const text = await sent();
+      for (const part of PRIVATE) expect(text).toContain(part);
+      expect(text).not.toContain('http.route');
+    },
+  );
 });
 
 describe('the metadata profile', () => {
@@ -325,67 +291,7 @@ describe('the metadata profile', () => {
     expectMetadata(await sent('metadata'));
   });
 
-  it.each([PHARN_KEY_VARIABLE, PHARN_PREVIEW_KEY_VARIABLE])(
-    'is forced by %s, with an endpoint that is not pharn.dev and the default profile asked for',
-    async (variable) => {
-      vi.stubEnv(variable, KEY);
-      expectMetadata(await sent());
-      expectMetadata(await sent('default'));
-    },
-  );
-
-  it('is forced by a key set after the exporter was created, and stays when it is deleted', async () => {
-    noKeyInEnvironment();
-    const send = await traceSender();
-    expect(await send()).toBe('GET /users/42');
-    vi.stubEnv(PHARN_KEY_VARIABLE, KEY);
-    expect(await send()).toBe('GET /users/:id');
-    vi.stubEnv(PHARN_KEY_VARIABLE, undefined);
-    expect(await send()).toBe('GET /users/:id');
-  });
-
-  it('is forced by a key deleted before the first batch', async () => {
-    noKeyInEnvironment();
-    vi.stubEnv(PHARN_KEY_VARIABLE, KEY);
-    const send = await traceSender();
-    vi.stubEnv(PHARN_KEY_VARIABLE, undefined);
-    expect(await send()).toBe('GET /users/:id');
-  });
-
-  it.each<[string, (url: string) => unknown]>([
-    ['createPharnExporter({ key })', (url) => createPharnExporter({ key: KEY, url }).close()],
-    ['reportNextError with key', (url) => reportNext({ key: KEY, url, env: {} })],
-    [
-      'reportNextError with previewKey',
-      (url) => reportNext({ previewKey: KEY, url, env: { VERCEL_ENV: 'preview' } }),
-    ],
-    [
-      'reportNextError with env',
-      (url) =>
-        reportNext({ env: { [PHARN_KEY_VARIABLE]: KEY, PHARN_NODE_DIAGNOSTICS_PHARN_URL: url } }),
-    ],
-  ])('is forced from the next batch on by %s', async (_name, giveKey) => {
-    noKeyInEnvironment();
-    const link = await startIntake();
-    intakes.push(link);
-    const send = await traceSender();
-    expect(await send()).toBe('GET /users/42');
-    await giveKey(link.url);
-    expect(await send()).toBe('GET /users/:id');
-  });
-
-  it.each([
-    ['https://pharn.dev/v1/traces', 'metadata'],
-    ['https://eu.pharn.dev/v1/traces', 'metadata'],
-    ['https://PHARN.dev./v1/traces', 'metadata'],
-    ['https://notpharn.dev/v1/traces', 'default'],
-    ['https://pharn.dev.example.com/v1/traces', 'default'],
-  ])('for the endpoint %s the profile is %s', (url, profile) => {
-    expect(resolveOtlpExporterOptions({ url }).profile).toBe(profile);
-  });
-
-  it('refuses an unknown profile everywhere, without quoting it, even with a key set', () => {
-    vi.stubEnv(PHARN_KEY_VARIABLE, KEY);
+  it('refuses an unknown profile everywhere, without quoting it', () => {
     const options = { url: 'http://127.0.0.1:1/', profile: 'meta-data' as OtlpProfile };
     for (const make of [
       () => createOtlpTraceExporter(options),

@@ -4,12 +4,10 @@ import {
   createOtlpTraceExporter,
   type OtlpExporterOptions,
 } from '../otel/index.js';
-import { isPharnHost } from '../shared/pharn-host.js';
-import { pharnKeySeen } from '../shared/pharn-key.js';
 import type { OtlpDestination } from './otlp-options.js';
 import type { LineWriter } from './report.js';
 
-/** Same as the pharn.dev link's, which closes next to it; well under SHUTDOWN_TIMEOUT_MS. */
+/** How long the last sends may take on shutdown; well under SHUTDOWN_TIMEOUT_MS. */
 const CLOSE_TIMEOUT_MS = 2000;
 
 export type OpenedOtlp = {
@@ -48,8 +46,6 @@ export function openOtlp(destination: OtlpDestination, write: LineWriter): Opene
   const options = {
     headers: { ...destination.headers },
     closeTimeoutMs: CLOSE_TIMEOUT_MS,
-    // Named here although the key forces it too: what leaves must not depend on one check.
-    ...(destination.kind === 'observatory' ? { profile: 'metadata' } : {}),
   } satisfies Omit<OtlpExporterOptions, 'url'>;
   const metrics = createOtlpMetricsExporter({
     ...options,
@@ -81,23 +77,7 @@ export function openOtlp(destination: OtlpDestination, write: LineWriter): Opene
   };
 }
 
-/** The start line that says where OTLP goes and whether it holds request data. */
-export function otlpLine({ kind, origin, source }: OtlpDestination): string {
-  const to = `sending OTLP metrics and traces to ${origin} (${source})`;
-  if (kind === 'observatory') {
-    return `${to}: metadata only, no request paths, host name or pid`;
-  }
-  // What forces the exporters' metadata profile: a key, asked again for each batch, or the host.
-  if (pharnKeySeen()) return `${to}: metadata only, because a pharn.dev key is set`;
-  if (isPharnHost(new URL(origin).hostname)) {
-    return `${to}: metadata only, because the endpoint is on pharn.dev`;
-  }
-  return `${to}, with request paths, the host name and the pid`;
-}
-
-/** The start line that names the variables the observatory opt-in leaves unused, if any. */
-export function otlpWarning({ overridden, source }: OtlpDestination): string | undefined {
-  if (overridden.length === 0) return undefined;
-  const ignored = `${overridden.join(' and ')} ${overridden.length === 1 ? 'is' : 'are'} ignored`;
-  return `warning: ${source} is on and OTLP goes to one destination: ${ignored}`;
+/** The start line that says where OTLP goes and that it holds request data. */
+export function otlpLine({ origin, source }: OtlpDestination): string {
+  return `sending OTLP metrics and traces to ${origin} (${source}), with request paths, the host name and the pid`;
 }

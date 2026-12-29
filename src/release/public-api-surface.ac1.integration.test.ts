@@ -5,7 +5,7 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { cliEnv, repoRoot } from '../../test/support.js';
 
-// AC-1: the built package's twelve subpaths load through `import` and `require`, none of them exposes a
+// AC-1: the built package's eleven subpaths load through `import` and `require`, none of them exposes a
 // removed wiring internal at runtime or in its declarations, and the supported names stay. The agent's
 // runtime exports are exactly AGENT_RUNTIME (CORE-363).
 
@@ -16,12 +16,11 @@ const SUBPATHS = [
   'dashboard',
   'plugin-runner',
   'otel',
-  'pharn',
   'express',
   'fastify',
-  'observatory',
   'hono',
   'nestjs',
+  'nextjs',
 ] as const;
 type Subpath = (typeof SUBPATHS)[number];
 const FORMATS = ['import', 'require'] as const;
@@ -58,6 +57,16 @@ const REMOVED_RUNTIME = [
   'DEFAULT_ALLOCATION_SITE_LIMIT',
   // CORE-367: the sink configuration path.
   'createSinks',
+  // CORE-1928: the link to a hosted service, and the frame mapper only it used.
+  'DEFAULT_PHARN_URL',
+  'buildPharnPayload',
+  'countRequest',
+  'createPharnContentExporter',
+  'createPharnExporter',
+  'createPharnSender',
+  'mapErrorFramesInProcess',
+  'reportError',
+  'wrapHandler',
 ];
 const REMOVED_TYPES = [
   'SpanExport',
@@ -84,6 +93,10 @@ const REMOVED_TYPES = [
   // CORE-367: the sink configuration types.
   'SinkConfig',
   'SinkInput',
+  // CORE-1928: the types of the link and of the frame mapper.
+  'InProcessFrameMapOptions',
+  'PharnExporter',
+  'PharnPayload',
 ];
 // The agent's runtime exports, exactly (sorted, code-unit order).
 const AGENT_RUNTIME = [
@@ -99,21 +112,6 @@ const AGENT_RUNTIME = [
   'sampleHeapSpaces',
   'takeHeapSnapshot',
 ];
-// The pharn.dev link's runtime exports, exactly (sorted, code-unit order). `reportNextError`
-// (CORE-548) is the in-process reporter: reachable without importing the agent entry.
-const PHARN_RUNTIME = [
-  'DEFAULT_PHARN_URL',
-  'buildPharnPayload',
-  'countRequest',
-  'createPharnContentExporter',
-  'createPharnExporter',
-  'createPharnSender',
-  'reportError',
-  'reportNextError',
-  'wrapHandler',
-];
-// The in-process observatory's (CORE-1126): loading it starts it, so there is only a way to stop it.
-const OBSERVATORY_RUNTIME = ['close'];
 const KEPT_COLLECTOR_RUNTIME = ['createCollector', 'createWindowStore', 'createNdjsonDecoder'];
 const KEPT_AGENT_TYPES = [
   'SpanRecord',
@@ -262,20 +260,11 @@ describe('the public API surface of the built package', () => {
         }
         const agent = probe.agent;
         const collector = probe.collector;
-        const pharn = probe.pharn;
-        const observatory = probe.observatory;
-        if (!agent.ok || !collector.ok || !pharn.ok || !observatory.ok)
-          throw new Error(`${format} agent, collector, pharn or observatory did not load`);
+        if (!agent.ok || !collector.ok)
+          throw new Error(`${format} agent or collector did not load`);
         expect(agent.keys, `${format} pharn-node-diagnostics/agent runtime exports`).toEqual(
           AGENT_RUNTIME,
         );
-        expect(pharn.keys, `${format} pharn-node-diagnostics/pharn runtime exports`).toEqual(
-          PHARN_RUNTIME,
-        );
-        expect(
-          observatory.keys,
-          `${format} pharn-node-diagnostics/observatory runtime exports`,
-        ).toEqual(OBSERVATORY_RUNTIME);
         expect(
           KEPT_COLLECTOR_RUNTIME.filter((name) => !collector.keys.includes(name)),
           `${format} pharn-node-diagnostics/collector lost`,

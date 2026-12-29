@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { createReadStream, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cleanup, cliEnv, repoRoot, tempDir, waitFor } from '../../test/support.js';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { startIntake, type Intake } from '../../test/intake.js';
+import { cleanup, cliEnv, repoRoot, tempDir } from '../../test/support.js';
 import { createCollector, createNdjsonDecoder } from '../collector/index.js';
 import type { CollectorListener } from '../collector/index.js';
 import {
@@ -14,18 +14,9 @@ import {
   type OtlpMetricsRequest,
   type OtlpTracesRequest,
 } from '../otel/index.js';
-import { schemaErrors, startIntake, type Intake } from '../pharn/fixtures/intake.js';
-import {
-  createPharnContentExporter,
-  createPharnExporter,
-  reportNextError,
-  type PharnPayload,
-  type PharnPayloadV2,
-} from '../pharn/index.js';
-import { SDK_NAME, SDK_VERSION } from '../shared/sdk.js';
 
 // CORE-1130: values planted in requests and errors of a real Express app under the built agent never
-// appear in a body the OTLP exporters (metadata profile) or the pharn.dev link send.
+// appear in a body the OTLP exporters send with the metadata profile.
 
 // Built at run time, so no secret scanner reads them as credentials.
 const TOKEN = ['ghp', 'aB3d'.repeat(9)].join('_');
@@ -34,13 +25,10 @@ const EMAIL = 'alice.marker@example.com';
 const PATH = '/srv/marker/customers.db';
 const PASSWORD = 'hunter2-marker';
 const MARKERS = { TOKEN, HEX, EMAIL, PATH, PASSWORD };
-const KEY = ['test', 'key', 'markers'].join('-');
 // Where the app sends requests of its own (CORE-1134). Unlike the markers above, these are not even in
 // the agent's file: it records no target unless PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS is set
 // (outbound-targets.integration.test.ts).
 const OUTBOUND = { HOST: 'outbound-host-marker.internal', PATH: '/outbound-path-marker' };
-
-type PharnModule = typeof import('../pharn/index.js');
 
 const APP = `
 import dns from 'node:dns';
@@ -172,17 +160,6 @@ function expectNoMarkers(text: string): void {
   }
 }
 
-/** The body fits its schema, and what only version 2 has holds nothing else of the app (CORE-1129). */
-function expectBodyOf(version: 1 | 2, body: PharnPayload | PharnPayloadV2): void {
-  expect(schemaErrors(body, version)).toEqual([]);
-  if (version === 1) return;
-  const { batchId, sdk, runtime } = body as PharnPayloadV2;
-  expect(batchId).toMatch(/^[0-9a-f]{32}$/);
-  expect(sdk).toEqual({ name: SDK_NAME, version: SDK_VERSION });
-  // The app of these tests runs this process's Node.js.
-  expect(runtime).toEqual({ name: 'node', version: process.versions.node });
-}
-
 beforeAll(() => {
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', APP], {
     cwd: repoRoot,
@@ -199,11 +176,6 @@ beforeAll(() => {
   expect(result.status, result.stderr).toBe(0);
 }, 60_000);
 afterEach(async () => {
-  vi.unstubAllEnvs();
-  // The mark a key leaves on the process (`src/shared/pharn-key.ts`).
-  Reflect.deleteProperty(globalThis, Symbol.for('pharn-node-diagnostics.pharnKey'));
-  // What the in-process reporter keeps, its one report per failure streak too (`src/pharn/in-process.ts`).
-  Reflect.deleteProperty(globalThis, Symbol.for('pharn-node-diagnostics.pharn.inProcess'));
   await Promise.all(intakes.splice(0).map((started) => started.close()));
 });
 afterAll(cleanup, 60_000);
@@ -239,8 +211,6 @@ describe('planted secrets, emails, tokens and paths', () => {
   });
 
   it('reach a backend on the default profile, so the checks below can fail', async () => {
-    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', '');
-    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY', '');
     const traces = await intake();
     const metrics = await intake();
     const trace = createOtlpTraceExporter({ url: traces.url });
@@ -254,13 +224,13 @@ describe('planted secrets, emails, tokens and paths', () => {
     expect(bodies(metrics)).toContain('host.name');
   });
 
-  it('are in no OTLP body when a pharn.dev key is set, and no other attribute appears', async () => {
-    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', KEY);
+  it('are in no OTLP body with the metadata profile, and no other attribute appears', async () => {
+    const profile = 'metadata';
     const traces = await intake();
     const metrics = await intake();
-    const trace = createOtlpTraceExporter({ url: traces.url });
+    const trace = createOtlpTraceExporter({ url: traces.url, profile });
     const serviceInstanceId = `${hostname()}-${String(process.pid)}`;
-    const metric = createOtlpMetricsExporter({ url: metrics.url, serviceInstanceId });
+    const metric = createOtlpMetricsExporter({ url: metrics.url, profile, serviceInstanceId });
     await replay(trace.listener, metric.listener);
     await Promise.all([trace.close(), metric.close()]);
 
@@ -291,104 +261,4 @@ describe('planted secrets, emails, tokens and paths', () => {
       ]);
     }
   });
-
-  it('are in no OTLP body when only the CommonJS copy of the package was given a key', async () => {
-    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_KEY', '');
-    vi.stubEnv('PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY', '');
-    const traces = await intake();
-    const trace = createOtlpTraceExporter({ url: traces.url });
-    const built = createRequire(import.meta.url)('pharn-node-diagnostics/pharn') as PharnModule;
-    built.createPharnSender({ key: KEY });
-    await replay(trace.listener);
-    await trace.close();
-    expect(trace.exportedItems).toBe(REQUESTS + OUTGOING);
-    expectNoMarkers(bodies(traces));
-  });
-
-  it.each([1, 2] as const)(
-    'are in no body of the pharn.dev link with schema version %i, which still sends what it can',
-    async (version) => {
-      const errors = await intake();
-      const link = createPharnExporter({ key: KEY, url: errors.url, schemaVersion: version });
-      await replay(link.listener);
-      await link.close();
-      expect(errors.requests).toHaveLength(1);
-      expectNoMarkers(bodies(errors));
-      const payload = JSON.parse(bodies(errors)) as PharnPayload;
-      expectBodyOf(version, payload);
-      expect(payload.traffic).toEqual([{ requests: REQUESTS, dropped: 0 }]);
-      // An error whose class name cannot be sent is counted, the others arrive.
-      expect(link.dropped).toBe(CLASS_ERRORS);
-      expect(link.sent).toBe(OTHER_ERRORS);
-      expect(payload.groups.every((group) => group.class === 'Error' && !('code' in group))).toBe(
-        true,
-      );
-    },
-  );
-
-  it('are in no body of the redacted error messages, linked to the same error groups (CORE-1136)', async () => {
-    const errors = await intake();
-    const content = await intake();
-    const link = createPharnExporter({ key: KEY, url: errors.url });
-    const messages = createPharnContentExporter({ key: KEY, url: content.url });
-    await replay(link.listener, messages.listener);
-    await Promise.all([link.close(), messages.close()]);
-    expect(content.requests).toHaveLength(1);
-    expectNoMarkers(bodies(content));
-
-    type Attributes = { key: string; value: { stringValue: string } }[];
-    const { resourceLogs } = JSON.parse(bodies(content)) as {
-      resourceLogs: {
-        resource: { attributes: Attributes };
-        scopeLogs: { logRecords: { attributes: Attributes }[] }[];
-      }[];
-    };
-    const records = resourceLogs.flatMap(({ scopeLogs }) =>
-      scopeLogs.flatMap(({ logRecords }) => logRecords),
-    );
-    // The app names no commit.
-    expect(resourceLogs.flatMap(({ resource }) => resource.attributes)).toEqual([]);
-    for (const { attributes } of records) {
-      expect(attributes.map(({ key }) => key)).toEqual([
-        'exception.type',
-        'exception.message',
-        'pharn_node_diagnostics.error.signature',
-      ]);
-    }
-    const { groups } = JSON.parse(bodies(errors)) as PharnPayload;
-    expect(new Set(records.map(({ attributes }) => attributes[2]?.value.stringValue))).toEqual(
-      new Set(groups.map(({ signature }) => signature)),
-    );
-    expect(messages.sent).toBe(records.length);
-    // An error whose class name cannot be sent has no group, so its message is not sent either.
-    expect(messages.dropped).toBe(CLASS_ERRORS);
-  });
-
-  it.each([1, 2] as const)(
-    'are in no body or warning of the in-process reporter for Next.js with schema version %i',
-    async (version) => {
-      const errors = await intake();
-      const warnings: string[] = [];
-      const report = (error: unknown): void =>
-        reportNextError(error, { path: PATH, headers: { cookie: PASSWORD } }, undefined, {
-          env: {
-            PHARN_NODE_DIAGNOSTICS_PHARN_KEY: KEY,
-            PHARN_NODE_DIAGNOSTICS_PHARN_URL: errors.url,
-            PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION: String(version),
-          },
-          onError: ({ message }) => warnings.push(message),
-        });
-      report(new ({ [TOKEN]: class extends Error {} }[TOKEN] as ErrorConstructor)(EMAIL));
-      const named = {
-        [TOKEN]: () => Object.assign(new Error(`${PASSWORD} ${EMAIL}`), { code: HEX }),
-      };
-      report(named[TOKEN]?.());
-      await waitFor(() => errors.requests.length > 0, 10_000, 'one request');
-      expect(errors.requests).toHaveLength(1);
-      expectNoMarkers(bodies(errors));
-      expectBodyOf(version, JSON.parse(bodies(errors)) as PharnPayload | PharnPayloadV2);
-      expect(warnings).toHaveLength(1);
-      expectNoMarkers(warnings.join());
-    },
-  );
 });

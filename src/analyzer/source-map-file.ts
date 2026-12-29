@@ -1,7 +1,6 @@
-// Reading a built file's source map and mapping one position through it: the symbolization worker
-// (workers/symbolize.worker.ts) and the in-process error frame mapper (error-frames-in-process.ts)
-// both use these. Node core only; erasable TypeScript only (Node type stripping loads this source
-// for the worker under vitest).
+// Reading a built file's source map and mapping one position through it, for the symbolization worker
+// (workers/symbolize.worker.ts). Node core only; erasable TypeScript only (Node type stripping loads
+// this source for the worker under vitest).
 //
 // Every read is capped at `maxFileBytes`, and when the caller names `roots` every file read (built
 // file and source map) must resolve, through realpath, inside one of them. Parse failures carry
@@ -25,7 +24,7 @@ export type MapReadLimits = {
 export type LoadedMap =
   | { kind: 'none' }
   | { kind: 'malformed'; reason: string }
-  | { kind: 'map'; map: SourceMap; sourceRoot: string; baseUrl: string; mappingBytes: number };
+  | { kind: 'map'; map: SourceMap; sourceRoot: string; baseUrl: string };
 
 /** A position in a source file: its URL (resolved against the map), 1-based line and column. */
 export type SourcePosition = { url: string; line: number; column: number };
@@ -197,7 +196,7 @@ function buildMap(text: string, baseUrl: string): LoadedMap {
   for (const part of parts) delete (part as { sourcesContent?: unknown }).sourcesContent;
   try {
     const map = new SourceMap(parsed as ConstructorParameters<typeof SourceMap>[0]);
-    return { kind: 'map', map, sourceRoot, baseUrl, mappingBytes };
+    return { kind: 'map', map, sourceRoot, baseUrl };
   } catch {
     return { kind: 'malformed', reason: 'source map could not be decoded' };
   }

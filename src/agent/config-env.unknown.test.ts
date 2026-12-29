@@ -67,7 +67,7 @@ describe('agent config — unknown PHARN_NODE_DIAGNOSTICS_* variables (F-09)', (
     ]);
   });
 
-  it("ignores the CLI's PHARN_NODE_DIAGNOSTICS_TOKEN, PHARN_NODE_DIAGNOSTICS_DEBUG, PHARN_NODE_DIAGNOSTICS_REPO_ROOT, PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR, PHARN_NODE_DIAGNOSTICS_PHARN_* and PHARN_NODE_DIAGNOSTICS_OBSERVATORY* silently", async () => {
+  it("ignores the CLI's PHARN_NODE_DIAGNOSTICS_TOKEN, PHARN_NODE_DIAGNOSTICS_DEBUG, PHARN_NODE_DIAGNOSTICS_REPO_ROOT and PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR silently", async () => {
     const cwd = await makeTempDir();
     const warnings: string[] = [];
     const config = await loadAgentConfig(
@@ -77,13 +77,6 @@ describe('agent config — unknown PHARN_NODE_DIAGNOSTICS_* variables (F-09)', (
         PHARN_NODE_DIAGNOSTICS_DEBUG: '1',
         PHARN_NODE_DIAGNOSTICS_REPO_ROOT: '/app',
         PHARN_NODE_DIAGNOSTICS_REPO_SUBDIR: 'apps/web',
-        PHARN_NODE_DIAGNOSTICS_PHARN_KEY: 'test-key',
-        PHARN_NODE_DIAGNOSTICS_PHARN_URL: 'http://127.0.0.1:9/',
-        PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION: '2',
-        PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES: '1',
-        PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL: 'http://127.0.0.1:9/',
-        PHARN_NODE_DIAGNOSTICS_OBSERVATORY: '1',
-        PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL: 'http://127.0.0.1:9/',
         PHARN_NODE_DIAGNOSTICS_FOO: '1',
       },
       { onWarning: (message) => warnings.push(message) },
@@ -91,6 +84,20 @@ describe('agent config — unknown PHARN_NODE_DIAGNOSTICS_* variables (F-09)', (
     expect(config).toEqual(defaultAgentConfig);
     expect(warnings).toEqual([
       `ignoring unknown environment variable PHARN_NODE_DIAGNOSTICS_FOO; valid names: ${VALID_NAMES}`,
+    ]);
+  });
+
+  it('names a removed link variable (CORE-1928) as unknown, never its value', async () => {
+    const cwd = await makeTempDir();
+    const warnings: string[] = [];
+    const config = await loadAgentConfig(
+      cwd,
+      { PHARN_NODE_DIAGNOSTICS_PHARN_KEY: 'test-key' },
+      { onWarning: (message) => warnings.push(message) },
+    );
+    expect(config).toEqual(defaultAgentConfig);
+    expect(warnings).toEqual([
+      `ignoring unknown environment variable PHARN_NODE_DIAGNOSTICS_PHARN_KEY; valid names: ${VALID_NAMES}`,
     ]);
   });
 

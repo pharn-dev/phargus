@@ -6,17 +6,15 @@ Pharn Node Diagnostics runs **inside** the Node.js process it observes, and its 
 security part of the product, not an afterthought. We welcome coordinated disclosure of any vulnerability in this
 repository.
 
-> **Status:** Published on npm (0.1.0 was the first release; see `CHANGELOG.md`). Roadmap steps S0
-> to S7 are implemented on `main`. Reports against `main` and the latest release are welcome and
-> are handled according to this policy.
+> **Status:** Published on npm (0.1.0 was the first release; see `CHANGELOG.md`). Reports
+> against `main` and the latest release are welcome and are handled according to this policy.
 
 ## What Pharn Node Diagnostics is, and its security surface
 
-Pharn Node Diagnostics is a single npm package with twelve subpath exports (`pharn-node-diagnostics/agent`, `pharn-node-diagnostics/collector`,
+Pharn Node Diagnostics is a single npm package with eleven subpath exports (`pharn-node-diagnostics/agent`, `pharn-node-diagnostics/collector`,
 `pharn-node-diagnostics/analyzer`, `pharn-node-diagnostics/dashboard`, `pharn-node-diagnostics/plugin-runner`, `pharn-node-diagnostics/otel`,
-`pharn-node-diagnostics/pharn`, `pharn-node-diagnostics/express`, `pharn-node-diagnostics/fastify`,
-`pharn-node-diagnostics/observatory`,
-`pharn-node-diagnostics/hono`, `pharn-node-diagnostics/nestjs`). Its security-relevant
+`pharn-node-diagnostics/express`, `pharn-node-diagnostics/fastify`, `pharn-node-diagnostics/hono`,
+`pharn-node-diagnostics/nestjs`, `pharn-node-diagnostics/nextjs`). Its security-relevant
 surface is:
 
 - **The dashboard and SSE endpoint** — an HTTP server in whichever process you start it in (the
@@ -31,7 +29,8 @@ surface is:
 - **The analyzer** — heap-snapshot and stack-trace parsing in Worker Threads. Both are untrusted
   structured input.
 - **Persistence and export** — the opt-in on-disk store, alert webhooks, and the opt-in
-  OpenTelemetry adapter.
+  OpenTelemetry adapter. The package has no remote address of its own: data leaves only for one you
+  configure.
 - **Release integrity** — the supply chain of what you install. The agent (`src/agent`) has **zero**
   runtime dependencies by design, which also keeps its supply-chain exposure to Node core.
 

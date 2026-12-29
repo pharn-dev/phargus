@@ -7,6 +7,63 @@ All notable changes to Pharn Node Diagnostics are recorded here. The format foll
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-29
+
+Pharn Node Diagnostics is a local tool only (CORE-1928). The opt-in link to pharn.dev and the client for
+pharn-observatory are deleted, not turned off: neither had a server a user could reach. The package holds
+no remote address any more. It connects only to one you name, an OTLP endpoint or an alert webhook, and
+the OTLP export works as before.
+
+If you set none of the variables listed under Removed and use none of the names there, nothing changes for
+you. Version 0.9.0 was not published to npm: 0.10.0 is the first release under the name
+`pharn-node-diagnostics`, and upgrading from 0.4.0 also brings the changes of every version in between.
+
+### Added
+
+- `pharn-node-diagnostics/nextjs`: `reportNextError(error, request?, context?)` for Next.js's
+  `onRequestError`. It records the error and the route template (`/blog/[slug]`) as the function of the same
+  name in `pharn-node-diagnostics/pharn` did next to an agent, and sends nothing. It has no options.
+- `pharn-node-diagnostics serve` prints one warning at start when a variable listed under Removed is still
+  set. It names the variable, never its value.
+
+### Changed
+
+- **Breaking, check this if you had a pharn.dev key set:** with `PHARN_NODE_DIAGNOSTICS_PHARN_KEY` or
+  `PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY` in the environment, `serve --otlp-endpoint` and every exporter of
+  `pharn-node-diagnostics/otel` used to leave out request paths, the host name and the pid. They now send
+  them, as they always did without a key. In code, pass `profile: 'metadata'` to leave them out; `serve` has
+  no option for it. The start line on stderr names the destination and says what is sent.
+- **Breaking:** with `PHARN_NODE_DIAGNOSTICS_OBSERVATORY=1`, `OTEL_EXPORTER_OTLP_ENDPOINT` and
+  `OTEL_EXPORTER_OTLP_HEADERS` used to be ignored. They are now used.
+- An OTLP exporter for an endpoint on pharn.dev no longer gets the metadata profile and gzip by itself. The
+  options `profile` and `compression`, and `OTEL_EXPORTER_OTLP_COMPRESSION`, work as before.
+- The agent warns about a variable listed under Removed as it does about any unknown
+  `PHARN_NODE_DIAGNOSTICS_*` name, one line each on stderr, and runs on.
+- The agent skills in `.agents/skills` target 0.10.x.
+
+### Removed
+
+- **Breaking:** the export `pharn-node-diagnostics/pharn`, with `createPharnExporter`,
+  `createPharnContentExporter`, `createPharnSender`, `buildPharnPayload`, `DEFAULT_PHARN_URL`, `reportError`,
+  `wrapHandler`, `countRequest` and their types. `reportNextError` moved, see Added. Reporting from a
+  serverless function is gone with it: nothing reads the agent's output there.
+- **Breaking:** the export `pharn-node-diagnostics/observatory`, with `close`. Load
+  `pharn-node-diagnostics/agent` and pipe the app into `pharn-node-diagnostics serve` instead.
+- **Breaking:** from `pharn-node-diagnostics/analyzer`: `mapErrorFramesInProcess`,
+  `DEFAULT_MAX_IN_PROCESS_MAP_BYTES` and the type `InProcessFrameMapOptions`. `serve --repo-root` and
+  `createErrorFrameSymbolizer` still map frames, and `addNextServerSourceMapsToTraces` stays.
+- **Breaking:** the option `--otlp-observatory` of `serve`. It is now an unknown option (exit code 2).
+- **Breaking:** the variables `PHARN_NODE_DIAGNOSTICS_PHARN_KEY`, `PHARN_NODE_DIAGNOSTICS_PHARN_PREVIEW_KEY`,
+  `PHARN_NODE_DIAGNOSTICS_PHARN_URL`, `PHARN_NODE_DIAGNOSTICS_PHARN_SCHEMA_VERSION`,
+  `PHARN_NODE_DIAGNOSTICS_PHARN_MESSAGES`, `PHARN_NODE_DIAGNOSTICS_PHARN_CONTENT_URL`,
+  `PHARN_NODE_DIAGNOSTICS_OBSERVATORY` and `PHARN_NODE_DIAGNOSTICS_OBSERVATORY_URL`.
+- **Breaking:** the `pharn` option of `createDashboardServer`, the `pharn` event of the dashboard's `/events`
+  stream and the line it showed on the page.
+- **Breaking:** the counters `pharn.dropped`, `pharn.messagesSent` and `pharn.messagesDropped` on the
+  `counts:` line of `serve`.
+- **Breaking:** the payload schemas `docs/schema/production-errors.v1.json` and `production-errors.v2.json`,
+  which shipped in the package.
+
 ## [0.9.0] - 2026-12-29
 
 The project is renamed from Phargus to **Pharn Node Diagnostics**. Nothing else changes: every feature,

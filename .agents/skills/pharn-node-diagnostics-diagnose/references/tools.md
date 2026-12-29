@@ -70,8 +70,8 @@ resolving a relative name against the application directory. The .pharn-node-dia
 are capture locations, not result destinations.
 An inconclusive comparison is a valid result, not a command failure.
 
-Doctor lists script names, all seven subpath exports (agent, collector, analyzer,
-dashboard, plugin-runner, otel, pharn) and the known agent configuration fields, without
+Doctor lists script names, the six subpath exports the tools use (agent, collector, analyzer,
+dashboard, plugin-runner, otel) and the known agent configuration fields, without
 echoing inline script credentials or arbitrary config values. application.type is module or
 commonjs; from pharn-node-diagnostics.config.json it reports output as a string, outputMaxBytes as a
 non-negative integer, intervalMs and queueBound as positive integers, spanBuffer as an

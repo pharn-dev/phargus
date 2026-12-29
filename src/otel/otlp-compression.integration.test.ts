@@ -4,11 +4,10 @@ import type { AddressInfo } from 'node:net';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AggregatedWindow, SpanRecord } from '../collector/index.js';
-import { PHARN_KEY_VARIABLE, PHARN_PREVIEW_KEY_VARIABLE } from '../shared/pharn-key.js';
 import { resolveOtlpExporterOptions, type OtlpExporterOptions } from './otlp-exporter-options.js';
 import { createOtlpMetricsExporter, createOtlpTraceExporter } from './index.js';
 
-// CORE-1131: OTLP bodies go gzipped when asked for, and to pharn.dev by default.
+// CORE-1131: OTLP bodies go gzipped when asked for.
 
 const VARIABLE = 'OTEL_EXPORTER_OTLP_COMPRESSION';
 
@@ -63,20 +62,14 @@ async function endpoint(...statuses: number[]): Promise<Endpoint> {
   return started;
 }
 
-/** Where the process is marked as having a key (`src/shared/pharn-key.ts`). */
-const KEY_MARK = Symbol.for('pharn-node-diagnostics.pharnKey');
-
 beforeEach(() => {
-  for (const name of [VARIABLE, PHARN_KEY_VARIABLE, PHARN_PREVIEW_KEY_VARIABLE]) {
-    vi.stubEnv(name, undefined);
-  }
+  vi.stubEnv(VARIABLE, undefined);
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   zlib.calls = 0;
   zlib.replacement = undefined;
-  Reflect.deleteProperty(globalThis, KEY_MARK);
   await Promise.all(endpoints.splice(0).map((started) => started.stop()));
 });
 
@@ -283,47 +276,40 @@ describe('a batch that cannot be compressed', () => {
 });
 
 describe('which compression an exporter uses', () => {
-  const PHARN = 'https://pharn.dev/v1/traces';
-  const OTHER = 'https://otel.example.com/v1/traces';
+  const URL = 'https://otel.example.com/v1/traces';
 
-  it.each<[string, string | undefined, 'gzip' | 'none' | undefined, 'gzip' | 'none']>([
-    [PHARN, undefined, undefined, 'gzip'],
-    ['https://eu.pharn.dev/v1/traces', undefined, undefined, 'gzip'],
-    [OTHER, undefined, undefined, 'none'],
-    [OTHER, 'gzip', undefined, 'gzip'],
-    [OTHER, 'GZIP', undefined, 'gzip'],
-    [PHARN, 'none', undefined, 'none'],
-    [PHARN, '', undefined, 'gzip'],
-    [OTHER, 'none', 'gzip', 'gzip'],
-    [OTHER, 'gzip', 'none', 'none'],
-    [PHARN, undefined, 'none', 'none'],
-  ])('%s with the variable %s and the option %s: %s', (url, variable, option, expected) => {
+  it.each<[string | undefined, 'gzip' | 'none' | undefined, 'gzip' | 'none']>([
+    [undefined, undefined, 'none'],
+    ['', undefined, 'none'],
+    ['gzip', undefined, 'gzip'],
+    ['GZIP', undefined, 'gzip'],
+    ['none', undefined, 'none'],
+    [undefined, 'gzip', 'gzip'],
+    [undefined, 'none', 'none'],
+    ['none', 'gzip', 'gzip'],
+    ['gzip', 'none', 'none'],
+  ])('with the variable %s and the option %s: %s', (variable, option, expected) => {
     vi.stubEnv(VARIABLE, variable);
-    const options = option === undefined ? { url } : { url, compression: option };
+    const options = option === undefined ? { url: URL } : { url: URL, compression: option };
     expect(resolveOtlpExporterOptions(options).target.compression).toBe(expected);
-  });
-
-  it('is not changed by a pharn.dev key: another host still gets plain JSON', () => {
-    vi.stubEnv(PHARN_KEY_VARIABLE, ['test', 'key', 'gzip'].join('-'));
-    expect(resolveOtlpExporterOptions({ url: OTHER }).target.compression).toBe('none');
   });
 
   it('ignores a variable it does not know with one warning that does not quote it', () => {
     const emitWarning = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
     vi.stubEnv(VARIABLE, 'zstd-value');
-    expect(resolveOtlpExporterOptions({ url: OTHER }).target.compression).toBe('none');
+    expect(resolveOtlpExporterOptions({ url: URL }).target.compression).toBe('none');
     expect(emitWarning.mock.calls).toEqual([
       [`${VARIABLE} is ignored: it must be 'gzip' or 'none'`],
     ]);
   });
 
   it('refuses an unknown option and a content-encoding header, quoting neither', () => {
-    const unknown = { url: OTHER, compression: 'br' } as unknown as OtlpExporterOptions;
+    const unknown = { url: URL, compression: 'br' } as unknown as OtlpExporterOptions;
     expect(() => createOtlpTraceExporter(unknown)).toThrow(
       new TypeError("compression must be 'gzip' or 'none'"),
     );
     const headers = { 'Content-Encoding': 'br' };
-    expect(() => createOtlpTraceExporter({ url: OTHER, headers })).toThrow(
+    expect(() => createOtlpTraceExporter({ url: URL, headers })).toThrow(
       new TypeError(
         'OTLP exporter: header content-encoding is reserved; use the compression option',
       ),

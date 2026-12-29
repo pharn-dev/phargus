@@ -1,5 +1,8 @@
 # 0003 — Pharn Node Diagnostics is the Node.js client of pharn-observatory
 
+> **Dropped.** The target was dropped on 2026-12-28 and the code was removed in 0.10.0 (CORE-1928). This
+> record stays as history.
+
 > **Status: decided, partly built** (CORE-1125, 2026-12-14; epic OB4 CORE-858). The owner confirmed it
 > on 2026-12-14. pharn-observatory is the pharn.dev product that watches production around each pull
 > request (pharn-app `docs/product/DECISIONS.md`, 2026-12-14, D7). The tasks that build it on this
