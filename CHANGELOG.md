@@ -20,6 +20,10 @@ All notable changes to Pharn Node Diagnostics are recorded here. The format foll
   stream and keeps its spans. In 0.10.x it skips that process's samples and spans and uses its errors and
   headers. The text now says so.
 
+- The skills' `collect` helper lets a span choose the process it follows, as the collector does. When a
+  span of another process came first, it reported sample spacing and loss counters for a process the
+  collector had skipped.
+
 ### Removed
 
 - The `pharn-guard-*` skills that were vendored in `.agents/skills`. The Pharn Guard check in CI is

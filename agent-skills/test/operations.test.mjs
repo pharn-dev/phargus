@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { collect, readWindows, replayRules, tail } from '../runtime/operations.mjs';
 import { quality, lines, spacingTracker, collectorAccepts } from '../runtime/records.mjs';
-import { window, sample, header, errorRecord, ndjson } from './fixtures.mjs';
+import { window, sample, span, header, errorRecord, ndjson } from './fixtures.mjs';
 
 test('collect rejects bad --alerts and --sinks before resolving Pharn Node Diagnostics or arming a timer', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-ops-'));
@@ -527,6 +527,31 @@ test('a record the collector rejects never picks the process collect follows', a
     const result = await collect({ project, file, durationMs: 50, intervalMs: 5000 });
     assert.equal(result.quality.gaps, 0);
     assert.equal(result.sampling.observedIntervalMs, 5000);
+  } finally {
+    process.stderr.write = write;
+    await rm(project, { recursive: true, force: true });
+  }
+});
+
+test('a span picks the process collect follows, as it does in the collector', async () => {
+  const project = await fakeProject();
+  const write = process.stderr.write;
+  process.stderr.write = () => true;
+  try {
+    const file = join(project, 'raw.ndjson');
+    // The span of pid 99 comes first, so the collector follows 99 and skips the samples of 1234.
+    await writeFile(
+      file,
+      ndjson([
+        span(4000, 1_000_000, { pid: 99 }),
+        ...[5000, 10_000, 15_000].map((at) => sample(at, { pid: 1234 })),
+      ]),
+    );
+    const result = await collect({ project, file, durationMs: 50, intervalMs: 5000 });
+    // Nothing of pid 1234 is judged: no spacing was observed and its loss counters stay unknown.
+    assert.equal(result.sampling.observedIntervalMs, null);
+    assert.equal(result.quality.loss.known, false);
+    assert.equal(result.quality.gaps, 0);
   } finally {
     process.stderr.write = write;
     await rm(project, { recursive: true, force: true });

@@ -698,6 +698,33 @@ test('a restart appending to the file is reported by collect and refused by rule
   );
 });
 
+test('a span that comes first picks the process: collect judges what the collector used', async () => {
+  const base = past();
+  const first = {
+    type: 'span',
+    pid: 2,
+    traceId: 'a'.repeat(32),
+    spanId: 'b'.repeat(16),
+    name: 'GET /x',
+    method: 'GET',
+    path: '/x',
+    statusCode: 200,
+    startTimeMs: base,
+    durationNs: 1_000_000,
+  };
+  /** @type {unknown[]} */ const records = [first];
+  for (let i = 1; i <= 5; i += 1) records.push(sample(base + i * 1000, { pid: 1 }));
+  const file = join(scratch, 'span-first.ndjson');
+  await writeFile(file, ndjson(records));
+  const collected = await collect({ project, file, durationMs: 200, port: 0 });
+  // The collector follows pid 2 and skips the five samples of pid 1, so there is no window, and
+  // the helper reports no spacing and no loss counters taken from pid 1.
+  assert.deepEqual(collected.ignoredRecords, { 'other-process': 5, malformed: 0, foreign: 0 });
+  assert.equal(collected.windows, 0);
+  assert.equal(collected.sampling.observedIntervalMs, null);
+  assert.equal(collected.quality.loss.known, false);
+});
+
 test('real 0.3.1 PHARN_NODE_DIAGNOSTICS_COMMIT header, captureError and webhook sink work end to end', async () => {
   const file = join(scratch, 'agent-commit-error.ndjson');
   const app = join(project, 'app-error.mjs');

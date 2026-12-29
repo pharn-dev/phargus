@@ -40,7 +40,7 @@ function unknown(found: Map<string, string[]>, known: ReadonlySet<string>): stri
 }
 
 const OPTION = /(?<![\w-])(--[a-z][a-z0-9-]*)/g;
-const VARIABLE = /\b(PHARN_NODE_DIAGNOSTICS_[A-Z][A-Z_]*)\b/g;
+const VARIABLE = /\b(PHARN_NODE_DIAGNOSTICS_[A-Z0-9_]+)\b/g;
 const SUBPATH = /(?<![\w./@-])pharn-node-diagnostics\/([a-z][a-z-]*)/g;
 
 /** Options of `node` and `git clone` that the setup recipes use. They are not ours to check. */
@@ -69,26 +69,75 @@ const helperOptions = new Set(
 );
 const options = new Set([...serveOptions, ...helperOptions, ...OTHER_TOOLS]);
 
+/** What follows a command on its line, up to the end of the code span or the next command in a pipe. */
+const SERVE_COMMAND = /pharn-node-diagnostics serve\b([^`|\n]*)/g;
+const HELPER_COMMAND = /pharn-node-diagnostics\.mjs\b([^`|\n]*)/g;
+
+/** The options written after a command, with the files that hold them. */
+function optionsAfter(command: RegExp, sources = texts): Map<string, string[]> {
+  const tails = sources.flatMap(({ path, text }) =>
+    [...text.matchAll(command)].map((match) => ({ path, text: match[1] ?? '' })),
+  );
+  return named(OPTION, tails);
+}
+
 const manifest = JSON.parse(read('package.json')) as {
   exports: Record<string, { import?: { types: string } }>;
 };
 const subpaths = new Set(Object.keys(manifest.exports).map((key) => key.replace(/^\.\//, '')));
 
-/** The declarations of a subpath's entry point, with those it re-exports with `export *`. */
-function declarations(file: string): string {
+/**
+ * The values a declaration file exports: functions, classes and constants, by the name an importer
+ * uses. Types are left out, and so is every name that is only mentioned (a comment, an option).
+ */
+function exportedValues(file: string): Set<string> {
   const text = read(file);
-  const more = [...text.matchAll(/^export \* from '(\.[^']+)\.js';$/gm)].map((match) =>
-    declarations(join(dirname(file), `${match[1] ?? ''}.d.ts`)),
-  );
-  return [text, ...more].join('\n');
+  const names = new Set<string>();
+  for (const match of text.matchAll(
+    /^export declare (?:abstract )?(?:function|const|let|var|class|enum) ([A-Za-z_$][\w$]*)/gm,
+  )) {
+    names.add(match[1] ?? '');
+  }
+  for (const match of text.matchAll(/^export \{([^}]*)\}/gm)) {
+    for (const item of (match[1] ?? '').split(',')) {
+      const name = item.trim();
+      if (name === '' || name.startsWith('type ')) continue;
+      names.add(name.split(/\s+as\s+/).at(-1) ?? '');
+    }
+  }
+  for (const match of text.matchAll(/^export \* from '(\.[^']+)\.js';$/gm)) {
+    for (const name of exportedValues(join(dirname(file), `${match[1] ?? ''}.d.ts`))) {
+      names.add(name);
+    }
+  }
+  return names;
 }
 
-/** The package's variables: every `PHARN_NODE_DIAGNOSTICS_*` name in the sources, tests left out. */
-function sourceVariables(): Set<string> {
-  const files = readdirSync(join(repoRoot, 'src'), { recursive: true, encoding: 'utf8' }).filter(
-    (file) => file.endsWith('.ts') && !file.endsWith('.test.ts'),
-  );
-  return new Set(files.flatMap((file) => read(join('src', file)).match(VARIABLE) ?? []));
+/** The values each subpath exports, by subpath. */
+const exported = new Map(
+  Object.entries(manifest.exports)
+    .filter(([, target]) => target.import !== undefined)
+    .map(([key, target]) => [key.replace(/^\.\//, ''), exportedValues(target.import?.types ?? '')]),
+);
+
+/** A name shaped like one of the package's functions, wherever a text uses it. */
+const API_NAME =
+  /\b((?:create|summarize|diff|load|run|take|sample|capture|validate|group|add|report|current|to)[A-Z][A-Za-z]*|errorSignature|requestMiddleware|errorMiddleware|errorHandler|exceptionFilter)\b/g;
+
+/**
+ * The variables the package reads: the agent's (its map, the config file one and the commit one) and
+ * those `pharn-node-diagnostics serve --help` names. Not every such name in the sources: error codes
+ * have the same prefix, and so do the variables 0.10.0 removed and still warns about.
+ */
+function packageVariables(): Set<string> {
+  const config = read('src/agent/config.ts');
+  const map = /const VARIABLES: [^=]*= \{([^}]*)\}/.exec(config)?.[1] ?? '';
+  const single = [
+    /const CONFIG_FILE_VARIABLE = '([A-Z0-9_]+)'/.exec(config)?.[1],
+    /export const COMMIT_VARIABLE = '([A-Z0-9_]+)'/.exec(read('src/agent/commit.ts'))?.[1],
+  ].filter((name) => name !== undefined);
+  const help = execFileSync(process.execPath, [BIN, '--help'], { encoding: 'utf8' });
+  return new Set([...(map.match(VARIABLE) ?? []), ...single, ...(help.match(VARIABLE) ?? [])]);
 }
 
 describe('nothing points at the repository the skills came from (CORE-1923)', () => {
@@ -119,6 +168,18 @@ describe('the skills name only what this version has (CORE-1923)', () => {
     expect(serveOptions).toContain('--rules');
     expect(helperOptions).toContain('--token-env');
     expect(helperOptions).toContain('--project');
+    expect(helperOptions).not.toContain('--persist');
+    expect(serveOptions).not.toContain('--project');
+    const variables = packageVariables();
+    for (const name of ['INTERVAL_MS', 'CONFIG', 'COMMIT', 'TOKEN', 'PERSIST']) {
+      expect(variables).toContain(`PHARN_NODE_DIAGNOSTICS_${name}`);
+    }
+    // An error code and a variable 0.10.0 removed: both are in the sources, neither is read.
+    expect(variables).not.toContain('PHARN_NODE_DIAGNOSTICS_RULE_TIMEOUT');
+    expect(variables).not.toContain('PHARN_NODE_DIAGNOSTICS_PHARN_KEY');
+    expect(exported.get('collector')).toContain('createCollector');
+    expect(exported.get('collector')).not.toContain('CollectorOptions');
+    expect([...exported.keys()]).toEqual(expect.arrayContaining(['otel', 'express', 'nestjs']));
   });
 
   it('every option is one of `pharn-node-diagnostics serve`, of the helper, or of node and git', () => {
@@ -127,10 +188,19 @@ describe('the skills name only what this version has (CORE-1923)', () => {
     expect(unknown(found, options)).toEqual([]);
   });
 
+  it('an option written after `serve` is one of serve, and after the helper one of the helper', () => {
+    const serve = optionsAfter(SERVE_COMMAND);
+    const helper = optionsAfter(HELPER_COMMAND);
+    expect([...serve.keys()]).toEqual(expect.arrayContaining(['--alert', '--persist']));
+    expect(helper.size).toBeGreaterThan(8);
+    expect(unknown(serve, serveOptions)).toEqual([]);
+    expect(unknown(helper, helperOptions)).toEqual([]);
+  });
+
   it('every variable is one the package reads', () => {
     const found = named(VARIABLE);
     expect(found.size).toBeGreaterThan(5);
-    expect(unknown(found, new Set([...sourceVariables(), ...USER_NAMED_VARIABLES]))).toEqual([]);
+    expect(unknown(found, new Set([...packageVariables(), ...USER_NAMED_VARIABLES]))).toEqual([]);
   });
 
   it('every subpath is in the package exports', () => {
@@ -166,23 +236,56 @@ describe('the skills name only what this version has (CORE-1923)', () => {
     }
     expect(listed.length).toBeGreaterThan(20);
     expect(listed).toContainEqual(['agent', 'captureError']);
-    const missing = listed.filter(([subpath, name]) => {
-      const types = manifest.exports[`./${subpath}`]?.import?.types ?? '';
-      return !new RegExp(`\\b${name}\\b`).test(declarations(types));
-    });
+    // The Next.js item names the hook of the app that calls the function. It is Next.js's name.
+    const frameworkNames = new Set(['onRequestError']);
+    const missing = listed.filter(
+      ([subpath, name]) => !frameworkNames.has(name) && exported.get(subpath)?.has(name) !== true,
+    );
     expect(missing).toEqual([]);
+  });
+
+  it('every name shaped like a function of the package, in any text, is exported by a subpath', () => {
+    // `errorMessages` is a config key, not a function.
+    const everywhere = new Set([
+      'errorMessages',
+      ...[...exported.values()].flatMap((names) => [...names]),
+    ]);
+    const found = named(API_NAME);
+    expect(found.size).toBeGreaterThan(20);
+    expect(unknown(found, everywhere)).toEqual([]);
   });
 
   it('finds a name the package does not have, so the checks above can fail', () => {
     const planted = [
       {
         path: 'planted.md',
-        text: 'Run `pharn-node-diagnostics serve --no-such-option` with PHARN_NODE_DIAGNOSTICS_NO_SUCH set, then import pharn-node-diagnostics/pharn.',
+        text: [
+          'Run `pharn-node-diagnostics serve --no-such-option` with PHARN_NODE_DIAGNOSTICS_NO_SUCH set,',
+          'then import pharn-node-diagnostics/pharn and call createPharnExporter.',
+          'Or `npx pharn-node-diagnostics serve --project . --token-env X | cat --port`,',
+          'node scripts/pharn-node-diagnostics.mjs collect --persist x, with PHARN_NODE_DIAGNOSTICS_OTLP2_URL',
+          'and PHARN_NODE_DIAGNOSTICS_RULE_TIMEOUT=5.',
+        ].join('\n'),
       },
     ];
     expect(unknown(named(OPTION, planted), options)).toEqual(['--no-such-option (planted.md)']);
-    expect(unknown(named(VARIABLE, planted), sourceVariables())).toEqual([
+    // A helper option on `serve`, and a serve option on the helper; the pipe ends the command.
+    expect(unknown(optionsAfter(SERVE_COMMAND, planted), serveOptions)).toEqual([
+      '--no-such-option (planted.md)',
+      '--project (planted.md)',
+      '--token-env (planted.md)',
+    ]);
+    expect(unknown(optionsAfter(HELPER_COMMAND, planted), helperOptions)).toEqual([
+      '--persist (planted.md)',
+    ]);
+    expect(unknown(named(VARIABLE, planted), packageVariables())).toEqual([
       'PHARN_NODE_DIAGNOSTICS_NO_SUCH (planted.md)',
+      'PHARN_NODE_DIAGNOSTICS_OTLP2_URL (planted.md)',
+      'PHARN_NODE_DIAGNOSTICS_RULE_TIMEOUT (planted.md)',
+    ]);
+    const everywhere = new Set([...exported.values()].flatMap((names) => [...names]));
+    expect(unknown(named(API_NAME, planted), everywhere)).toEqual([
+      'createPharnExporter (planted.md)',
     ]);
     expect(unknown(named(SUBPATH, planted), subpaths)).toEqual(['pharn (planted.md)']);
   });

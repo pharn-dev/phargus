@@ -66,6 +66,8 @@ export type Window = {
 };
 export type Span = {
   type?: 'span';
+  /** The writer's `process.pid`; a span from an older agent carries none. */
+  pid?: number;
   traceId: string;
   spanId: string;
   parentSpanId?: string;

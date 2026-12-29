@@ -272,10 +272,11 @@ export async function collect(options) {
   const intervalMs = options.intervalMs ?? 1000;
   const tracker = qualityTracker(status, intervalMs);
   const spacing = spacingTracker();
-  // The collector follows the first pid of a sample, error or header it uses and skips the others'
-  // (other-process, in ignoredRecords). Quality judges only the records it uses from that process,
-  // as the windows do: two processes interleaved on one stream would otherwise read as gaps and
-  // counter resets, and a record it rejects (malformed) must not pick the process.
+  // The collector follows the first pid of a sample, span, error or header it uses and skips the
+  // samples and spans of the others (other-process, in ignoredRecords). Quality judges only the
+  // records of that process, as the windows do: two processes interleaved on one stream would
+  // otherwise read as gaps and counter resets, and a record it rejects (malformed) must not pick
+  // the process.
   /** @type {number | undefined} */ let followedPid;
   try {
     dashboard = await dashboardApi.createDashboardServer({
@@ -300,7 +301,10 @@ export async function collect(options) {
       for await (const record of input) {
         if (controller.signal.aborted) break;
         const pid =
-          record.event === 'header' || record.event === 'sample' || record.event === 'error'
+          record.event === 'header' ||
+          record.event === 'sample' ||
+          record.event === 'span' ||
+          record.event === 'error'
             ? record.data.pid
             : undefined;
         const used = collectorAccepts(record);

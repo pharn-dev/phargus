@@ -269,6 +269,7 @@ export function parseRecord(raw) {
         (key) => typeof data[key] === 'string',
       ) ||
       (data.parentSpanId !== undefined && typeof data.parentSpanId !== 'string') ||
+      (data.pid !== undefined && !integer(data.pid)) ||
       (data.aborted !== undefined && data.aborted !== true) ||
       !optionalCommit(data.commit)
     )

@@ -67,6 +67,10 @@ jobs:
         run: npm ci
       - name: Typecheck
         run: npm run typecheck
+      # tsconfig.json leaves agent-skills/ to its own project (strict, checkJs), so this required job
+      # runs it too.
+      - name: Typecheck the agent skills' helpers and tooling
+        run: npm run typecheck:skills
 
   test:
     name: Test
@@ -87,6 +91,10 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci
+      # In this required job so that a version bump that leaves the range the skills accept, or a
+      # skill copy patched by hand, blocks the merge.
+      - name: Check the agent skills
+        run: npm run check:skills
       - name: Test
         run: npm run test:coverage
       # After the step above: vitest empties coverage/ before it writes its report. Pharn Guard reads
@@ -142,8 +150,8 @@ jobs:
           TARBALL: ${{ steps.pack.outputs.tarball }}
         run: npm run check:install -- "$RUNNER_TEMP/pkg/$TARBALL"
 
-  # The five agent skills in plugins/pharn-node-diagnostics, tested against the package in this commit.
-  # Not a required check until the `main` ruleset lists it.
+  # The helpers of the five agent skills in plugins/pharn-node-diagnostics, tested against the package
+  # in this commit. Not a required check until the `main` ruleset lists it.
   agent-skills:
     name: Agent skills
     runs-on: ubuntu-latest
@@ -158,14 +166,7 @@ jobs:
       - name: Install
         id: install
         run: npm ci
-      # Generated copies are current, each skill passes the checks, the package version is inside
-      # the range the skills accept, and a copied skill runs on its own.
-      - name: Check the skills
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: npm run check:skills
-      - name: Typecheck the skills' helpers and tooling
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: npm run typecheck:skills
+      # check:skills and typecheck:skills run in the required Test and Typecheck jobs.
       - name: Test the helpers
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:skills
