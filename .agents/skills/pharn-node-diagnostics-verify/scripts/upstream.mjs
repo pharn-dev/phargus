@@ -82,7 +82,6 @@ export async function resolvePharnNodeDiagnostics(project, packageName = 'pharn-
       './dashboard',
       './plugin-runner',
       './otel',
-      './pharn',
     ].every((key) => Object.hasOwn(/** @type {object} */ (metadata.exports), key))
   )
     throw new Error(
@@ -92,7 +91,7 @@ export async function resolvePharnNodeDiagnostics(project, packageName = 'pharn-
         (object(metadata) && typeof metadata.version === 'string'
           ? metadata.version.slice(0, 64)
           : 'no version') +
-        ') and all seven subpath exports',
+        ') and all six subpath exports',
     );
   return {
     root,

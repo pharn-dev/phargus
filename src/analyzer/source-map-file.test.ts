@@ -3,7 +3,12 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, tempDir } from '../../test/support.js';
-import { loadSourceMap, originalPositionFor, type LoadedMap } from './source-map-file.js';
+import {
+  loadSourceMap,
+  originalPositionFor,
+  realRoots,
+  type LoadedMap,
+} from './source-map-file.js';
 
 // CORE-550: the .map file next to a built chunk, read here as the symbolization worker reads it. The
 // fixture is a Turbopack-shaped Next.js server chunk (one minified line, a URL-encoded
@@ -24,8 +29,9 @@ beforeEach(() => {
   chunks = join(root, '.next', 'server', 'chunks', 'ssr');
 });
 
-function load(chunk: string, maxFileBytes = MAX_BYTES, roots = [root]): Promise<LoadedMap> {
-  return loadSourceMap(join(chunks, chunk), { roots, maxFileBytes });
+async function load(chunk: string, maxFileBytes = MAX_BYTES, roots = [root]): Promise<LoadedMap> {
+  // As the worker does: on Windows `realRoots` also spells out a short name (`RUNNER~1`).
+  return loadSourceMap(join(chunks, chunk), { roots: await realRoots(roots), maxFileBytes });
 }
 
 async function decoded(chunk: string): Promise<LoadedMap & { kind: 'map' }> {

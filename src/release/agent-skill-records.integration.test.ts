@@ -116,6 +116,19 @@ describe('agent skills read the records of this version', () => {
     }
   });
 
+  // CORE-1928: the skills check the version and the exports of the installed package before anything else.
+  it('doctor accepts this version of the package, with every export it needs', async () => {
+    const { package: installed, exports } = await skill<{
+      package: { version: string };
+      exports: Record<string, string>;
+    }>('doctor', '--project', repoRoot);
+    const manifest = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as {
+      version: string;
+    };
+    expect(installed.version).toBe(manifest.version);
+    expect(Object.keys(exports)).toContain('collector');
+  });
+
   it('the scripts and the shared references are the same in all five skills', () => {
     const shared = [
       ...readdirSync(join(SKILL, 'scripts')).map((name) => join('scripts', name)),
