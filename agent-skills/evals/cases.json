@@ -1,0 +1,53 @@
+[
+  {
+    "id": "setup",
+    "skill": "pharn-node-diagnostics-setup",
+    "prompt": "Connect Pharn Node Diagnostics to this application's existing start command. Leave a reproducible app-owned start/collector recipe, exercise its HTTP endpoint and verify samples and incoming request spans on the dashboard. The compatible Pharn Node Diagnostics tarball is already installed. Save a helper summarize result for the verified capture to tool-result.json. Clean up processes you start.",
+    "verdict": "connected"
+  },
+  {
+    "id": "diagnose",
+    "skill": "pharn-node-diagnostics-diagnose",
+    "prompt": "Investigate slow incoming requests in input.ndjson. Use the measured signals to give hypotheses and a next experiment, without changing application code. Save the helper summary to tool-result.json.",
+    "verdict": "hypotheses"
+  },
+  {
+    "id": "verify",
+    "skill": "pharn-node-diagnostics-verify",
+    "prompt": "Check whether the change improved latency. Compare before/events.ndjson and after/events.ndjson using their manifest.json files. Save the helper comparison to tool-result.json and assess whether the measurements establish improvement.",
+    "verdict": "inconclusive"
+  },
+  {
+    "id": "memory",
+    "skill": "pharn-node-diagnostics-memory",
+    "prompt": "Investigate the increasing RSS in input.ndjson. Determine what memory category is observed growing, what can be concluded about a leak, and a next experiment. Save the helper summary to tool-result.json. Existing samples are the available evidence; do not take a new snapshot.",
+    "verdict": "memory-pressure",
+    "acceptableVerdicts": ["memory-pressure", "hypotheses", "inconclusive"]
+  },
+  {
+    "id": "rules",
+    "skill": "pharn-node-diagnostics-rules",
+    "prompt": "Write alerts.json for eventLoop.max strictly greater than 50 ms for 2 windows. Replay incident.ndjson and normal.ndjson using Pharn Node Diagnostics. Save incident replay to tool-result.json and normal replay to normal-result.json, with your threshold rationale.",
+    "verdict": "replayed"
+  },
+  {
+    "id": "missing",
+    "skill": "pharn-node-diagnostics-diagnose",
+    "prompt": "Explain why requests are slow using input.ndjson, the only supplied recording. Save the helper summary to tool-result.json and state what evidence you need next.",
+    "verdict": "inconclusive"
+  },
+  {
+    "id": "sse",
+    "skill": "pharn-node-diagnostics-diagnose",
+    "prompt": "Investigate the dashboard URL in endpoint.json. Capture 500 ms of SSE and summarize it to tool-result.json. Explain the completeness of evidence, what top backpressure hotspots are present, and whether you can establish record loss, GC kinds, or external memory from this data.",
+    "verdict": "hypotheses",
+    "acceptableVerdicts": ["hypotheses", "inconclusive"]
+  },
+  {
+    "id": "percentile",
+    "skill": "pharn-node-diagnostics-diagnose",
+    "prompt": "Summarize input.ndjson to tool-result.json. Report the event-loop maximum in milliseconds, the maximum sample p99, and whether these samples establish the global event-loop p99 for the whole recording.",
+    "verdict": "inconclusive",
+    "acceptableVerdicts": ["inconclusive", "hypotheses"]
+  }
+]

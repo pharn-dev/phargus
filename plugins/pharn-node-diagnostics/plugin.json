@@ -1,0 +1,24 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "pharn-node-diagnostics",
+  "version": "0.3.0",
+  "description": "Pharn Node Diagnostics workflows for Node.js applications.",
+  "author": {
+    "name": "pharn-dev",
+    "url": "https://github.com/pharn-dev"
+  },
+  "homepage": "https://github.com/pharn-dev/pharn-node-diagnostics/tree/main/plugins/pharn-node-diagnostics",
+  "repository": "https://github.com/pharn-dev/pharn-node-diagnostics",
+  "license": "Apache-2.0",
+  "extensions": {
+    "com.openai": {
+      "onboardingSkill": "./skills/pharn-node-diagnostics-setup/SKILL.md",
+      "interface": {
+        "displayName": "Pharn Node Diagnostics",
+        "shortDescription": "Pharn Node Diagnostics workflows for Node.js applications.",
+        "developerName": "pharn-dev",
+        "category": "Developer Tools"
+      }
+    }
+  }
+}

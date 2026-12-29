@@ -12,7 +12,7 @@ import { cleanup, repoRoot, tempDir } from '../../test/support.js';
 
 const run = promisify(execFile);
 const SKILLS = ['diagnose', 'memory', 'rules', 'setup', 'verify'].map((name) =>
-  join(repoRoot, '.agents', 'skills', `pharn-node-diagnostics-${name}`),
+  join(repoRoot, 'plugins', 'pharn-node-diagnostics', 'skills', `pharn-node-diagnostics-${name}`),
 );
 const [SKILL = ''] = SKILLS;
 const TIMEOUT_MS = 30_000;

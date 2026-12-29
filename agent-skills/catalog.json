@@ -1,0 +1,38 @@
+{
+  "name": "pharn-node-diagnostics",
+  "version": "0.3.0",
+  "author": "Przemek Galarowicz",
+  "description": "Pharn Node Diagnostics workflows for Node.js applications.",
+  "skills": [
+    {
+      "name": "pharn-node-diagnostics-setup",
+      "displayName": "Pharn Node Diagnostics Setup",
+      "shortDescription": "Connect and verify Pharn Node Diagnostics in a Node.js application",
+      "references": ["compatibility", "data", "tools", "setup"]
+    },
+    {
+      "name": "pharn-node-diagnostics-diagnose",
+      "displayName": "Pharn Node Diagnostics Diagnose",
+      "shortDescription": "Investigate runtime incidents with Pharn Node Diagnostics evidence",
+      "references": ["compatibility", "data", "tools", "diagnosis"]
+    },
+    {
+      "name": "pharn-node-diagnostics-verify",
+      "displayName": "Pharn Node Diagnostics Verify",
+      "shortDescription": "Compare runtime measurements before and after a fix",
+      "references": ["compatibility", "data", "tools", "verification"]
+    },
+    {
+      "name": "pharn-node-diagnostics-memory",
+      "displayName": "Pharn Node Diagnostics Memory",
+      "shortDescription": "Investigate memory growth and compare heap snapshots",
+      "references": ["compatibility", "data", "tools", "memory"]
+    },
+    {
+      "name": "pharn-node-diagnostics-rules",
+      "displayName": "Pharn Node Diagnostics Rules",
+      "shortDescription": "Build and replay alerts and sandboxed diagnostic rules",
+      "references": ["compatibility", "data", "tools", "rules"]
+    }
+  ]
+}

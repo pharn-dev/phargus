@@ -20,6 +20,11 @@ changes go out together:
    npm version --no-git-tag-version 0.2.0
    ```
 
+   The agent skills accept one range of versions (`acceptedVersions` in
+   `agent-skills/compatibility.json`, `>=0.10.0 <0.11.0` today). A bump that leaves it fails
+   `npm run check:skills` until `agent-skills/compatibility.json`, `agent-skills/runtime/upstream.mjs` and
+   the skill texts name the new version, followed by `npm run skills:build`.
+
 2. **Update `CHANGELOG.md`.** Move the `Unreleased` entries under a new `## [X.Y.Z] - YYYY-MM-DD`
    heading (the release date) and leave a fresh, empty `## [Unreleased]` section above it. The section
    under that heading becomes the GitHub Release notes, verbatim.

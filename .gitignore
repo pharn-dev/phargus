@@ -13,10 +13,16 @@ runs/
 .DS_Store
 
 # Local agent copies. Not product surface. The agent skills in .agents/skills/ are committed, pinned by
-# skills-lock.json, so the links in .claude/skills/ resolve in a fresh clone.
+# skills-lock.json, so the links in .claude/skills/ resolve in a fresh clone. .agents/plugins/ holds the
+# Codex marketplace for this repository's own skills (plugins/pharn-node-diagnostics).
 /AGENTS.md
 /.agents/*
 !/.agents/skills/
+!/.agents/plugins/
+# Scratch of the skills' tooling (agent-skills/README.md).
+/agent-skills/.cache/
+/agent-skills/dist/
+/agent-skills/evals/results/
 /.codex/
 # Local benchmark and soak output (bench/README.md).
 bench-results/

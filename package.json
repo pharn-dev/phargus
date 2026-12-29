@@ -179,7 +179,15 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "check:install": "node scripts/check-install.mjs"
+    "check:install": "node scripts/check-install.mjs",
+    "skills:build": "node agent-skills/scripts/generate.mjs",
+    "check:skills": "node agent-skills/scripts/generate.mjs --check && node agent-skills/scripts/validate.mjs && node agent-skills/scripts/package.mjs --check",
+    "typecheck:skills": "tsc --noEmit -p agent-skills",
+    "test:skills": "node --test agent-skills/test/*.test.mjs",
+    "test:skills:coverage": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include='agent-skills/runtime/**' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/skills-lcov.info agent-skills/test/*.test.mjs",
+    "skills:prepare-integration": "node agent-skills/scripts/prepare-integration.mjs",
+    "test:skills:integration": "node --test agent-skills/test/integration/*.test.mjs",
+    "skills:eval": "node agent-skills/evals/run.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -204,6 +212,7 @@
     "prettier": "^3.10.3",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.76.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1"
   }
 }

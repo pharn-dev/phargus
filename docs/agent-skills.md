@@ -1,6 +1,7 @@
 # Use it with a coding agent
 
-[`.agents/skills`](../.agents/skills) holds five skills. Ask your agent in plain language, for example "why
+This repository holds five skills, in [`plugins/pharn-node-diagnostics`](../plugins/pharn-node-diagnostics).
+Ask your agent in plain language, for example "why
 did this app get slower?", and it picks the skill.
 
 | Skill                             | What it does                                                                                    |
@@ -13,7 +14,24 @@ did this app get slower?", and it picks the skill.
 
 ## Install
 
-Copy the `pharn-node-diagnostics-*` folders into your project's skills folder. For Claude Code that is
-`.claude/skills/`.
+With the [Skills CLI](https://github.com/vercel-labs/skills), which needs Node 22.20 or later:
+
+```bash
+npx skills add pharn-dev/pharn-node-diagnostics --skill 'pharn-node-diagnostics-*'
+```
+
+Or as a Claude Code plugin, with Claude Code 2.1.292 or later:
+
+```bash
+claude plugin install pharn-node-diagnostics --marketplace pharn-dev/pharn-node-diagnostics
+```
+
+In a Claude Code session the same is
+`/plugin install pharn-node-diagnostics --marketplace pharn-dev/pharn-node-diagnostics`.
+
+If you installed the `phargus-*` skills or the `phargus` plugin, remove them first. These replace them under a
+new name.
 
 The skills are written for version 0.10.x. Each one says so in its `references/compatibility.md`.
+[`agent-skills/README.md`](../agent-skills/README.md) has the Codex install, the helper tools and how to change
+a skill.

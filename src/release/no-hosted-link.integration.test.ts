@@ -67,15 +67,23 @@ describe('the package after the hosted link', () => {
 });
 
 describe('the documents after the hosted link', () => {
-  // History keeps its words: the changelog, the decisions and the reviews. The `pharn-guard-*` skills are
-  // pinned copies of another project's.
+  // History keeps its words: the changelog, the decisions and the reviews.
   const documents = [
     ...readdirSync(repoRoot).filter((name) => name.endsWith('.md') && name !== 'CHANGELOG.md'),
-    ...['docs', 'bench', 'examples', '.github', '.agents/skills']
+    ...[
+      'docs',
+      'bench',
+      'examples',
+      '.github',
+      '.agents',
+      '.claude-plugin',
+      'plugins',
+      'agent-skills',
+    ]
       .flatMap(filesIn)
       .filter((file) => /\.(?:md|mjs|js|json|ya?ml|ts)$/.test(file))
       .filter((file) => !/^docs\/(?:decisions|reviews)\//.test(file))
-      .filter((file) => !file.startsWith('.agents/skills/pharn-guard-')),
+      .filter((file) => !/^agent-skills\/(?:\.cache|dist|evals\/results)\//.test(file)),
   ];
 
   it('no current document or skill names the hosted service', () => {

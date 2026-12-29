@@ -122,8 +122,8 @@ describe('docs — a regression tied to a commit', () => {
 
   it('CORE-1308: no current doc says `pharn-node-diagnostics serve` keeps no window file', () => {
     // Tracked files only, so a local draft is not read. Left out: records, which may quote an old
-    // claim, and the agent skills, most of which skills-lock.json pins and only their own repository
-    // can correct.
+    // claim, and the agent skills skills-lock.json pins, which only their own repository can correct.
+    // This repository's own skills (plugins/, agent-skills/) are read.
     const docs = execFileSync(
       'git',
       ['ls-files', '*.md', ':!CHANGELOG.md', ':!docs/reviews', ':!docs/decisions', ':!.agents'],

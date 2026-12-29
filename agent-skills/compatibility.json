@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "repository": "https://github.com/pharn-dev/pharn-node-diagnostics",
+  "tag": "v0.10.0",
+  "packageName": "pharn-node-diagnostics",
+  "packageVersion": "0.10.0",
+  "acceptedVersions": ">=0.10.0 <0.11.0",
+  "minimumNode": "22.18.0"
+}

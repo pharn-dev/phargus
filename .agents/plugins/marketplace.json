@@ -1,0 +1,16 @@
+{
+  "name": "pharn-node-diagnostics",
+  "interface": {
+    "displayName": "Pharn Node Diagnostics"
+  },
+  "plugins": [
+    {
+      "name": "pharn-node-diagnostics",
+      "source": {
+        "source": "local",
+        "path": "./plugins/pharn-node-diagnostics"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

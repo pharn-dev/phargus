@@ -1,6 +1,12 @@
 .claude/**
-# Agent skills. Those the Skills CLI installed have hashes in skills-lock.json; reformatting breaks them.
-.agents/**
+# Agent skills the Skills CLI installed have hashes in skills-lock.json; reformatting breaks them.
+.agents/skills/**
+# Scratch of the skills' tooling, and its licence text, which the generator copies as it is.
+agent-skills/.cache/
+agent-skills/dist/
+agent-skills/evals/results/
+agent-skills/LICENSE
+plugins/pharn-node-diagnostics/LICENSE
 .pharn/
 node_modules/
 dist/

@@ -50,14 +50,25 @@ loop lag show up live. Stop it with Ctrl-C.
 
 Every PR runs these as separate jobs, and all of them are required status checks on `main`:
 
-| Job          | Command                                                                                                    |
-| ------------ | ---------------------------------------------------------------------------------------------------------- |
-| Format check | `npm run format:check`                                                                                     |
-| Lint         | `npm run lint`                                                                                             |
-| Typecheck    | `npm run typecheck`                                                                                        |
-| Test         | `npm run test:coverage`; on PRs, pharn-gate checks diff coverage (80%, `.pharn/ci.yml`) and test integrity |
-| Build        | build, exports, package contents, and `check:install` against the packed tarball                           |
-| Action pins  | `npm run check:pins` (every Action pinned to a SHA)                                                        |
+| Job          | Command                                                                                                                                                               |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Format check | `npm run format:check`                                                                                                                                                |
+| Lint         | `npm run lint`                                                                                                                                                        |
+| Typecheck    | `npm run typecheck`, then `npm run typecheck:skills` (the agent skills' helpers and tooling)                                                                          |
+| Test         | `npm run check:skills`, `npm run test:coverage` and `npm run test:skills:coverage`; on PRs, pharn-gate checks diff coverage (80%, `.pharn/ci.yml`) and test integrity |
+| Build        | build, exports, package contents, and `check:install` against the packed tarball                                                                                      |
+| Action pins  | `npm run check:pins` (every Action pinned to a SHA)                                                                                                                   |
+
+Two more jobs cover the agent skills. They are not required checks until the `main` ruleset lists them:
+
+| Job                  | Command                                                                                                                           |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Agent skills         | `test:skills`, then `skills:prepare-integration` and `test:skills:integration`                                                    |
+| Agent skills install | on Node 24: the Skills CLI installs the five skills into an empty repository; `claude plugin validate --strict` on both manifests |
+
+`check:skills` is in the required `Test` job, so a skill copy patched by hand, or a version bump that
+leaves the range the skills accept, blocks the merge. `test:skills:coverage` is there so that Pharn Guard
+reads the coverage of the skills' helpers too.
 
 Every job in `ci.yml` runs on the Node version in `.nvmrc`, which is the `engines` floor.
 
@@ -78,6 +89,16 @@ A `nightly` workflow, not a PR check, runs `node bench/overhead.mjs` (agent-on v
 tables in the job summary; fails when the verdict on its overhead budget is `exceeded`) and
 `node bench/soak.mjs` (fails on heap growth or leaked workers and child processes). Neither blocks
 a merge. See `bench/README.md`.
+
+## Agent skills
+
+The five skills users install are in `plugins/pharn-node-diagnostics/skills/`. Write a skill's
+instructions in its `SKILL.md`. Its `references/`, `scripts/` and `agents/` folders are generated: edit
+`agent-skills/knowledge/` or `agent-skills/runtime/`, then run `npm run skills:build` and commit the
+result. `npm run check:skills` fails on a copy that was patched by hand. A change to an option, a
+variable, a record or an export that the skills name updates their texts in the same pull request;
+`src/release/skills-source.integration.test.ts` fails when they name one the package does not have. See
+[`agent-skills/README.md`](agent-skills/README.md).
 
 ## Threat model and limits
 

@@ -8,6 +8,11 @@ export default tseslint.config(
     ignores: [
       '.claude/**',
       '.agents/**',
+      // The skills' generated copies of agent-skills/runtime, and its scratch folders.
+      'plugins/**',
+      'agent-skills/.cache/**',
+      'agent-skills/dist/**',
+      'agent-skills/evals/results/**',
       '.pharn/**',
       'node_modules/**',
       '**/node_modules/**',
