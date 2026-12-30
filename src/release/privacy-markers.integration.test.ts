@@ -83,6 +83,13 @@ app.post('/call', async (_req, res) => {
   res.end();
 });
 app.use(errorMiddleware);
+// The agent records no handled error until it has read its config and opened its output
+// (docs/LIMITS.md), so a request sent before that would leave one line fewer.
+const ready = Symbol.for('pharn-node-diagnostics.captureError');
+for (let i = 0; typeof globalThis[ready] !== 'function'; i += 1) {
+  if (i === 400) throw new Error('the agent never started');
+  await delay(25);
+}
 const server = app.listen(0, '127.0.0.1', async () => {
   const send = (path) => new Promise((resolve, reject) => {
     const req = request({
@@ -101,7 +108,9 @@ const server = app.listen(0, '127.0.0.1', async () => {
   if (outboundCalls !== 2) throw new Error('the outgoing requests did not arrive');
   // One span per failure, for the three requests after them and for the two outgoing ones.
   for (let i = 0; lines('span') < failures.length + 5 || lines('error') < failures.length; i += 1) {
-    if (i === 400) throw new Error('the agent never wrote every line');
+    if (i === 400) {
+      throw new Error('the agent never wrote every line: ' + lines('span') + ' spans, ' + lines('error') + ' errors');
+    }
     await delay(25);
   }
   await delay(200);

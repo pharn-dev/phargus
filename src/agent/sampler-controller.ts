@@ -47,6 +47,11 @@ export type SamplerControllerOptions = {
   idleMs?: () => number;
   /** User plus system CPU time of the process in milliseconds; defaults to `process.cpuUsage`. */
   cpuMs?: () => number;
+  /**
+   * Asked when a sample is due: true leaves it out, and the next sample taken covers its time too.
+   * The first sample after a stop of the process is never left out. Defaults to never.
+   */
+  skipSample?: () => boolean;
 };
 
 /** How long after a tick the controller reads its samplers: two event-loop histogram intervals. */
@@ -82,7 +87,13 @@ export function createSamplerController(
   onSample: (sample: AgentSample) => void,
   options: SamplerControllerOptions = {},
 ): SamplerController {
-  const { onError, monotonicMs = hrtimeMs, idleMs = loopIdleMs, cpuMs = processCpuMs } = options;
+  const {
+    onError,
+    monotonicMs = hrtimeMs,
+    idleMs = loopIdleMs,
+    cpuMs = processCpuMs,
+    skipSample = () => false,
+  } = options;
   const eventLoop = createEventLoopSampler();
   const gc = createGcSampler();
   const backpressure = createBackpressureProbe();
@@ -171,6 +182,9 @@ export function createSamplerController(
       lastTickMs = nowMs;
       lastIdleMs = nowIdleMs;
       lastCpuMs = nowCpuMs;
+      if (suspendedMs === 0 && skipSample()) {
+        return;
+      }
       // Read (and so reset) the histogram either way: after a stop it holds the stop, not a stall.
       const loop = eventLoop.sample();
       onSample({

@@ -258,6 +258,39 @@ export function openAgentOutput(output: string, maxBytes: number): StdoutWriter 
   return new BoundedFileOutput(output, maxBytes);
 }
 
+/** Node lists the process's own stdio pipes and terminals as active even while they are idle. */
+const STDIO_RESOURCES: ReadonlySet<string> = new Set(['PipeWrap', 'TTYWrap']);
+
+/** What one operation of the agent's output is listed as: a promise, a file handle's close, `fs.write`. */
+const FILE_OPERATIONS: ReadonlySet<string> = new Set(['FSReqPromise', 'CloseReq', 'FSReqCallback']);
+
+/**
+ * Whether the app has ended and only a write to `destination` keeps the process up. The sampler's
+ * timers keep nothing up, but they fire while a write is pending: with an output slower than the
+ * interval, each write would find the next line waiting and the process would never exit. Asked from
+ * a timer, when the agent's output has one file operation in flight, so any other active resource,
+ * a second file operation included, is the app's. An app that lives only by a pipe, or by work Node
+ * does not list (crypto, native addons), looks ended too: that costs only the samples due during a
+ * slow write, whose time the next one covers.
+ */
+export function onlyOutputPending(
+  destination: Writable,
+  activeResources: () => readonly string[] = () => process.getActiveResourcesInfo(),
+): boolean {
+  if (destination.writableLength === 0) {
+    return false;
+  }
+  let fileOperations = 0;
+  for (const name of activeResources()) {
+    if (FILE_OPERATIONS.has(name)) {
+      fileOperations += 1;
+    } else if (!STDIO_RESOURCES.has(name)) {
+      return false;
+    }
+  }
+  return fileOperations <= 1;
+}
+
 const AGENT_KEY = Symbol.for('pharn-node-diagnostics.agent');
 
 type AgentGlobal = { [AGENT_KEY]?: true };
@@ -513,16 +546,19 @@ async function start(errors: ErrorMonitor): Promise<void> {
     flushSpans();
   };
   process.once('beforeExit', onBeforeExit);
-  const controller = createSamplerController((sample) => {
-    // Spans first, so this sample's `dropped` includes the tick's drain; the sample lane is
-    // still written ahead of every queued span.
-    flushSpans();
-    try {
-      output.exportSample(sample);
-    } catch (err) {
-      disable(err);
-    }
-  });
+  const controller = createSamplerController(
+    (sample) => {
+      // Spans first, so this sample's `dropped` includes the tick's drain; the sample lane is
+      // still written ahead of every queued span.
+      flushSpans();
+      try {
+        output.exportSample(sample);
+      } catch (err) {
+        disable(err);
+      }
+    },
+    { skipSample: () => onlyOutputPending(destination) },
+  );
   // Handled errors go through the same non-blocking queue as samples: the process is not exiting,
   // so nothing is written synchronously. A failure is reported once and never reaches the caller.
   setCaptureErrorSink((error, request) => {

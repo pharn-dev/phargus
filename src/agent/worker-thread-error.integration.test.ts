@@ -159,7 +159,10 @@ describe('agent — an error that ends a worker thread', () => {
         line: 2,
         function: 'charge',
       });
-      expect(withAgent.stdout).not.toContain('4111');
+      // No message by default. Words, not the card number: a measured value can hold its digits.
+      expect(errors[0]).not.toHaveProperty('message');
+      expect(withAgent.stdout).not.toContain('card 4111');
+      expect(withAgent.stdout).not.toContain('declined');
     },
     TEST_TIMEOUT_MS,
   );

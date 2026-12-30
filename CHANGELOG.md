@@ -7,6 +7,12 @@ All notable changes to Pharn Node Diagnostics are recorded here. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- A process whose app had ended could stay up for good when the agent's output file was slower than the
+  sampling interval: each write found the next sample waiting. The agent now takes no sample while its
+  own write is the only thing keeping the process up.
+
 ### Changed
 
 - The five agent skills (`pharn-node-diagnostics-setup`, `-diagnose`, `-verify`, `-memory`, `-rules`) live

@@ -142,7 +142,11 @@ function runChild(
       timeout: 30_000,
     },
   );
-  expect(child.error, `child failed to run: ${String(child.error)}`).toBeUndefined();
+  // 'app ran' in this stdout means the app had ended and only the agent kept the process up.
+  expect(
+    child.error,
+    `child failed to run: ${String(child.error)}\nstdout:\n${child.stdout}\nstderr:\n${child.stderr}`,
+  ).toBeUndefined();
   expect(child.signal, `child was killed:\n${child.stderr}`).toBeNull();
   expect(child.status, `child exit code; stderr:\n${child.stderr}`).toBe(0);
   expect(child.stdout).toContain('app ran');
