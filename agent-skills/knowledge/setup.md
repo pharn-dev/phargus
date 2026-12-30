@@ -129,8 +129,9 @@ OTEL_EXPORTER_OTLP_ENDPOINT in the environment of `serve` turns it on too, also 
 for the app: give `serve` an empty one to keep it off. OTEL_EXPORTER_OTLP_HEADERS can hold
 credentials, so never print or commit it. `serve` sends those headers to whichever endpoint it
 uses, also one from --otlp-endpoint: when that is another backend than the headers were set for,
-clear or replace them first. The app has to be piped into `serve` with its output on stdout, as
-above. `serve` names the destination on stderr at start, and
+clear or replace them first. A live app has to be piped into `serve` with its output on stdout, as
+above. A recording is exported too: `serve --otlp-endpoint <url> raw.ndjson` reads the file once, to
+its end. `serve` names the destination on stderr at start, and
 otlp.sent and otlp.dropped in its `counts:` line show what was delivered.
 
 To see which functions V8 stopped running as optimized code, start the app with --trace-deopt

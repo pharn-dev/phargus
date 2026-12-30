@@ -163,6 +163,11 @@ For a rule of your own, `id` is any unique name and `source` the text of the .js
 The helper replays alert JSON and .js rules. A bundled rule is replayed by `serve`, from raw agent
 NDJSON (the records of a helper capture, events.ndjson, are skipped):
 
+A rule sees at most the newest 300 windows. Split a longer recording first, at line ends, into pieces
+of at most 300 windows, and replay each. Let neighbouring pieces overlap by at least the rule's
+`windows`, or a condition that crosses the cut is missed. Do this whatever the counters say: they
+count windows that no run saw, not conditions that no run saw whole.
+
 ```bash
 OTEL_EXPORTER_OTLP_ENDPOINT= npx pharn-node-diagnostics serve --port 0 --rules bundled.json raw.ndjson
 ```
@@ -173,16 +178,13 @@ the alerts above them, then stop it. No alert means a clean recording only when 
 
 | Counter                                | Above 0 means                                                                                                                        |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `collector.ruleSkippedWindows`         | The recording has more than the 300 windows a rule sees. Split it at line ends into pieces of at most 300 windows and replay each.   |
+| `collector.ruleSkippedWindows`         | No run saw some windows: the recording, or a piece of it, is longer than 300 windows.                                                |
 | `collector.ignored`                    | Records were skipped. Usually the app restarted: only the first pid is followed, so split the recording by pid and replay each part. |
 | `collector.ruleFailed`                 | The rule failed, so it judged nothing in that run.                                                                                   |
 | `decoder.invalid`, `decoder.oversized` | Lines could not be read, and their samples are missing.                                                                              |
 
 `decoder.foreign` counts lines that are no agent records: ordinary log lines are fine, but a file
 with nothing else was not judged at all.
-
-Let neighbouring pieces overlap by at least the rule's `windows`, or a condition that crosses the cut
-is missed.
 
 ## Deliver the rule
 

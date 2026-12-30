@@ -43,7 +43,15 @@ function unknown(found: Map<string, string[]>, known: ReadonlySet<string>): stri
 
 const OPTION = /(?<![\w-])(--[a-z][a-z0-9-]*)/g;
 const VARIABLE = /\b(PHARN_NODE_DIAGNOSTICS_[A-Z0-9_]+)\b/g;
-const SUBPATH = /(?<![\w./@-])pharn-node-diagnostics\/([a-z][a-z-]*)/g;
+/** The ids of the bundled rules, which look like subpaths and are not. */
+const RULE_NAMES = Object.values(BuiltinRuleId).map((id) =>
+  id.replace(/^pharn-node-diagnostics\//, ''),
+);
+/** What follows `pharn-node-diagnostics/`, unless it is the rest of a bundled rule's id. */
+const SUBPATH = new RegExp(
+  String.raw`(?<![\w./@-])pharn-node-diagnostics\/(?!(?:${RULE_NAMES.join('|')})(?![a-z-]))([a-z][a-z-]*)`,
+  'g',
+);
 /** A subpath that code or `node` loads. A bundled rule's id is not one. */
 const LOADED =
   /(?:\bfrom|\bimport|\brequire\(|--import|--require)\s*\(?['"]?pharn-node-diagnostics\/([a-z][a-z-]*)/g;
@@ -97,11 +105,6 @@ const manifest = JSON.parse(read('package.json')) as {
   peerDependencies: Record<string, string>;
 };
 const subpaths = new Set(Object.keys(manifest.exports).map((key) => key.replace(/^\.\//, '')));
-/** What can follow `pharn-node-diagnostics/`: a subpath, or the rest of a bundled rule's id. */
-const afterSlash = new Set([
-  ...subpaths,
-  ...Object.values(BuiltinRuleId).map((id) => id.replace(/^pharn-node-diagnostics\//, '')),
-]);
 
 /**
  * The values a declaration file exports: functions, classes and constants, by the name an importer
@@ -199,7 +202,7 @@ describe('the skills name only what this version has (CORE-1923)', () => {
     expect([...exported.keys()]).toEqual(expect.arrayContaining(['otel', 'express', 'nestjs']));
   });
 
-  it('every option is one of `pharn-node-diagnostics serve`, of the helper, or of node, npm and git', () => {
+  it('every option is one of `pharn-node-diagnostics serve`, of the helper, or of node and git', () => {
     const found = named(OPTION);
     expect(found.size).toBeGreaterThan(20);
     expect(unknown(found, options)).toEqual([]);
@@ -220,10 +223,13 @@ describe('the skills name only what this version has (CORE-1923)', () => {
     expect(unknown(found, new Set([...packageVariables(), ...USER_NAMED_VARIABLES]))).toEqual([]);
   });
 
-  it('every subpath is in the package exports, or is the id of a bundled rule', () => {
+  it('every subpath is in the package exports', () => {
     const found = named(SUBPATH);
-    expect([...found.keys()]).toEqual(expect.arrayContaining(['agent', 'event-loop-lag']));
-    expect(unknown(found, afterSlash)).toEqual([]);
+    expect([...found.keys()]).toContain('agent');
+    expect(unknown(found, subpaths)).toEqual([]);
+  });
+
+  it('nothing loads the id of a bundled rule as a subpath', () => {
     const loaded = named(LOADED);
     expect([...loaded.keys()]).toContain('agent');
     expect(unknown(loaded, subpaths)).toEqual([]);
@@ -331,7 +337,7 @@ describe('the skills name only what this version has (CORE-1923)', () => {
     expect(unknown(named(API_NAME, planted), everywhere)).toEqual([
       'createPharnExporter (planted.md)',
     ]);
-    expect(unknown(named(SUBPATH, planted), afterSlash)).toEqual([
+    expect(unknown(named(SUBPATH, planted), subpaths)).toEqual([
       'pharn (planted.md)',
       'no-such-rule (planted.md)',
     ]);
@@ -375,16 +381,23 @@ describe('the skills cover what 0.10 can do (CORE-1941)', () => {
     expect([...found.keys()]).toEqual([`isolated-vm@${major}`]);
   });
 
-  it('build the package from its own repository, from main', () => {
+  it('build the package from main with the commands of docs/quick-start.md', () => {
     const blocks = [...setup.matchAll(/^```bash\n([\s\S]*?)^```$/gm)].map(
       (match) => match[1] ?? '',
     );
     const build = blocks.find((block) => block.startsWith('git clone')) ?? '';
+    const quickStart = read('docs/quick-start.md');
     const lines = build.trimEnd().split('\n');
     // Without --branch it clones main, which has the version before npm and the tag do.
     expect(lines[0]).toMatch(/^git clone --depth 1 https:/);
     expect(lines[0]).toContain(` ${manifest.repository.url.replace(/^git\+/, '')} `);
     const steps = ['npm ci', 'npm pack'];
+    // After the npm release that page can drop its source build; the skills keep theirs.
+    if (quickStart.includes('git clone')) {
+      const address = /git clone (\S+)/.exec(quickStart)?.[1] ?? 'no address';
+      expect(lines[0]).toContain(address);
+      for (const step of steps) expect(quickStart).toContain(`\n${step}\n`);
+    }
     expect(lines.filter((line) => steps.includes(line))).toEqual(steps);
     // `npm pack` has to build: the repository holds no built files.
     expect(manifest.scripts['prepack']).toBe('npm run build');
