@@ -20,7 +20,12 @@ const agentDir = fileURLToPath(new URL('.', import.meta.url));
 const repoRoot = resolve(agentDir, '..', '..');
 const tscPath = join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc');
 
-const INTERVAL_MS = 20;
+// Two samples fill a file of MAX_BYTES. While a write or a rotation is pending the process stays up
+// and the sampler goes on, so with rotations slower than two intervals there is always a next line
+// to write and the child never exits. At 20 ms a slow disk could do that; at 100 ms it takes 200 ms
+// for every rotation.
+const INTERVAL_MS = 100;
+const APP_MS = 1000;
 const MAX_BYTES = 1024;
 const DISABLED_PREFIX = '[pharn-node-diagnostics] agent disabled:';
 
@@ -90,7 +95,10 @@ function buildTempPackage(): string {
       exports: realPkg.exports,
     }),
   );
-  writeFileSync(join(pkgDir, 'app.cjs'), "setTimeout(() => console.log('app ran'), 600);\n");
+  writeFileSync(
+    join(pkgDir, 'app.cjs'),
+    `setTimeout(() => console.log('app ran'), ${String(APP_MS)});\n`,
+  );
   return pkgDir;
 }
 
@@ -142,7 +150,11 @@ function runChild(
       timeout: 30_000,
     },
   );
-  expect(child.error, `child failed to run: ${String(child.error)}`).toBeUndefined();
+  // 'app ran' in this stdout means the app had ended and only the agent kept the process up.
+  expect(
+    child.error,
+    `child failed to run: ${String(child.error)}\nstdout:\n${child.stdout}\nstderr:\n${child.stderr}`,
+  ).toBeUndefined();
   expect(child.signal, `child was killed:\n${child.stderr}`).toBeNull();
   expect(child.status, `child exit code; stderr:\n${child.stderr}`).toBe(0);
   expect(child.stdout).toContain('app ran');
