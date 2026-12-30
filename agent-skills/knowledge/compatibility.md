@@ -5,8 +5,10 @@ Tested against [pharn-dev/pharn-node-diagnostics](https://github.com/pharn-dev/p
 package name pharn-node-diagnostics. The helpers accept installed versions >=0.10.0 <0.11.0; a later
 0.10.x patch is accepted without having been tested here.
 
-Install 0.10.x in the application from the first source that has it: npm, the v0.10.0 tag, or
-the main branch built from source. The pharn-node-diagnostics-setup skill has the commands. The
+Install 0.10.x in the application from the first source that has it: npm, the newest v0.10.x tag, or
+the main branch built from source. The pharn-node-diagnostics-setup skill has the commands. When
+that skill is not installed, read them in
+https://github.com/pharn-dev/pharn-node-diagnostics/blob/main/agent-skills/knowledge/setup.md. The
 tools take --project pointing to that application and optionally --pharn-node-diagnostics-package
 for an explicitly installed package alias.
 Resolve modules there, not in the skill checkout. Doctor resolves exports without
@@ -22,7 +24,8 @@ importing it in a helper does not attach to another PID.
   exports captureError, currentTraceId, runWithTrace, takeHeapSnapshot,
   sampleAllocations, sampleHeapSpaces, createDeoptParser and PharnNodeDiagnosticsPermissionError.
 - Collector: createCollector({ windowMs, capacity, alerts?, sinks?, onSinkError?,
-  onIgnored?, symbolizeErrorFrames? }); consume(source), subscribe(listener),
+  onIgnored?, symbolizeErrorFrames?, rules?, onRuleError? }), where each of `rules` is
+  { id, run(windows) }; consume(source), subscribe(listener),
   windows.snapshot(), spans.snapshot(), alerts.snapshot(), close(); sink factories
   createFileSink, createWebhookSink, createStdoutSink; createNdjsonDecoder,
   createAlertEvaluator, validateAlertRules, errorSignature, groupErrors.
@@ -42,7 +45,7 @@ Incoming HTTP/HTTPS requests and the HTTP/HTTPS requests the app sends are trace
 calls, queue jobs and HTTP/2 have no separate spans. Worker and process boundaries require explicit trace
 propagation.
 
-isolated-vm is an optional peer dependency needed only for sandbox rules. Allocation
+isolated-vm 6.x is an optional peer dependency needed only for sandbox rules. Allocation
 sampling, heap-space sampling and snapshots are library operations inside the monitored
 process. createDeoptParser parses supplied node --trace-deopt output; it does not capture it.
 `pharn-node-diagnostics serve` reads that output itself when the app it is piped from runs with the

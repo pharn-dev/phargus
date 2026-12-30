@@ -65,10 +65,10 @@ export async function resolvePharnNodeDiagnostics(project, packageName = 'pharn-
         root +
         '; install ' +
         contract.packageVersion +
-        ' as the pharn-node-diagnostics-setup skill describes, from npm, the release tag or main' +
-        ' (helpers accept ' +
-        acceptedPackageRange +
-        ')',
+        ' from npm, the release tag or main, as the pharn-node-diagnostics-setup skill describes' +
+        ' (also in https://github.com/pharn-dev/pharn-node-diagnostics/blob/main/agent-skills/knowledge/setup.md)' +
+        '; helpers accept ' +
+        acceptedPackageRange,
     );
   }
   /** @type {unknown} */ const metadata = JSON.parse(await readFile(packageFile, 'utf8'));

@@ -2,21 +2,24 @@
 
 Inspect package.json, Node version, actual start command and stdout logging. Run doctor
 if Pharn Node Diagnostics is already installed. If the user supplied a compatible tarball
-(version >=0.10.0 <0.11.0), install that. Otherwise check where the tested release is
-available:
+(version >=0.10.0 <0.11.0), install that. Otherwise check where 0.10.x is available:
 
 ```bash
-npm view pharn-node-diagnostics@0.10.0 version
-git ls-remote https://github.com/pharn-dev/pharn-node-diagnostics.git refs/tags/v0.10.0
+npm view 'pharn-node-diagnostics@^0.10.0' version
+git ls-remote https://github.com/pharn-dev/pharn-node-diagnostics.git 'refs/tags/v0.10.*'
 ```
 
 Use the first source that has it:
 
-1. npm, when the first command prints 0.10.0. Run this in the application:
-   `npm install pharn-node-diagnostics@0.10.0`.
-2. The release tag, when npm does not have it and the second command prints a line. Use the
-   source build below, with `--branch v0.10.0` added to git clone.
-3. The main branch, when neither has it. Use the source build below as written.
+1. npm, when the first command prints a version. Run this in the application:
+   `npm install 'pharn-node-diagnostics@^0.10.0'`.
+2. The release tag, when the first command fails with E404 and the second prints a line. Use the
+   source build below, with `--branch` and the newest tag it printed added to git clone.
+3. The main branch, when the first command fails with E404 and the second succeeds but prints
+   nothing. Use the source build below as written.
+
+Any other failure, such as a network or sign-in error, does not say that the version is missing.
+Do not move on to the next source then: report the error and stop.
 
 ```bash
 git clone --depth 1 https://github.com/pharn-dev/pharn-node-diagnostics.git /chosen/source/pharn-node-diagnostics
@@ -29,7 +32,8 @@ npm install /chosen/source/pharn-node-diagnostics/pharn-node-diagnostics-0.10.0.
 ```
 
 `npm pack` builds the package and prints the file name: use that name when its version
-differs. A version outside >=0.10.0 <0.11.0 means these skills are older than the package.
+differs. With NODE_ENV=production set, run `npm ci --include=dev`, because the build needs the
+development dependencies. A version outside >=0.10.0 <0.11.0 means these skills are older than the package.
 Update the skills instead of installing it.
 
 Always name the version. Until the first release npm holds an empty 0.0.0 placeholder: a bare
@@ -53,7 +57,10 @@ worker threads are left untouched.
 Prefer PHARN_NODE_DIAGNOSTICS_OUTPUT=/absolute/app/.pharn-node-diagnostics/raw.ndjson so ordinary logs cannot corrupt
 the data stream. The parent directory must exist. File output rotates at
 PHARN_NODE_DIAGNOSTICS_OUTPUT_MAX_BYTES (default 67108864, 64 MiB; 0 disables rotation) by moving the
-file to `<file>.1`, keeping at most two files. Other agent settings:
+file to `<file>.1`, keeping at most two files. An app piped into `serve` is the exception: `serve`
+reads the agent's lines from stdout, so leave PHARN_NODE_DIAGNOSTICS_OUTPUT and the config key
+`output` unset there. With a file output the dashboard stays empty, no rule or --alert fires and
+nothing is exported, without a warning. Other agent settings:
 PHARN_NODE_DIAGNOSTICS_INTERVAL_MS (default 1000), PHARN_NODE_DIAGNOSTICS_QUEUE_BOUND (default 1024),
 PHARN_NODE_DIAGNOSTICS_ENABLED (default true), PHARN_NODE_DIAGNOSTICS_SPAN_BUFFER (default 1024; 0 switches HTTP
 tracing off while keeping samplers), PHARN_NODE_DIAGNOSTICS_ERROR_MESSAGES (default false; keep off
@@ -70,8 +77,9 @@ Three more settings are off by default. Turn one on only for its case:
 - PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS=orders.internal,10.0.0.7 (`traceparentHosts`): a
   trace has to continue in another service that reads W3C `traceparent`. Requests to those
   hosts carry the header. Give exact names without a port, path or wildcard, and an IPv6
-  address in brackets. `*` alone is every host, third parties included. It has no effect while
-  an OpenTelemetry tracer provider is registered.
+  address in brackets in its shortest form, such as `[::1]`. Any other entry is an invalid value
+  and disables the whole agent. `*` alone is every host, third parties included. It has no effect
+  while an OpenTelemetry tracer provider is registered.
 - PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL=1 (`spansWithOtel`): the app registers an OpenTelemetry
   tracer provider that does not trace its HTTP server, such as an SDK with manual spans only.
   With any provider registered the agent writes no request spans and warns once on stderr. Leave
@@ -119,7 +127,10 @@ are added to it. A gRPC endpoint, usually port 4317, does not work. Request path
 name and the pid are sent, so turn it on only when the user asked for that backend.
 OTEL_EXPORTER_OTLP_ENDPOINT in the environment of `serve` turns it on too, also when it was set
 for the app: give `serve` an empty one to keep it off. OTEL_EXPORTER_OTLP_HEADERS can hold
-credentials, so never print or commit it. `serve` names the destination on stderr at start, and
+credentials, so never print or commit it. `serve` sends those headers to whichever endpoint it
+uses, also one from --otlp-endpoint: when that is another backend than the headers were set for,
+clear or replace them first. The app has to be piped into `serve` with its output on stdout, as
+above. `serve` names the destination on stderr at start, and
 otlp.sent and otlp.dropped in its `counts:` line show what was delivered.
 
 To see which functions V8 stopped running as optimized code, start the app with --trace-deopt
@@ -130,8 +141,8 @@ node --trace-deopt --import pharn-node-diagnostics/agent app.mjs | npx pharn-nod
 ```
 
 The dashboard lists them under Deoptimizations, with a count and the latest reason. The agent has
-to write to stdout here, where V8 prints, so leave PHARN_NODE_DIAGNOSTICS_OUTPUT unset: a file
-output and the collect helper do not carry these lines. Put the flag on the command line, because
+to write to stdout here, where V8 prints: a file output and the collect helper do not carry these
+lines. Put the flag on the command line, because
 NODE_OPTIONS refuses it. Use it for an investigation and not in the saved start recipe: V8's lines
 can break agent lines, which are then lost.
 
@@ -159,7 +170,8 @@ Exercise an existing harmless application endpoint or its representative test wo
 wait for samples, and capture /events. Check metrics and expected incoming request spans.
 Samples without spans, with an OpenTelemetry warning from the agent on stderr, are the documented
 behaviour next to an OpenTelemetry SDK and not a broken setup (see
-PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL above).
+PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL above). With that setting on, spans have to appear:
+investigate when they do not.
 Restart using the saved recipe and repeat; successful imports alone do not verify setup.
 Stop processes you started and close the collector/dashboard when the test finishes.
 

@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BIN, repoRoot } from '../../test/support.js';
+import { formatCounts } from '../cli/report.js';
 import { BuiltinRuleId } from '../plugin-runner/index.js';
 
 // CORE-1923: the five agent skills live in this repository and install from it. Nothing here points
@@ -43,8 +44,14 @@ function unknown(found: Map<string, string[]>, known: ReadonlySet<string>): stri
 const OPTION = /(?<![\w-])(--[a-z][a-z0-9-]*)/g;
 const VARIABLE = /\b(PHARN_NODE_DIAGNOSTICS_[A-Z0-9_]+)\b/g;
 const SUBPATH = /(?<![\w./@-])pharn-node-diagnostics\/([a-z][a-z-]*)/g;
+/** A subpath that code or `node` loads. A bundled rule's id is not one. */
+const LOADED =
+  /(?:\bfrom|\bimport|\brequire\(|--import|--require)\s*\(?['"]?pharn-node-diagnostics\/([a-z][a-z-]*)/g;
+/** A counter of the `counts:` line that `serve` prints. */
+const COUNTER =
+  /\b((?:collector|decoder|otlp)\.(?:rule[A-Z]\w*|ignored|invalid|oversized|foreign|sent|dropped))\b/g;
 
-/** Options of `node` and `git clone` that the setup recipes use. They are not ours to check. */
+/** Options of `node`, `npm ci` and `git clone` that the setup recipes use. They are not ours to check. */
 const OTHER_TOOLS = [
   '--require',
   '--import',
@@ -55,6 +62,7 @@ const OTHER_TOOLS = [
   '--trace-deopt',
   '--branch',
   '--depth',
+  '--include',
 ];
 /** The helper's `--token-env` takes a variable the user names; the texts use this one as the example. */
 const USER_NAMED_VARIABLES = ['PHARN_NODE_DIAGNOSTICS_DASHBOARD_TOKEN'];
@@ -84,6 +92,9 @@ function optionsAfter(command: RegExp, sources = texts): Map<string, string[]> {
 
 const manifest = JSON.parse(read('package.json')) as {
   exports: Record<string, { import?: { types: string } }>;
+  repository: { url: string };
+  scripts: Record<string, string>;
+  peerDependencies: Record<string, string>;
 };
 const subpaths = new Set(Object.keys(manifest.exports).map((key) => key.replace(/^\.\//, '')));
 /** What can follow `pharn-node-diagnostics/`: a subpath, or the rest of a bundled rule's id. */
@@ -188,7 +199,7 @@ describe('the skills name only what this version has (CORE-1923)', () => {
     expect([...exported.keys()]).toEqual(expect.arrayContaining(['otel', 'express', 'nestjs']));
   });
 
-  it('every option is one of `pharn-node-diagnostics serve`, of the helper, or of node and git', () => {
+  it('every option is one of `pharn-node-diagnostics serve`, of the helper, or of node, npm and git', () => {
     const found = named(OPTION);
     expect(found.size).toBeGreaterThan(20);
     expect(unknown(found, options)).toEqual([]);
@@ -213,6 +224,31 @@ describe('the skills name only what this version has (CORE-1923)', () => {
     const found = named(SUBPATH);
     expect([...found.keys()]).toEqual(expect.arrayContaining(['agent', 'event-loop-lag']));
     expect(unknown(found, afterSlash)).toEqual([]);
+    const loaded = named(LOADED);
+    expect([...loaded.keys()]).toContain('agent');
+    expect(unknown(loaded, subpaths)).toEqual([]);
+  });
+
+  it('every counter is one that `serve` prints', () => {
+    const line = formatCounts({
+      invalid: 0,
+      oversized: 0,
+      foreign: 0,
+      ignored: 0,
+      droppedEvents: 0,
+      passthroughDropped: 0,
+      droppedSamples: 0,
+      droppedSpans: 0,
+      ruleFailed: 0,
+      ruleSkippedWindows: 0,
+      otlpSent: 0,
+      otlpDropped: 0,
+    });
+    const found = named(COUNTER);
+    expect([...found.keys()]).toEqual(
+      expect.arrayContaining(['collector.ignored', 'collector.ruleSkippedWindows', 'otlp.sent']),
+    );
+    expect([...found.keys()].filter((name) => !line.includes(` ${name}=`))).toEqual([]);
   });
 
   it('every function the compatibility reference lists under a subpath is exported by it', () => {
@@ -272,6 +308,7 @@ describe('the skills name only what this version has (CORE-1923)', () => {
           'node scripts/pharn-node-diagnostics.mjs collect --persist x, with PHARN_NODE_DIAGNOSTICS_OTLP2_URL',
           'and PHARN_NODE_DIAGNOSTICS_RULE_TIMEOUT=5.',
           'The rule is "pharn-node-diagnostics/no-such-rule".',
+          "import 'pharn-node-diagnostics/heap-growth';",
         ].join('\n'),
       },
     ];
@@ -297,6 +334,11 @@ describe('the skills name only what this version has (CORE-1923)', () => {
     expect(unknown(named(SUBPATH, planted), afterSlash)).toEqual([
       'pharn (planted.md)',
       'no-such-rule (planted.md)',
+    ]);
+    // The id of a bundled rule, loaded as if it were a subpath.
+    expect(unknown(named(LOADED, planted), subpaths)).toEqual([
+      'pharn (planted.md)',
+      'heap-growth (planted.md)',
     ]);
   });
 });
@@ -327,20 +369,25 @@ describe('the skills cover what 0.10 can do (CORE-1941)', () => {
     }
   });
 
-  it('build the package from main with the commands of docs/quick-start.md', () => {
+  it('install a version of isolated-vm that the package accepts', () => {
+    const major = /^\^(\d+)\./.exec(manifest.peerDependencies['isolated-vm'] ?? '')?.[1] ?? 'none';
+    const found = named(/npm install (isolated-vm\S*?)(?=[`\s])/g);
+    expect([...found.keys()]).toEqual([`isolated-vm@${major}`]);
+  });
+
+  it('build the package from its own repository, from main', () => {
     const blocks = [...setup.matchAll(/^```bash\n([\s\S]*?)^```$/gm)].map(
       (match) => match[1] ?? '',
     );
     const build = blocks.find((block) => block.startsWith('git clone')) ?? '';
-    const quickStart = read('docs/quick-start.md');
-    const address = /git clone (\S+)/.exec(quickStart)?.[1] ?? 'no address';
     const lines = build.trimEnd().split('\n');
     // Without --branch it clones main, which has the version before npm and the tag do.
     expect(lines[0]).toMatch(/^git clone --depth 1 https:/);
-    expect(lines[0]).toContain(address);
+    expect(lines[0]).toContain(` ${manifest.repository.url.replace(/^git\+/, '')} `);
     const steps = ['npm ci', 'npm pack'];
-    for (const step of steps) expect(quickStart).toContain(`\n${step}\n`);
     expect(lines.filter((line) => steps.includes(line))).toEqual(steps);
+    // `npm pack` has to build: the repository holds no built files.
+    expect(manifest.scripts['prepack']).toBe('npm run build');
     expect(lines.at(-1)).toMatch(/^npm install \S+\/pharn-node-diagnostics-\d+\.\d+\.\d+\.tgz$/);
   });
 });

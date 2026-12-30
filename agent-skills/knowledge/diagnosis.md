@@ -27,9 +27,13 @@ has no CPU profiler or database spans; outgoing HTTP requests have spans.
   spans cannot divide the wait into database/network components. Spans with `kind: "client"`
   time the HTTP requests the app sent, up to the response headers; the summary only counts them,
   so read them in the recording. They name no service by default: repeat the measurement with
-  PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS=1 to record host and path. To follow a slow request
+  PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS=1 to record host and path. They can name customers and
+  internal services, so tell the user before sharing that recording. To follow a slow request
   into another service that reads `traceparent`, name its host in
-  PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS.
+  PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS, without a port or path: an invalid entry disables the
+  whole agent. In an app with an OpenTelemetry tracer provider neither setting helps by default:
+  the agent writes no request spans and never adds `traceparent`. Read the SDK's own traces there.
+  PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL=1 brings the agent's spans back, but not the header.
 - Errors (`counts.errors`, `errors.byOrigin`, `errors.classes`, `window.errors`): from
   windows, origins and classes cover only `errors.itemized` of `errors.count` (the first 10
   per window), so read them as a partial breakdown when the two differ. Correlate error `traceId` with slow, 5xx or aborted HTTP spans, inspect `signature`

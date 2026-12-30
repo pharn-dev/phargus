@@ -168,7 +168,7 @@ test('a missing package names the version, where to install it from and the acce
     await writeFile(join(project, 'package.json'), '{}');
     await assert.rejects(
       resolvePharnNodeDiagnostics(project),
-      /install 0\.10\.0 as the pharn-node-diagnostics-setup skill describes, from npm, the release tag or main \(helpers accept >=0\.10\.0 <0\.11\.0\)/,
+      /install 0\.10\.0 from npm, the release tag or main, as the pharn-node-diagnostics-setup skill describes \(also in https:\/\/github\.com\/pharn-dev\/pharn-node-diagnostics\/blob\/main\/agent-skills\/knowledge\/setup\.md\); helpers accept >=0\.10\.0 <0\.11\.0/,
     );
   } finally {
     await rm(project, { recursive: true, force: true });

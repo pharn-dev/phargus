@@ -86,7 +86,8 @@ return findings;
 ```
 
 Rules run in Pharn Node Diagnostics' child-process isolated-vm sandbox with memory/time/result caps.
-The optional isolated-vm peer must be installed for the target Node version. Missing
+The optional isolated-vm peer must be installed: `npm install isolated-vm@6`. Name the version,
+since 7 needs Node 24 and is outside the range the package accepts. Missing
 peer, compile errors, timeouts and ok: false results are failed executions, not zero
 findings. Close the runner after replay. eventLoopLagRule, gcPauseShareRule and
 heapGrowthRule build the bundled rules listed below; heapGrowthRule detects rising heap, not
@@ -97,9 +98,13 @@ a proven leak.
 `serve --rules` runs a rule on the windows of a live app and raises its findings as alerts:
 
 ```bash
-npm install isolated-vm
+npm install isolated-vm@6
 node --import pharn-node-diagnostics/agent app.mjs | npx pharn-node-diagnostics serve --rules bundled.json --rules lag-with-gc.js
 ```
+
+The agent has to write to stdout here. Leave PHARN_NODE_DIAGNOSTICS_OUTPUT and the config key
+`output` unset, also when the setup used a file: with a file output `serve` gets no windows, so no
+rule or --alert fires, and nothing warns about it.
 
 A .js file is one rule: the same function body the sandbox replay ran, with the file name as its
 id. A .json file sets up bundled rules, as an object from rule id to parameters:
@@ -130,18 +135,54 @@ Choose --alert for one metric over a threshold: it needs no isolated-vm. Choose 
 a rising heap or for the share of time GC pauses take, and a .js rule for logic over several
 metrics.
 
-- Replay a bundled rule by giving `serve` the recording:
-  `npx pharn-node-diagnostics serve --rules bundled.json raw.ndjson`. It reads raw agent NDJSON
-  only. The records of a helper capture (events.ndjson) are skipped and counted in
-  decoder.foreign.
-- A rule sees at most the newest 300 windows. Before calling a replay clean, check
-  collector.ruleSkippedWindows and collector.ruleFailed in the `counts:` line on stderr.
 - Set windowStart to the newest window a finding covers. A finding that keeps naming an old
   window reads as nothing new, and the alert resolves while the problem goes on.
 - A rule that fails 3 times in a row is off until a restart. A file that cannot be used, a
   missing isolated-vm or a rule id given twice exits 2 before anything is served.
 - `serve` reports findings on stderr and in the dashboard only. To send them to a file or a
-  webhook, give createCollector its `rules` and `sinks` options in the user's own code.
+  webhook, give createCollector `rules` and `sinks` in the user's own code. A rule there is a
+  function over the windows, not a file:
+
+```js
+const runner = createPluginRunner(); // from pharn-node-diagnostics/plugin-runner
+const { id, source } = eventLoopLagRule({ thresholdNs: 50000000, windows: 3 });
+const collector = createCollector({
+  windowMs: 1000,
+  capacity: 300,
+  rules: [{ id, run: (windows) => runner.run(source, windows) }],
+  onRuleError: (error) => console.error(error),
+  sinks: [createFileSink({ path: '/absolute/app/alerts.ndjson' })],
+});
+// At shutdown: await collector.close(), then await runner.close().
+```
+
+For a rule of your own, `id` is any unique name and `source` the text of the .js file.
+
+### Replay a bundled rule
+
+The helper replays alert JSON and .js rules. A bundled rule is replayed by `serve`, from raw agent
+NDJSON (the records of a helper capture, events.ndjson, are skipped):
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT= npx pharn-node-diagnostics serve --port 0 --rules bundled.json raw.ndjson
+```
+
+The empty variable keeps an endpoint set for the app from receiving the old data again. `serve`
+keeps running after the file ends: wait for `input ended` and the `counts:` line on stderr, read
+the alerts above them, then stop it. No alert means a clean recording only when these are 0:
+
+| Counter                                | Above 0 means                                                                                                                        |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `collector.ruleSkippedWindows`         | The recording has more than the 300 windows a rule sees. Split it at line ends into pieces of at most 300 windows and replay each.   |
+| `collector.ignored`                    | Records were skipped. Usually the app restarted: only the first pid is followed, so split the recording by pid and replay each part. |
+| `collector.ruleFailed`                 | The rule failed, so it judged nothing in that run.                                                                                   |
+| `decoder.invalid`, `decoder.oversized` | Lines could not be read, and their samples are missing.                                                                              |
+
+`decoder.foreign` counts lines that are no agent records: ordinary log lines are fine, but a file
+with nothing else was not judged at all.
+
+Let neighbouring pieces overlap by at least the rule's `windows`, or a condition that crosses the cut
+is missed.
 
 ## Deliver the rule
 
