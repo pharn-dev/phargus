@@ -63,11 +63,12 @@ export async function resolvePharnNodeDiagnostics(project, packageName = 'pharn-
     throw new Error(
       'Pharn Node Diagnostics is not installed in ' +
         root +
-        '; install the tested release with npm install pharn-node-diagnostics@' +
+        '; install ' +
         contract.packageVersion +
-        ' (helpers accept ' +
-        acceptedPackageRange +
-        ')',
+        ' from npm, the release tag or main, as the pharn-node-diagnostics-setup skill describes' +
+        ' (also in https://github.com/pharn-dev/pharn-node-diagnostics/blob/main/agent-skills/knowledge/setup.md)' +
+        '; helpers accept ' +
+        acceptedPackageRange,
     );
   }
   /** @type {unknown} */ const metadata = JSON.parse(await readFile(packageFile, 'utf8'));

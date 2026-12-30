@@ -26,8 +26,10 @@ Use [tools](references/tools.md) to capture or summarize the available source.
    proof of cause (references/diagnosis.md).
 4. Separate measured observations from hypotheses. Inspect plausible application code
    only when evidence points there; preserve alternatives and uncertainty.
-5. Propose the smallest next experiment. When a fix is part of the user's request,
-   check its prediction against a comparable before/after measurement.
+5. Propose the smallest next experiment, such as a run with `node --trace-deopt` for a hot
+   function or with outgoing request targets for a slow dependency (references/diagnosis.md).
+   When a fix is part of the user's request, check its prediction against a comparable
+   before/after measurement.
 
 Return values with units and timestamps, source/quality limits, ranked hypotheses and
 the next reproducible measurement. No data means insufficient evidence and a capture

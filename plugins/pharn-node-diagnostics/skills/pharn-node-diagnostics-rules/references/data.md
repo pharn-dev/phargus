@@ -81,6 +81,15 @@ optional `errors` (`count` plus the first 10 items with `signature` and any
 and hotspots beyond the top 5 per window. Ask for raw NDJSON when a conclusion requires
 external memory, GC kinds or complete per-sample call sites.
 
+Windows from `pharn-node-diagnostics serve` can also carry `deopts`, as
+`{ count, dropped, functions: [{ name, count, reason }] }`: the V8 bailout lines received since the
+previous window closed, and the top 5 functions with their latest reason. `dropped` counts bailouts
+credited to no function. A window tracks the first 64 function names it sees, so with `dropped`
+above 0 the top 5 can miss a function that deoptimizes often. The field is absent when there were none and also when the app ran without
+`node --trace-deopt`, so its absence is not a measured zero. The lines carry no time and no pid: a
+deopt counts in the next window to close, for every process writing to the stream. The summary
+leaves the field out; read it in the window records of a capture.
+
 `dropped.samples`, `dropped.spans` and (when > 0) `dropped.errors` (handled errors over
 the 10/s `captureError` cap) are cumulative since the agent started. Use differences
 between consecutive samples within a continuous segment. The first value is historical,

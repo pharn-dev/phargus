@@ -113,7 +113,9 @@ and requests.distinctRoutes is a lower bound.
 collect --project /app --file /app/.pharn-node-diagnostics/raw.ndjson --follow serves the collector and
 dashboard until SIGINT/SIGTERM, forwarding raw headers, samples, spans and errors into the
 collector. --duration-ms bounds a diagnostic run; --port 0 selects an ephemeral test port.
-The ready event on stderr contains the URL. --rules loads collector alert JSON; --sinks
+The ready event on stderr contains the URL. --rules loads collector alert JSON, an array. It is
+not the file that `pharn-node-diagnostics serve --rules` takes, which the
+pharn-node-diagnostics-rules skill describes. --sinks
 loads a JSON array of file/webhook alert sink configs and instantiates Pharn Node Diagnostics sink
 factories (stdout is refused). --allowed-host NAME, repeatable, lets the dashboard answer a
 proxy's Host name (non-loopback names require a >=16-character token via --token-env).

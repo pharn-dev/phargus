@@ -910,3 +910,72 @@ test('serve --persist keeps closed windows in a 0600 file and replays them after
   assert(summary.counts.windows >= persisted.length, JSON.stringify(summary.counts));
   assert.equal(summary.quality.invalidRecords, 0);
 });
+
+/** The JSON examples of the rules reference: the alert array first, then the bundled rules object. */
+async function rulesExamples() {
+  const text = await readFile(join(root, 'knowledge/rules.md'), 'utf8');
+  const blocks = [...text.matchAll(/^```json\n([\s\S]*?)^```$/gm)].map((match) => match[1]);
+  assert.equal(blocks.length, 2);
+  assert(Array.isArray(JSON.parse(blocks[0])));
+  return { alerts: blocks[0], bundled: blocks[1] };
+}
+
+test('serve --rules fires the bundled rule as the rules reference writes it', async () => {
+  const { bundled } = await rulesExamples();
+  const rules = join(scratch, 'bundled.json');
+  const input = join(scratch, 'bundled-input.ndjson');
+  await writeFile(rules, bundled);
+  // The fixture samples have an event-loop maximum of 100 ms, above the example's 50 ms.
+  await writeFile(
+    input,
+    ndjson(Array.from({ length: 4 }, (_, index) => sample(1000 * (index + 1)))),
+  );
+  const bin = join(project, 'node_modules/pharn-node-diagnostics/dist/esm/cli/bin.js');
+  const child = spawn(process.execPath, [bin, 'serve', '--port', '0', '--rules', rules, input], {
+    cwd: project,
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  const exit = new Promise((resolve) => child.once('exit', resolve));
+  let stderr = '';
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('no rule alert: ' + stderr)), 20_000);
+      child.once('error', reject);
+      child.once('exit', (code) => {
+        clearTimeout(timer);
+        reject(new Error('serve exited ' + code + ': ' + stderr));
+      });
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk.toString();
+        if (!stderr.includes('alert firing rule "pharn-node-diagnostics/event-loop-lag"')) return;
+        clearTimeout(timer);
+        resolve(undefined);
+      });
+    });
+  } finally {
+    child.kill('SIGTERM');
+    await exit;
+  }
+});
+
+test('serve --rules and collect --rules each refuse the JSON file of the other', async () => {
+  const { alerts, bundled } = await rulesExamples();
+  const alertFile = join(scratch, 'format-alerts.json');
+  const bundledFile = join(scratch, 'format-bundled.json');
+  const input = join(scratch, 'format-input.ndjson');
+  await writeFile(alertFile, alerts);
+  await writeFile(bundledFile, bundled);
+  await writeFile(input, ndjson([sample(1000)]));
+  const bin = join(project, 'node_modules/pharn-node-diagnostics/dist/esm/cli/bin.js');
+  const refused = spawnSync(
+    process.execPath,
+    [bin, 'serve', '--port', '0', '--rules', alertFile, input],
+    { cwd: project, encoding: 'utf8', timeout: 20_000 },
+  );
+  assert.equal(refused.status, 2, refused.stderr);
+  assert.match(refused.stderr, /must hold an object from bundled rule id to parameters/);
+  await assert.rejects(
+    collect({ project, file: input, port: 0, durationMs: 1000, alerts: bundledFile }),
+    /alert rules must be an array/,
+  );
+});
