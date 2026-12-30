@@ -155,12 +155,13 @@ limits and the known gaps in what is built. For the security design see
   `type: "span"` with every field of the agent's span shape, is taken as agent data; a malformed
   agent record (including a `type: "span"` line without that shape) is dropped (counted, not
   aggregated); and a line longer than `maxLineBytes` is dropped.
-- **A slow output file delays the exit, by at most the lines still queued.** The agent's timers never keep a
+- **A slow output file delays the exit, by at most the lines still waiting.** The agent's timers never keep a
   process up, but a file operation in flight does. Once only that write is left, the agent takes no
-  more samples, so the process ends when the queued lines are written (at most
-  `PHARN_NODE_DIAGNOSTICS_QUEUE_BOUND` in each of the two queues). An app kept up by nothing but a pipe, or by work
-  that Node does not list (crypto, native addons), looks the same: while a write is slow, it gets fewer samples, and
-  the next one covers the time in between.
+  more samples, so the process ends when the waiting lines are written: at most
+  `PHARN_NODE_DIAGNOSTICS_QUEUE_BOUND` in each of the two queues, those already in the file stream's buffer
+  (about 64 KiB, or 16 KiB on Windows), and the spans recorded since the last sample. An app kept up by
+  nothing but a pipe, or by work that Node does not list (crypto, native addons), looks the same: while a
+  write is slow, it gets fewer samples, and the next one covers the time in between.
 - **Heap snapshots pause the process.** Taking one blocks the event loop and can need as much memory
   again as the heap holds. On a large heap in a memory-constrained container, that can end in an OOM
   kill. Snapshots are opt-in and manual for this reason.
