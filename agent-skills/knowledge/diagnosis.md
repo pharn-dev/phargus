@@ -18,9 +18,18 @@ has no CPU profiler or database spans; outgoing HTTP requests have spans.
   handlers and test a bounded workload; Pharn Node Diagnostics metrics alone do not locate a CPU stack.
   Check `quality.suspendedSamples`: a paused container or laptop sleep reports
   `suspendedMs` instead of an event-loop stall.
+  When a hot function costs more than it should, or its cost varies, a bounded reproduction with
+  `node --trace-deopt` piped into `pharn-node-diagnostics serve` shows in the windows' `deopts`
+  which functions V8 stopped running as optimized code, and why. That is a lead, not a measure
+  of where CPU time went. The agent has to write to stdout for it.
 - Request duration rises without lag (or `observedAbortedRequests` rises): examine
   application-level waiting, client timeouts and downstream dependencies; request-level
-  spans cannot divide the wait into database/network components.
+  spans cannot divide the wait into database/network components. Spans with `kind: "client"`
+  time the HTTP requests the app sent, up to the response headers; the summary only counts them,
+  so read them in the recording. They name no service by default: repeat the measurement with
+  PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS=1 to record host and path. To follow a slow request
+  into another service that reads `traceparent`, name its host in
+  PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS.
 - Errors (`counts.errors`, `errors.byOrigin`, `errors.classes`, `window.errors`): from
   windows, origins and classes cover only `errors.itemized` of `errors.count` (the first 10
   per window), so read them as a partial breakdown when the two differ. Correlate error `traceId` with slow, 5xx or aborted HTTP spans, inspect `signature`

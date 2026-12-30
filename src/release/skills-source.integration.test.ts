@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BIN, repoRoot } from '../../test/support.js';
+import { BuiltinRuleId } from '../plugin-runner/index.js';
 
 // CORE-1923: the five agent skills live in this repository and install from it. Nothing here points
 // at the repository they came from, and they name no option, variable, subpath or function that this
@@ -85,6 +86,11 @@ const manifest = JSON.parse(read('package.json')) as {
   exports: Record<string, { import?: { types: string } }>;
 };
 const subpaths = new Set(Object.keys(manifest.exports).map((key) => key.replace(/^\.\//, '')));
+/** What can follow `pharn-node-diagnostics/`: a subpath, or the rest of a bundled rule's id. */
+const afterSlash = new Set([
+  ...subpaths,
+  ...Object.values(BuiltinRuleId).map((id) => id.replace(/^pharn-node-diagnostics\//, '')),
+]);
 
 /**
  * The values a declaration file exports: functions, classes and constants, by the name an importer
@@ -203,10 +209,10 @@ describe('the skills name only what this version has (CORE-1923)', () => {
     expect(unknown(found, new Set([...packageVariables(), ...USER_NAMED_VARIABLES]))).toEqual([]);
   });
 
-  it('every subpath is in the package exports', () => {
+  it('every subpath is in the package exports, or is the id of a bundled rule', () => {
     const found = named(SUBPATH);
-    expect([...found.keys()]).toContain('agent');
-    expect(unknown(found, subpaths)).toEqual([]);
+    expect([...found.keys()]).toEqual(expect.arrayContaining(['agent', 'event-loop-lag']));
+    expect(unknown(found, afterSlash)).toEqual([]);
   });
 
   it('every function the compatibility reference lists under a subpath is exported by it', () => {
@@ -265,6 +271,7 @@ describe('the skills name only what this version has (CORE-1923)', () => {
           'Or `npx pharn-node-diagnostics serve --project . --token-env X | cat --port`,',
           'node scripts/pharn-node-diagnostics.mjs collect --persist x, with PHARN_NODE_DIAGNOSTICS_OTLP2_URL',
           'and PHARN_NODE_DIAGNOSTICS_RULE_TIMEOUT=5.',
+          'The rule is "pharn-node-diagnostics/no-such-rule".',
         ].join('\n'),
       },
     ];
@@ -287,6 +294,53 @@ describe('the skills name only what this version has (CORE-1923)', () => {
     expect(unknown(named(API_NAME, planted), everywhere)).toEqual([
       'createPharnExporter (planted.md)',
     ]);
-    expect(unknown(named(SUBPATH, planted), subpaths)).toEqual(['pharn (planted.md)']);
+    expect(unknown(named(SUBPATH, planted), afterSlash)).toEqual([
+      'pharn (planted.md)',
+      'no-such-rule (planted.md)',
+    ]);
+  });
+});
+
+describe('the skills cover what 0.10 can do (CORE-1941)', () => {
+  const setup = read(`${KNOWLEDGE}/setup.md`);
+
+  it('name the ways to turn on a rule and the OTLP export in `serve`', () => {
+    const serve = optionsAfter(SERVE_COMMAND);
+    expect(serve.get('--rules')).toContain(`${KNOWLEDGE}/rules.md`);
+    expect(serve.get('--rules')).toContain(
+      `${PLUGIN_SKILLS}/pharn-node-diagnostics-rules/SKILL.md`,
+    );
+    expect(setup).toContain('--otlp-endpoint');
+  });
+
+  it('name the deoptimization view and the three opt-in agent settings in setup', () => {
+    expect(setup).toContain('node --trace-deopt --import pharn-node-diagnostics/agent');
+    for (const name of ['OUTBOUND_TARGETS', 'TRACEPARENT_HOSTS', 'SPANS_WITH_OTEL']) {
+      expect(setup).toContain(`PHARN_NODE_DIAGNOSTICS_${name}=`);
+    }
+  });
+
+  it('list every bundled rule', () => {
+    const rules = read(`${KNOWLEDGE}/rules.md`);
+    for (const id of Object.values(BuiltinRuleId)) {
+      expect(rules).toContain(`| \`${id}\``);
+    }
+  });
+
+  it('build the package from main with the commands of docs/quick-start.md', () => {
+    const blocks = [...setup.matchAll(/^```bash\n([\s\S]*?)^```$/gm)].map(
+      (match) => match[1] ?? '',
+    );
+    const build = blocks.find((block) => block.startsWith('git clone')) ?? '';
+    const quickStart = read('docs/quick-start.md');
+    const address = /git clone (\S+)/.exec(quickStart)?.[1] ?? 'no address';
+    const lines = build.trimEnd().split('\n');
+    // Without --branch it clones main, which has the version before npm and the tag do.
+    expect(lines[0]).toMatch(/^git clone --depth 1 https:/);
+    expect(lines[0]).toContain(address);
+    const steps = ['npm ci', 'npm pack'];
+    for (const step of steps) expect(quickStart).toContain(`\n${step}\n`);
+    expect(lines.filter((line) => steps.includes(line))).toEqual(steps);
+    expect(lines.at(-1)).toMatch(/^npm install \S+\/pharn-node-diagnostics-\d+\.\d+\.\d+\.tgz$/);
   });
 });

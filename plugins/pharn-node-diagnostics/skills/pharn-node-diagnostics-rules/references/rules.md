@@ -88,8 +88,62 @@ return findings;
 Rules run in Pharn Node Diagnostics' child-process isolated-vm sandbox with memory/time/result caps.
 The optional isolated-vm peer must be installed for the target Node version. Missing
 peer, compile errors, timeouts and ok: false results are failed executions, not zero
-findings. Close the runner after replay. Built-in eventLoopLagRule, gcPauseShareRule
-and heapGrowthRule are available; heapGrowthRule detects rising heap, not a proven leak.
+findings. Close the runner after replay. eventLoopLagRule, gcPauseShareRule and
+heapGrowthRule build the bundled rules listed below; heapGrowthRule detects rising heap, not
+a proven leak.
+
+## Turn a rule on in serve
+
+`serve --rules` runs a rule on the windows of a live app and raises its findings as alerts:
+
+```bash
+npm install isolated-vm
+node --import pharn-node-diagnostics/agent app.mjs | npx pharn-node-diagnostics serve --rules bundled.json --rules lag-with-gc.js
+```
+
+A .js file is one rule: the same function body the sandbox replay ran, with the file name as its
+id. A .json file sets up bundled rules, as an object from rule id to parameters:
+
+```json
+{ "pharn-node-diagnostics/event-loop-lag": { "thresholdNs": 50000000, "windows": 3 } }
+```
+
+| Bundled rule                            | Parameters (integers, optional)      | Defaults     |
+| --------------------------------------- | ------------------------------------ | ------------ |
+| `pharn-node-diagnostics/event-loop-lag` | `thresholdNs`, `windows` (1 or more) | 100000000, 3 |
+| `pharn-node-diagnostics/heap-growth`    | `windows` (2 or more)                | 3            |
+| `pharn-node-diagnostics/gc-pause-share` | `thresholdPerMille` (0 to 1000)      | 100          |
+
+Three commands have a --rules option, and each takes something else:
+
+| Command                                 | What --rules takes                                               |
+| --------------------------------------- | ---------------------------------------------------------------- |
+| `pharn-node-diagnostics serve`          | One .js rule, or one .json object of bundled rules. Repeatable.  |
+| helper `collect`, `rules --mode alerts` | One .json array of AlertRule objects: the alert JSON at the top. |
+| helper `rules --mode sandbox`           | A directory of .js rules.                                        |
+
+The two JSON formats are not interchangeable. `serve` exits 2 on the alert array ("must hold an
+object from bundled rule id to parameters"), and the helper refuses the object ("alert rules must
+be an array"). To use a threshold from the alert JSON with `serve`, write it as --alert.
+
+Choose --alert for one metric over a threshold: it needs no isolated-vm. Choose a bundled rule for
+a rising heap or for the share of time GC pauses take, and a .js rule for logic over several
+metrics.
+
+- Replay a bundled rule by giving `serve` the recording:
+  `npx pharn-node-diagnostics serve --rules bundled.json raw.ndjson`. It reads raw agent NDJSON
+  only. The records of a helper capture (events.ndjson) are skipped and counted in
+  decoder.foreign.
+- A rule sees at most the newest 300 windows. Before calling a replay clean, check
+  collector.ruleSkippedWindows and collector.ruleFailed in the `counts:` line on stderr.
+- Set windowStart to the newest window a finding covers. A finding that keeps naming an old
+  window reads as nothing new, and the alert resolves while the problem goes on.
+- A rule that fails 3 times in a row is off until a restart. A file that cannot be used, a
+  missing isolated-vm or a rule id given twice exits 2 before anything is served.
+- `serve` reports findings on stderr and in the dashboard only. To send them to a file or a
+  webhook, give createCollector its `rules` and `sinks` options in the user's own code.
+
+## Deliver the rule
 
 Deliver the rule, rationale, replay results on both datasets, and how to activate it.
 Keep findings faithful to observable signals rather than declaring unproven causes.

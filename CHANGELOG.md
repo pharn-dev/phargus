@@ -16,6 +16,12 @@ All notable changes to Pharn Node Diagnostics are recorded here. The format foll
   `plugins/pharn-node-diagnostics`, with their sources and tests in `agent-skills/`, and CI tests them
   against the package in the same commit. The copy in `.agents/skills` is gone. The npm package does not
   change: it ships `dist/` only.
+- The agent skills are 0.4.0 (CORE-1941). `setup` installs from the first source that has the version: npm,
+  the release tag, or `main` built from source, which is the only one that works before the npm release. The
+  skills now cover `serve --rules` and how its file differs from the alert JSON, `serve --otlp-endpoint`,
+  deoptimized functions with `node --trace-deopt`, and when to set
+  `PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS`, `PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS` and
+  `PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL`. The npm package does not change.
 - The skills' data reference said the collector skips errors and headers of a second process on one
   stream and keeps its spans. In 0.10.x it skips that process's samples and spans and uses its errors and
   headers. The text now says so.

@@ -5,8 +5,8 @@ diagnostics, memory analysis, fix verification, and alert rules. This directory 
 sources and tooling. The installable plugin is generated into
 [`plugins/pharn-node-diagnostics/`](../plugins/pharn-node-diagnostics) at the repository root.
 
-Status: 0.3.0, for `pharn-node-diagnostics` 0.10.x. The deterministic checks pass in CI. No
-reviewed eval run is recorded for 0.3.0. See [VERIFICATION.md](VERIFICATION.md).
+Status: 0.4.0, for `pharn-node-diagnostics` 0.10.x. The deterministic checks pass in CI. No
+reviewed eval run is recorded for 0.4.0. See [VERIFICATION.md](VERIFICATION.md).
 
 The skills share one tested contract with the package they sit next to. Each skill carries its
 own references and Node-core-only helpers, so one copied skill works without this checkout or its

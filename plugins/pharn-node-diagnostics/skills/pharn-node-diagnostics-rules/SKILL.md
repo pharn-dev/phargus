@@ -22,7 +22,10 @@ Read [rules](references/rules.md), [data semantics](references/data.md) and
    transitions and false alarms. Explain any input gaps.
 5. Treat missing isolated-vm or ok: false as execution failures. Close runners and provide
    the actual collector/plugin activation recipe (using `createFileSink` /
-   `createWebhookSink` / `createStdoutSink` or `pharn-node-diagnostics serve --alert`) after replay passes.
+   `createWebhookSink` / `createStdoutSink`, `pharn-node-diagnostics serve --alert` for a
+   threshold, or `pharn-node-diagnostics serve --rules <file>` for a rule) after replay passes.
+   The .json file of `serve --rules` sets up bundled rules and is not the alert JSON that the
+   helper's --rules takes: [rules](references/rules.md) shows both.
    Sinks on Pharn Node Diagnostics 0.4+ also receive the built-in `new-since-commit` alert, which has no
    `ruleId` (references/rules.md).
 

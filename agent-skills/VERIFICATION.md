@@ -12,7 +12,7 @@ record of behavioral review.
 
 That run was made on the skills' 0.2.x texts, in the repository they lived in until 2026-12-28, and
 its commit is in that repository. No reviewed run covers 0.3.0, the first version in this
-repository.
+repository, or 0.4.0.
 
 ## Adding a row
 

@@ -162,13 +162,13 @@ test('resolvePharnNodeDiagnostics rejects versions outside the accepted range wi
   }
 });
 
-test('a missing package names the npm install command and accepted range', async () => {
+test('a missing package names the version, where to install it from and the accepted range', async () => {
   const project = await mkdtemp(join(tmpdir(), 'pharn-node-diagnostics-missing-'));
   try {
     await writeFile(join(project, 'package.json'), '{}');
     await assert.rejects(
       resolvePharnNodeDiagnostics(project),
-      /npm install pharn-node-diagnostics@0\.10\.0 \(helpers accept >=0\.10\.0 <0\.11\.0\)/,
+      /install 0\.10\.0 as the pharn-node-diagnostics-setup skill describes, from npm, the release tag or main \(helpers accept >=0\.10\.0 <0\.11\.0\)/,
     );
   } finally {
     await rm(project, { recursive: true, force: true });
