@@ -1,7 +1,6 @@
 # Pharn Node Diagnostics documentation
 
-These pages describe the code on `main`. The package is not on npm yet:
-[install it from source](./quick-start.md#install-it).
+These pages describe the code on `main`.
 
 ## Use it
 

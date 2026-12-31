@@ -130,10 +130,9 @@ the run.
 ## First publish: manual bootstrap
 
 npm only lets you configure a Trusted Publisher on a package that **already exists**, so the first
-publish of this package name is manual. The package is named `pharn-node-diagnostics` from 0.9.0 on. That
-version was never published, so 0.10.0 is the first one under the name. It goes through the steps below,
-as 0.1.0 did under the earlier name. They are the procedure for any package name that does not exist on
-the registry yet.
+publish under a new package name is manual. `pharn-node-diagnostics` is past that: a placeholder
+reserved the name, and 0.10.0, the first release under it, went out through `publish.yml`. The steps
+below are for a package name that does not exist on the registry yet.
 
 0. **Reserve the name before you merge.** An unscoped name is free for anyone until its first publish, and
    the README already tells people to install it. Log in, and from an empty folder outside this
@@ -144,11 +143,11 @@ the registry yet.
    npm publish --access public --tag stage
    ```
 
-   npm may still point `latest` at the only version there is; 0.10.0 replaces it. The package then exists,
-   so you can also configure the Trusted Publisher (below) and let CI publish 0.10.0 with provenance. In
-   that case set `NPM_PUBLISH_ENABLED` to `true` before the merge and skip steps 2 to 5.
+   npm may still point `latest` at the only version there is; the first release replaces it. The package
+   then exists, so you can also configure the Trusted Publisher (below) and let CI publish that release
+   with provenance. In that case set `NPM_PUBLISH_ENABLED` to `true` before the merge and skip steps 2 to 5.
 
-1. Confirm that your npm account can publish `pharn-node-diagnostics` and has 2FA enabled.
+1. Confirm that your npm account can publish the package and has 2FA enabled.
 2. Leave the **repository** Actions variable `NPM_PUBLISH_ENABLED` unset (or `false`). Merging the
    version bump then runs `gate` and `build` and uploads the checked `npm-tarball` artifact, without
    starting `publish` or `release`.
@@ -158,7 +157,7 @@ the registry yet.
 
    ```bash
    npm login
-   npm publish ./pharn-node-diagnostics-0.10.0.tgz --access public --ignore-scripts --provenance=false
+   npm publish ./<package>-X.Y.Z.tgz --access public --ignore-scripts --provenance=false
    ```
 
    This one-time manual publish has no CI provenance.
@@ -169,7 +168,7 @@ the registry yet.
    0.9.0 section of `CHANGELOG.md`:
 
    ```bash
-   npm deprecate <old-name> "Renamed: install pharn-node-diagnostics instead"
+   npm deprecate <old-name> "Renamed: install <new-name> instead"
    ```
 
 ## Enable Trusted Publishing for subsequent releases
@@ -200,5 +199,4 @@ See [npm Trusted Publishing documentation](https://docs.npmjs.com/trusted-publis
 - `npm view pharn-node-diagnostics version` reports the expected version.
 - Install it from the registry in an empty project and load all eleven subpaths with both `import` and
   `require`. The workflow already checks the packed artifact, but this confirms registry delivery.
-- For releases made by CI, npm displays provenance for the version. The manual first release is the
-  documented exception.
+- npm displays provenance for the version. Only a version published by hand has none.

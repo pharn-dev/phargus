@@ -7,42 +7,7 @@ All notable changes to Pharn Node Diagnostics are recorded here. The format foll
 
 ## [Unreleased]
 
-### Fixed
-
-- A process whose app had ended could stay up for good when the agent's output file was slower than the
-  sampling interval: each write found the next sample waiting. The agent now takes no sample while its
-  own write is the only thing keeping the process up.
-
-### Changed
-
-- The five agent skills (`pharn-node-diagnostics-setup`, `-diagnose`, `-verify`, `-memory`, `-rules`) live
-  in this repository and install from it (CORE-1923):
-  `npx skills add pharn-dev/pharn-node-diagnostics --skill 'pharn-node-diagnostics-*'`, or
-  `claude plugin install pharn-node-diagnostics --marketplace pharn-dev/pharn-node-diagnostics`. They are in
-  `plugins/pharn-node-diagnostics`, with their sources and tests in `agent-skills/`, and CI tests them
-  against the package in the same commit. The copy in `.agents/skills` is gone. The npm package does not
-  change: it ships `dist/` only.
-- The agent skills are 0.4.0 (CORE-1941). `setup` installs from the first source that has the version: npm,
-  the release tag, or `main` built from source, which is the only one that works before the npm release. The
-  skills now cover `serve --rules` and how its file differs from the alert JSON, `serve --otlp-endpoint`,
-  deoptimized functions with `node --trace-deopt`, and when to set
-  `PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS`, `PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS` and
-  `PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL`. The npm package does not change.
-- The skills' data reference said the collector skips errors and headers of a second process on one
-  stream and keeps its spans. In 0.10.x it skips that process's samples and spans and uses its errors and
-  headers. The text now says so.
-- The skills' `collect` helper lets a span choose the process it follows, as the collector does. When a
-  span of another process came first, it reported sample spacing and loss counters for a process the
-  collector had skipped.
-- The README is short: what the tool does, a new recording of the dashboard, two commands and three facts. Its
-  detail moved to pages of its own in `docs/`, and `docs/README.md` links them all. Nothing the package does changes.
-
-### Removed
-
-- The `pharn-guard-*` skills that were vendored in `.agents/skills`. The Pharn Guard check in CI is
-  unchanged.
-
-## [0.10.0] - 2026-12-29
+## [0.10.0] - 2026-12-31
 
 Pharn Node Diagnostics is a local tool only (CORE-1928). The opt-in link to pharn.dev and the client for
 pharn-observatory are deleted, not turned off: neither had a server a user could reach. The package holds
@@ -74,7 +39,33 @@ you. Version 0.9.0 was not published to npm: 0.10.0 is the first release under t
   options `profile` and `compression`, and `OTEL_EXPORTER_OTLP_COMPRESSION`, work as before.
 - The agent warns about a variable listed under Removed as it does about any unknown
   `PHARN_NODE_DIAGNOSTICS_*` name, one line each on stderr, and runs on.
-- The agent skills in `.agents/skills` target 0.10.x.
+- The five agent skills (`pharn-node-diagnostics-setup`, `-diagnose`, `-verify`, `-memory`, `-rules`) live
+  in this repository and install from it (CORE-1923):
+  `npx skills add pharn-dev/pharn-node-diagnostics --skill 'pharn-node-diagnostics-*'`, or
+  `claude plugin install pharn-node-diagnostics --marketplace pharn-dev/pharn-node-diagnostics`. They are in
+  `plugins/pharn-node-diagnostics`, with their sources and tests in `agent-skills/`, and CI tests them
+  against the package in the same commit. The copy in `.agents/skills` is gone. The npm package does not
+  hold them: it ships `dist/` only.
+- The agent skills are 0.4.0 (CORE-1941). `setup` installs from the first source that has the version: npm,
+  the release tag, or `main` built from source. The
+  skills now cover `serve --rules` and how its file differs from the alert JSON, `serve --otlp-endpoint`,
+  deoptimized functions with `node --trace-deopt`, and when to set
+  `PHARN_NODE_DIAGNOSTICS_OUTBOUND_TARGETS`, `PHARN_NODE_DIAGNOSTICS_TRACEPARENT_HOSTS` and
+  `PHARN_NODE_DIAGNOSTICS_SPANS_WITH_OTEL`.
+- The skills' data reference said the collector skips errors and headers of a second process on one
+  stream and keeps its spans. In 0.10.x it skips that process's samples and spans and uses its errors and
+  headers. The text now says so.
+- The skills' `collect` helper lets a span choose the process it follows, as the collector does. When a
+  span of another process came first, it reported sample spacing and loss counters for a process the
+  collector had skipped.
+- The README is short: what the tool does, a new recording of the dashboard, the commands to start and three facts. Its
+  detail moved to pages of its own in `docs/`, and `docs/README.md` links them all. Nothing the package does changes.
+
+### Fixed
+
+- A process whose app had ended could stay up for good when the agent's output file was slower than the
+  sampling interval: each write found the next sample waiting. The agent now takes no sample while its
+  own write is the only thing keeping the process up.
 
 ### Removed
 
@@ -98,6 +89,8 @@ you. Version 0.9.0 was not published to npm: 0.10.0 is the first release under t
   `counts:` line of `serve`.
 - **Breaking:** the payload schemas `docs/schema/production-errors.v1.json` and `production-errors.v2.json`,
   which shipped in the package.
+- The `pharn-guard-*` skills that were vendored in `.agents/skills`. The Pharn Guard check in CI is
+  unchanged.
 
 ## [0.9.0] - 2026-12-29
 

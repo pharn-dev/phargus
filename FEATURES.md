@@ -53,7 +53,8 @@ Status legend:
 - 🟡 Works the same locally and in production. The agent does; the dashboard needs a collector
   process (`pharn-node-diagnostics serve`, or one you wire yourself as in `examples/express-app`), and the
   default output is the app's stdout.
-- 🟡 On npm: `pharn-node-diagnostics` holds only an empty placeholder, 0.0.0. Releases before 0.10.0 had another name (`CHANGELOG.md` lists every version). Until the first release under this name, [install it from source](./docs/quick-start.md#install-it).
+- ✅ On npm as `pharn-node-diagnostics`, from 0.10.0. Releases before it had another name (`CHANGELOG.md`
+  lists every version).
 
 ## 2. Runtime metrics (the headline diagnostics)
 

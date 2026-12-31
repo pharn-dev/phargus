@@ -36,10 +36,10 @@ differs. With NODE_ENV=production set, run `npm ci --include=dev`, because the b
 development dependencies. A version outside >=0.10.0 <0.11.0 means these skills are older than the package.
 Update the skills instead of installing it.
 
-Always name the version. Until the first release npm holds an empty 0.0.0 placeholder: a bare
-`npm install pharn-node-diagnostics` installs it, and `npx pharn-node-diagnostics` fetches it
-in a directory without the package. Installing from the repository's Git address does not work
-either, because it has no built files.
+Always name the version. A bare `npm install pharn-node-diagnostics` takes `latest`, which may be
+outside the accepted range, and so does `npx pharn-node-diagnostics` in a directory without the
+package. Installing from the repository's Git address does not work either, because it has no built
+files.
 
 Clone outside the application. The application's package.json then holds a `file:` path to the
 tarball, so an install on another machine or in CI fails without that file. Tell the user,
