@@ -4,23 +4,11 @@ You need Node.js 22.18 or newer.
 
 ## Install it
 
-The package is not on npm yet. Version 0.0.0 there is an empty placeholder, and nothing on this page works with it.
-Until the first release, build the package from source:
+Run this in your app:
 
 ```bash
-git clone https://github.com/pharn-dev/pharn-node-diagnostics.git
-cd pharn-node-diagnostics
-npm ci
-npm pack
+npm install pharn-node-diagnostics
 ```
-
-`npm pack` builds the package and writes `pharn-node-diagnostics-<version>.tgz`. Install that file in your app:
-
-```bash
-npm install ../pharn-node-diagnostics/pharn-node-diagnostics-<version>.tgz
-```
-
-`npm install` with the repository's Git address does not work: it installs the package without its built files.
 
 ## See your app in the dashboard
 

@@ -21,8 +21,13 @@ a local dashboard shows event loop lag, memory, garbage collection and recent re
 
 ## Start
 
-It is not on npm yet: version 0.0.0 there is an empty placeholder.
-[Install it from source](./docs/quick-start.md#install-it), then start your app with it:
+Install it in your app:
+
+```bash
+npm install pharn-node-diagnostics
+```
+
+Then start your app with it:
 
 ```bash
 node --import pharn-node-diagnostics/agent app.mjs | npx pharn-node-diagnostics serve
